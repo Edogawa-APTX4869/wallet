@@ -11,7 +11,6 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -31,15 +30,16 @@ import {
 import { api } from "@/lib/firefly/api";
 import type { Resource, Tag, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
 import {
-  getPeriodDisplayLabel,
+  formatDirectPeriodLabel,
   getPresetDateRange,
-  PERIOD_PRESETS,
+  resolvePresetForDateRange,
   stepPeriod,
   type PeriodPreset,
 } from "@/lib/filter-presets";
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { useOfflineSync } from "@/lib/offline-sync";
+import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { ResourceIconBadge, useResourceMeta, useUpdateResourceMeta } from "@/components/resource-icon";
 import { TransactionRow } from "@/components/transaction-row";
@@ -460,6 +460,12 @@ export function TagsClient() {
     setDateBefore(r.endDate);
   };
 
+  const applyRangeDirectly = (start: string, end: string) => {
+    setPeriod(resolvePresetForDateRange(start, end));
+    setDateAfter(start);
+    setDateBefore(end);
+  };
+
   const handleStepPeriod = (dir: -1 | 1) => {
     if (period === "all") return;
     const next = stepPeriod(
@@ -468,6 +474,7 @@ export function TagsClient() {
       dateBefore || currentMonth.end,
       dir,
     );
+    setPeriod(resolvePresetForDateRange(next.startDate, next.endDate));
     setDateAfter(next.startDate);
     setDateBefore(next.endDate);
   };
@@ -1216,45 +1223,21 @@ export function TagsClient() {
         subtitle={
           period === "all"
             ? `All time · ${globalOverview.totalTags} ${globalOverview.totalTags === 1 ? "tag" : "tags"} · ${globalOverview.txCount} tagged ${globalOverview.txCount === 1 ? "transaction" : "transactions"}`
-            : `${getPeriodDisplayLabel(period, dateAfter, dateBefore)} (${dateAfter} → ${dateBefore}) · ${globalOverview.txCount} tagged ${globalOverview.txCount === 1 ? "transaction" : "transactions"}`
+            : `${formatDirectPeriodLabel(dateAfter, dateBefore)} · ${globalOverview.txCount} tagged ${globalOverview.txCount === 1 ? "transaction" : "transactions"}`
         }
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
-            {period !== "all" && (
-              <button
-                type="button"
-                onClick={() => handleStepPeriod(-1)}
-                aria-label="Previous period"
-                className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface text-fg hover:bg-surface-2 transition active:scale-95 cursor-pointer"
-              >
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </button>
-            )}
-
-            <Select
-              aria-label="Select tag totals period"
-              value={period}
-              onChange={(e) => applyPeriod(e.target.value as TagPeriodSelection)}
-              className="h-9 min-w-[148px] rounded-xl bg-surface text-xs sm:text-sm font-semibold"
-            >
-              <option value="all">Show everything (All time)</option>
-              {PERIOD_PRESETS.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
-
-            {period !== "all" && (
-              <button
-                type="button"
-                onClick={() => handleStepPeriod(1)}
-                aria-label="Next period"
-                className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface text-fg hover:bg-surface-2 transition active:scale-95 cursor-pointer"
-              >
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </button>
-            )}
+            <DirectPeriodControl
+              allowAllTime
+              allTimeLabel="All time"
+              isAllTime={period === "all"}
+              startDate={dateAfter}
+              endDate={dateBefore}
+              onSelectAllTime={() => applyPeriod("all")}
+              onSelectRange={applyRangeDirectly}
+              onSelectPreset={(p) => applyPeriod(p)}
+              onStep={handleStepPeriod}
+            />
 
             {visibleTree.length > 0 && (
               <Button type="button" variant="secondary" size="sm" onClick={toggleExpandAll}>
@@ -1272,42 +1255,6 @@ export function TagsClient() {
           </div>
         }
       />
-
-      {period === "custom" && (
-        <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface p-3.5 sm:grid-cols-3">
-          <Field label="Date from">
-            {(id) => (
-              <Input
-                id={id}
-                type="date"
-                value={dateAfter}
-                onChange={(e) => setDateAfter(e.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="Date to">
-            {(id) => (
-              <Input
-                id={id}
-                type="date"
-                value={dateBefore}
-                onChange={(e) => setDateBefore(e.target.value)}
-              />
-            )}
-          </Field>
-          <div className="flex items-end">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => applyPeriod("all")}
-              className="h-11 w-full"
-            >
-              <RotateCcw className="size-4" aria-hidden /> Show everything
-            </Button>
-          </div>
-        </div>
-      )}
 
       {/* Global Tagged Summary Strip */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">

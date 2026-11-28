@@ -19,8 +19,6 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
   Filter,
   Pencil,
   Plus,
@@ -35,9 +33,9 @@ import {
 import { api, getAll } from "@/lib/firefly/api";
 import type { Account, Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
 import {
-  getPeriodDisplayLabel,
+  formatDirectPeriodLabel,
   getPresetDateRange,
-  PERIOD_PRESETS,
+  resolvePresetForDateRange,
   stepPeriod,
   type PeriodPreset,
 } from "@/lib/filter-presets";
@@ -46,6 +44,7 @@ import { useOfflineSync } from "@/lib/offline-sync";
 import { buildLiabilityActionHref, isLiabilityAccount } from "@/lib/liability-actions";
 import { buildContextualNewTxHref } from "@/lib/recent-selections";
 import { CategoryCascadeSelect } from "@/components/category-cascade";
+import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import {
@@ -743,13 +742,25 @@ export function AccountDetailClient({ id }: { id: string }) {
     }));
   };
 
+  const applyAccountDateRange = (start: string, end: string) => {
+    const nextPreset = resolvePresetForDateRange(start, end);
+    updateTxFilters((f) => ({
+      ...f,
+      period: nextPreset,
+      dateAfter: start,
+      dateBefore: end,
+    }));
+  };
+
   const stepAccountPeriod = (direction: -1 | 1) => {
     if (txFilters.period === "all") return;
     const baseStart = txFilters.dateAfter || monthRange(0).start;
     const baseEnd = txFilters.dateBefore || monthRange(0).end;
     const next = stepPeriod(txFilters.period, baseStart, baseEnd, direction);
+    const nextPreset = resolvePresetForDateRange(next.startDate, next.endDate);
     updateTxFilters((f) => ({
       ...f,
+      period: nextPreset,
       dateAfter: next.startDate,
       dateBefore: next.endDate,
     }));
@@ -1418,8 +1429,8 @@ export function AccountDetailClient({ id }: { id: string }) {
             <h2 className="text-base font-bold text-fg">Account transactions</h2>
             <p className="text-xs text-muted">
               {txFilters.period === "all"
-                ? "All loaded history"
-                : `${getPeriodDisplayLabel(txFilters.period, txFilters.dateAfter, txFilters.dateBefore)} (${txFilters.dateAfter || "…"} → ${txFilters.dateBefore || "…"})`}
+                ? "All time"
+                : formatDirectPeriodLabel(txFilters.dateAfter, txFilters.dateBefore)}
               {" · "}
               {hasActiveFilters
                 ? `${accountSummary.totalCount} matching of ${sourceGroupsForFilter.length} records`
@@ -1428,41 +1439,17 @@ export function AccountDetailClient({ id }: { id: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {txFilters.period !== "all" && (
-              <button
-                type="button"
-                onClick={() => stepAccountPeriod(-1)}
-                aria-label="Previous period"
-                className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
-              >
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </button>
-            )}
-
-            <Select
-              aria-label="Filter account period"
-              value={txFilters.period}
-              onChange={(e) => applyAccountPeriod(e.target.value as AccountPeriodSelection)}
-              className="h-9 min-w-[140px] rounded-xl bg-surface-2 text-xs sm:text-sm font-semibold"
-            >
-              <option value="all">All time</option>
-              {PERIOD_PRESETS.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
-
-            {txFilters.period !== "all" && (
-              <button
-                type="button"
-                onClick={() => stepAccountPeriod(1)}
-                aria-label="Next period"
-                className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
-              >
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </button>
-            )}
+            <DirectPeriodControl
+              allowAllTime
+              allTimeLabel="All time"
+              isAllTime={txFilters.period === "all"}
+              startDate={txFilters.dateAfter}
+              endDate={txFilters.dateBefore}
+              onSelectAllTime={() => applyAccountPeriod("all")}
+              onSelectRange={applyAccountDateRange}
+              onSelectPreset={(preset) => applyAccountPeriod(preset)}
+              onStep={stepAccountPeriod}
+            />
 
             <Button
               type="button"
@@ -1762,12 +1749,7 @@ export function AccountDetailClient({ id }: { id: string }) {
               <span className="text-muted">Active filters:</span>
               {txFilters.period !== "all" && (
                 <Badge tone="primary" className="gap-1 pr-1">
-                  Period:{" "}
-                  {getPeriodDisplayLabel(
-                    txFilters.period,
-                    txFilters.dateAfter,
-                    txFilters.dateBefore,
-                  )}
+                  Period: {formatDirectPeriodLabel(txFilters.dateAfter, txFilters.dateBefore)}
                   <button
                     type="button"
                     aria-label="Clear period filter"

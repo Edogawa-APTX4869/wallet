@@ -4,6 +4,11 @@ import Decimal from "decimal.js";
 import { describe, expect, it } from "vitest";
 import type { Account, Resource, TransactionGroup } from "@/lib/firefly/types";
 import {
+  formatDirectPeriodLabel,
+  resolvePresetForDateRange,
+  stepPeriod,
+} from "@/lib/filter-presets";
+import {
   buildSearchQuery,
   computeTransactionsOverview,
   EMPTY_FILTERS,
@@ -285,5 +290,43 @@ describe("computeTransactionsOverview multi-currency & daily grouping", () => {
     expect(overview.dailySections).toHaveLength(2);
     expect(overview.dailySections[1].cashflowCount).toBe(0);
     expect(overview.dailySections[1].transferCount).toBe(1);
+  });
+});
+
+describe("Direct period formatting & stepped preset normalization", () => {
+  it("formats full calendar months, full years, single days, and custom spans directly without redundant preset prefixes", () => {
+    expect(formatDirectPeriodLabel("2026-12-01", "2026-12-31")).toBe("December 2026");
+    expect(formatDirectPeriodLabel("2026-11-01", "2026-11-30")).toBe("November 2026");
+    expect(formatDirectPeriodLabel("2026-01-01", "2026-12-31")).toBe("2026");
+    expect(formatDirectPeriodLabel("2026-11-29", "2026-11-29")).toBe("Nov 29, 2026");
+    expect(formatDirectPeriodLabel("2026-10-31", "2026-11-29")).toBe("Oct 31 – Nov 29, 2026");
+    expect(formatDirectPeriodLabel("2025-12-15", "2026-01-14")).toBe("Dec 15, 2025 – Jan 14, 2026");
+  });
+
+  it("switches stepped future/past months out of 'this_month' and preserves exact calendar-month stepping", () => {
+    // On Nov 29, 2026: Nov 2026 -> 'this_month', Oct 2026 -> 'last_month', Dec 2026 -> 'custom' (NOT 'this_month'!)
+    expect(resolvePresetForDateRange("2026-11-01", "2026-11-30", "2026-11-29")).toBe("this_month");
+    expect(resolvePresetForDateRange("2026-10-01", "2026-10-31", "2026-11-29")).toBe("last_month");
+    expect(resolvePresetForDateRange("2026-12-01", "2026-12-31", "2026-11-29")).toBe("custom");
+
+    // Stepping forward from custom Dec 2026 lands cleanly on Jan 2027, then Feb 2027 (28 days)
+    const jan2027 = stepPeriod("custom", "2026-12-01", "2026-12-31", 1);
+    expect(jan2027).toEqual({
+      start: "2027-01-01",
+      end: "2027-01-31",
+      startDate: "2027-01-01",
+      endDate: "2027-01-31",
+    });
+    const feb2027 = stepPeriod("custom", jan2027.start, jan2027.end, 1);
+    expect(feb2027).toEqual({
+      start: "2027-02-01",
+      end: "2027-02-28",
+      startDate: "2027-02-01",
+      endDate: "2027-02-28",
+    });
+
+    // TransactionsClient uses DirectPeriodControl and never prints displayLabel + raw ISO dates side-by-side
+    expect(TRANSACTIONS_CLIENT_SRC).toContain("DirectPeriodControl");
+    expect(TRANSACTIONS_CLIENT_SRC).not.toContain("universalFilter.displayLabel");
   });
 });

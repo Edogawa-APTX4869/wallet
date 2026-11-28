@@ -252,7 +252,32 @@ export function stepPeriod(
     }
     case "custom":
     default: {
-      // Shift by the exact duration in days
+      // If [currentStart, currentEnd] is an exact single calendar month, step by calendar month
+      const lastDayOfStartMonth = new Date(s.getFullYear(), s.getMonth() + 1, 0).getDate();
+      if (
+        s.getFullYear() === e.getFullYear() &&
+        s.getMonth() === e.getMonth() &&
+        s.getDate() === 1 &&
+        e.getDate() === lastDayOfStartMonth
+      ) {
+        const nextMonthStart = new Date(s.getFullYear(), s.getMonth() + direction, 1);
+        const nextMonthEnd = new Date(s.getFullYear(), s.getMonth() + direction + 1, 0);
+        return toRange(formatDate(nextMonthStart), formatDate(nextMonthEnd));
+      }
+
+      // If [currentStart, currentEnd] is an exact single calendar year (Jan 1 – Dec 31), step by calendar year
+      if (
+        s.getFullYear() === e.getFullYear() &&
+        s.getMonth() === 0 &&
+        s.getDate() === 1 &&
+        e.getMonth() === 11 &&
+        e.getDate() === 31
+      ) {
+        const ny = s.getFullYear() + direction;
+        return toRange(formatDate(new Date(ny, 0, 1)), formatDate(new Date(ny, 11, 31)));
+      }
+
+      // Otherwise shift by the exact duration in days
       const diffTime = e.getTime() - s.getTime();
       const diffDays = Math.max(1, Math.round(diffTime / (1000 * 60 * 60 * 24)) + 1);
       return toRange(
@@ -290,6 +315,89 @@ export function getPeriodDisplayLabel(preset: PeriodPreset, start: string, end: 
     return found.label;
   }
   return `${start} – ${end}`;
+}
+
+/**
+ * Formats a `[start, end]` date range directly as a clean, human-readable period:
+ * - Full calendar month (`2026-12-01` .. `2026-12-31`) -> `"December 2026"`
+ * - Full calendar year (`2026-01-01` .. `2026-12-31`) -> `"2026"`
+ * - Single day (`2026-11-29` .. `2026-11-29`) -> `"Nov 29, 2026"`
+ * - Same-year range -> `"Nov 1 – Nov 29, 2026"`
+ * - Cross-year range -> `"Dec 15, 2025 – Jan 14, 2026"`
+ */
+export function formatDirectPeriodLabel(start?: string | null, end?: string | null): string {
+  const sClean = (start || "").trim().slice(0, 10);
+  const eClean = (end || "").trim().slice(0, 10);
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!isoRe.test(sClean) && !isoRe.test(eClean)) return "All time";
+  if (!isoRe.test(sClean)) return `Until ${eClean}`;
+  if (!isoRe.test(eClean)) return `From ${sClean}`;
+
+  const s = parseDate(sClean);
+  const e = parseDate(eClean);
+  const lastDayOfStartMonth = new Date(s.getFullYear(), s.getMonth() + 1, 0).getDate();
+
+  if (
+    s.getFullYear() === e.getFullYear() &&
+    s.getMonth() === e.getMonth() &&
+    s.getDate() === 1 &&
+    e.getDate() === lastDayOfStartMonth
+  ) {
+    return s.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  }
+
+  if (
+    s.getFullYear() === e.getFullYear() &&
+    s.getMonth() === 0 &&
+    s.getDate() === 1 &&
+    e.getMonth() === 11 &&
+    e.getDate() === 31
+  ) {
+    return String(s.getFullYear());
+  }
+
+  if (sClean === eClean) {
+    return s.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  if (s.getFullYear() === e.getFullYear()) {
+    const left = s.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const right = e.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    return `${left} – ${right}`;
+  }
+
+  const left = s.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const right = e.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return `${left} – ${right}`;
+}
+
+/**
+ * Resolves which `PeriodPreset` matches `[start, end]` relative to `referenceDate` (today).
+ * Prevents stale presets like `period=this_month` when stepping into future/past months (`2026-12-01..2026-12-31`).
+ */
+export function resolvePresetForDateRange(
+  start: string,
+  end: string,
+  referenceDate?: Date | string,
+): PeriodPreset {
+  const candidates: PeriodPreset[] = [
+    "this_month",
+    "last_month",
+    "this_year",
+    "last_year",
+    "7D",
+    "30D",
+    "12W",
+    "6M",
+    "1Y",
+  ];
+  for (const key of candidates) {
+    const r = getPresetDateRange(key, referenceDate);
+    if (r.start === start && r.end === end) {
+      return key;
+    }
+  }
+  return "custom";
 }
 
 /** Standalone account filtering helper for stats */

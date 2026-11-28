@@ -52,7 +52,7 @@ export function DesktopStickyFilterBar({
     preset,
     startDate,
     endDate,
-    displayLabel,
+    periodLabel,
     accountFilter,
     selectedAccountIds,
     setPreset,
@@ -265,7 +265,7 @@ export function DesktopStickyFilterBar({
                 title="Select period preset"
                 className="flex h-8 items-center gap-1.5 px-2.5 text-xs font-semibold text-fg transition-colors hover:bg-surface rounded-lg"
               >
-                <span>{displayLabel}</span>
+                <span>{periodLabel}</span>
                 <ChevronDown className="size-3 text-muted" aria-hidden />
               </button>
 
@@ -620,7 +620,7 @@ export function DesktopStickyFilterBar({
 
           {preset !== "this_month" && (
             <Badge tone="primary" className="cursor-pointer" onClick={() => setPreset("this_month")}>
-              <span>Period: {displayLabel}</span>
+              <span>Period: {periodLabel}</span>
               <X className="size-3 ml-0.5" />
             </Badge>
           )}

@@ -45,7 +45,7 @@ export function MobileFilterDock({
     preset,
     startDate,
     endDate,
-    displayLabel,
+    periodLabel,
     accountFilter,
     selectedAccountIds,
     setPreset,
@@ -142,7 +142,7 @@ export function MobileFilterDock({
               aria-expanded={expanded}
               className="flex flex-1 items-center justify-center gap-1.5 px-2 text-xs font-bold text-fg truncate active:scale-98"
             >
-              <span className="truncate">{displayLabel}</span>
+              <span className="truncate">{periodLabel}</span>
               <ChevronDown
                 className={cn(
                   "size-3 text-muted shrink-0 transition-transform duration-200",
@@ -249,7 +249,7 @@ export function MobileFilterDock({
             </span>
             {preset !== "this_month" && (
               <Badge tone="primary" className="text-[10px] py-0 px-1.5" onClick={() => setPreset("this_month")}>
-                {displayLabel} <X className="size-2.5 ml-0.5 inline" />
+                {periodLabel} <X className="size-2.5 ml-0.5 inline" />
               </Badge>
             )}
             {accountFilter === "all" && (

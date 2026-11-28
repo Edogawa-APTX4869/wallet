@@ -9,8 +9,6 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
   Filter,
   Plus,
   RotateCcw,
@@ -29,6 +27,7 @@ import { ASSET_LIKE, useAccounts, usePrimaryCurrency, useRatesToPrimary } from "
 import { cn, isoDate, monthRange } from "@/lib/utils";
 import { AccountPicker } from "@/components/account-picker";
 import { CategoryCascadeSelect } from "@/components/category-cascade";
+import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { TransactionRow } from "@/components/transaction-row";
 import {
@@ -46,7 +45,7 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/providers";
 import { useUniversalFilter, type AccountFilterMode } from "@/lib/filter-context";
-import { PERIOD_PRESETS, type PeriodPreset } from "@/lib/filter-presets";
+import { formatDirectPeriodLabel } from "@/lib/filter-presets";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
 export interface Filters {
@@ -774,11 +773,13 @@ export function TransactionsClient() {
     (filters.dateAfter || filters.dateBefore ? 1 : 0) +
     (filters.amountMore.trim() || filters.amountLess.trim() ? 1 : 0);
 
+  const effectivePeriodLabel = formatDirectPeriodLabel(effectiveStart, effectiveEnd);
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Transactions"
-        subtitle={`${universalFilter.displayLabel} (${effectiveStart} → ${effectiveEnd}) · ${groups.length}${txQ.hasNextPage ? "+" : ""} record${groups.length === 1 ? "" : "s"}`}
+        subtitle={`${effectivePeriodLabel} · ${groups.length}${txQ.hasNextPage ? "+" : ""} record${groups.length === 1 ? "" : "s"}`}
         actions={
           <>
             <Button
@@ -1432,55 +1433,29 @@ export function TransactionsClient() {
         )}
       </Card>
 
-      {/* BudgetBakers Wallet-Style Bottom Period Navigator Bar (clears + FAB & lifts when AI dock opens) */}
-      <div
+      {/* Direct Period Navigator Bar (clears + FAB & lifts when AI dock opens) */}
+      <DirectPeriodControl
+        variant="bar"
+        placement="top"
+        startDate={effectiveStart}
+        endDate={effectiveEnd}
+        onSelectRange={(start, end) => {
+          setFilters((f) => ({ ...f, dateAfter: "", dateBefore: "" }));
+          universalFilter.setDateRange(start, end);
+        }}
+        onSelectPreset={(preset) => {
+          setFilters((f) => ({ ...f, dateAfter: "", dateBefore: "" }));
+          universalFilter.setPreset(preset);
+        }}
+        onStep={(dir) => {
+          setFilters((f) => ({ ...f, dateAfter: "", dateBefore: "" }));
+          universalFilter.stepPeriod(dir);
+        }}
         className={cn(
-          "sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 mr-16 sm:mr-18 md:mr-20 flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface/95 px-3 py-2 shadow-lg backdrop-blur transition-all duration-200",
+          "sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 mr-16 sm:mr-18 md:mr-20 rounded-2xl border border-border bg-surface/95 px-3 py-2 shadow-lg backdrop-blur transition-all duration-200",
           chatbarDockOpen ? "md:bottom-22" : "md:bottom-8",
         )}
-      >
-        <button
-          type="button"
-          onClick={() => universalFilter.stepPeriod(-1)}
-          aria-label="Previous period"
-          className="inline-flex size-10 sm:size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
-        >
-          <ChevronLeft className="size-4" aria-hidden="true" />
-        </button>
-
-        <div className="flex items-center gap-2">
-          <Select
-            aria-label="Select period preset"
-            value={universalFilter.preset}
-            onChange={(e) => {
-              const nextPreset = e.target.value as PeriodPreset;
-              universalFilter.setPreset(nextPreset);
-              if (nextPreset === "custom") {
-                setShowFilters(true);
-              }
-            }}
-            className="h-10 sm:h-9 min-w-[140px] sm:min-w-[155px] rounded-xl border-border bg-surface-2 px-3 text-center text-xs sm:text-sm font-semibold"
-          >
-            {PERIOD_PRESETS.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.key === "custom" ? `Custom (${universalFilter.startDate} – ${universalFilter.endDate})` : p.label}
-              </option>
-            ))}
-          </Select>
-          <span className="hidden font-mono text-xs text-muted sm:inline">
-            {universalFilter.startDate} – {universalFilter.endDate}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => universalFilter.stepPeriod(1)}
-          aria-label="Next period"
-          className="inline-flex size-10 sm:size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
-        >
-          <ChevronRight className="size-4" aria-hidden="true" />
-        </button>
-      </div>
+      />
 
       {editingGroup && (
         <EditTransactionModal

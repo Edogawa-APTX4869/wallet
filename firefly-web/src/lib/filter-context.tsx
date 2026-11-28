@@ -15,10 +15,12 @@ import {
   type PeriodPreset,
   deserializeFilterFromQueryParams,
   filterAccountsForStats,
+  formatDirectPeriodLabel,
   getPeriodDisplayLabel,
   getPresetDateRange,
   getPriorPeriod,
   isValidPreset,
+  resolvePresetForDateRange,
   serializeFilterToQueryParams,
   stepPeriod,
 } from "./filter-presets";
@@ -57,6 +59,7 @@ export interface UniversalFilterContextValue {
   selectedAccountIds: string[];
   excludeNonNetWorth: boolean;
   displayLabel: string;
+  periodLabel: string;
 
   // Actions
   setPreset: (preset: PeriodPreset) => void;
@@ -192,7 +195,7 @@ export function UniversalFilterProvider({ children, initialState }: UniversalFil
     if (restored) {
       queueMicrotask(() => {
         setState((prev) => {
-          const nextPreset =
+          let nextPreset =
             restored.preset && isValidPreset(restored.preset) ? restored.preset : prev.preset;
           let nextStart = restored.startDate || (restored as { start?: string }).start;
           let nextEnd = restored.endDate || (restored as { end?: string }).end;
@@ -201,6 +204,11 @@ export function UniversalFilterProvider({ children, initialState }: UniversalFil
             const computed = getPresetDateRange(nextPreset);
             nextStart = computed.start;
             nextEnd = computed.end;
+          } else if (nextPreset !== "custom") {
+            const expectedForPreset = getPresetDateRange(nextPreset);
+            if (expectedForPreset.start !== nextStart || expectedForPreset.end !== nextEnd) {
+              nextPreset = resolvePresetForDateRange(nextStart, nextEnd);
+            }
           }
 
           const nextFilter =
@@ -319,9 +327,10 @@ export function UniversalFilterProvider({ children, initialState }: UniversalFil
   }, []);
 
   const setDateRange = useCallback((start: string, end: string) => {
+    const matchedPreset = resolvePresetForDateRange(start, end);
     setState((prev) => ({
       ...prev,
-      preset: "custom",
+      preset: matchedPreset,
       startDate: start,
       endDate: end,
       start,
@@ -332,8 +341,10 @@ export function UniversalFilterProvider({ children, initialState }: UniversalFil
   const stepPeriodAction = useCallback((direction: -1 | 1) => {
     setState((prev) => {
       const nextRange = stepPeriod(prev.preset, prev.startDate, prev.endDate, direction);
+      const nextPreset = resolvePresetForDateRange(nextRange.start, nextRange.end);
       return {
         ...prev,
+        preset: nextPreset,
         startDate: nextRange.start,
         endDate: nextRange.end,
         start: nextRange.start,
@@ -465,6 +476,7 @@ export function UniversalFilterProvider({ children, initialState }: UniversalFil
   const contextValue: UniversalFilterContextValue = useMemo(() => {
     const prior = getPriorPeriod(state.startDate, state.endDate);
     const label = getPeriodDisplayLabel(state.preset, state.startDate, state.endDate);
+    const directLabel = formatDirectPeriodLabel(state.startDate, state.endDate);
 
     return {
       state,
@@ -485,6 +497,7 @@ export function UniversalFilterProvider({ children, initialState }: UniversalFil
       selectedAccountIds: state.selectedAccountIds,
       excludeNonNetWorth: state.accountFilter === "all_stats",
       displayLabel: label,
+      periodLabel: directLabel,
 
       setPreset,
       setDateRange,
