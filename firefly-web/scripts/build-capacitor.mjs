@@ -48,6 +48,7 @@ try {
     path.join("accounts", "index.html"),
     path.join("accounts", "detail", "index.html"),
     path.join("budgets", "index.html"),
+    path.join("budgets", "detail", "index.html"),
     path.join("transactions", "index.html"),
     path.join("reports", "index.html"),
     path.join("settings", "index.html"),

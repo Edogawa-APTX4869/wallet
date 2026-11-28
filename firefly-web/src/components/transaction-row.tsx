@@ -6,7 +6,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Pencil, Trash2 } fro
 import type { Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
 import { cn, formatDateTime, formatTime } from "@/lib/utils";
 import { ICON_CATALOG, inferCategoryDefaultStyle, useResourceMeta } from "@/components/resource-icon";
-import { accountHref } from "@/lib/native-wallet";
+import { accountHref, budgetHref } from "@/lib/native-wallet";
 import { Badge, Money } from "@/components/ui";
 
 export function signFor(split: TransactionSplit, perspectiveAccountId?: string): 1 | -1 | 0 {
@@ -367,7 +367,11 @@ export function TransactionRow({
           )}
           {first.budget_name && (
             <Link
-              href={`/transactions?budget=${encodeURIComponent(first.budget_name)}`}
+              href={
+                first.budget_id
+                  ? budgetHref(String(first.budget_id))
+                  : `/transactions?budget=${encodeURIComponent(first.budget_name)}`
+              }
               className="rounded-md bg-primary-soft/60 px-1.5 py-0.25 text-[10px] sm:text-[11px] font-medium text-primary hover:bg-primary-soft transition-colors"
             >
               {first.budget_name}

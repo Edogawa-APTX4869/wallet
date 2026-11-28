@@ -140,6 +140,26 @@ export function accountHref(id?: string | null): string {
   return `/accounts/${safeId}`;
 }
 
+/** Builds a budget detail/analysis route compatible with both Web SSR and static Capacitor APK exports. */
+export function budgetHref(
+  id?: string | null,
+  range?: { start?: string; end?: string },
+): string {
+  const rawId = id ?? "";
+  const safeId = encodeURIComponent(rawId);
+  const sp = new URLSearchParams();
+  if (isNativeStandalone()) {
+    sp.set("id", rawId);
+    if (range?.start) sp.set("start", range.start);
+    if (range?.end) sp.set("end", range.end);
+    return `/budgets/detail/?${sp.toString()}`;
+  }
+  if (range?.start) sp.set("start", range.start);
+  if (range?.end) sp.set("end", range.end);
+  const q = sp.toString();
+  return `/budgets/${safeId}${q ? `?${q}` : ""}`;
+}
+
 export function normalizeServerUrl(raw: string): string {
   let trimmed = raw.trim().replace(/\/+$/, "");
   if (!trimmed) return "";

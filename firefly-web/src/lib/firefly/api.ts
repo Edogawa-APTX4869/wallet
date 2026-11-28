@@ -479,7 +479,21 @@ export const api = {
     }),
 
   budgets: (start: string, end: string) => getAll<Budget>("budgets", { start, end }),
+  budget: (id: string, start?: string, end?: string) =>
+    ff
+      .get<SingleResponse<Budget>>(`budgets/${encodeURIComponent(id)}`, {
+        ...(start ? { start } : {}),
+        ...(end ? { end } : {}),
+      })
+      .then((r) => r.data),
   budgetLimits: (start: string, end: string) => getAll<BudgetLimit>("budget-limits", { start, end }),
+  budgetLimitsForBudget: (id: string, start?: string, end?: string) =>
+    getAll<BudgetLimit>(`budgets/${encodeURIComponent(id)}/limits`, {
+      ...(start ? { start } : {}),
+      ...(end ? { end } : {}),
+    }),
+  budgetTransactions: (id: string, params?: { start?: string; end?: string; limit?: number }) =>
+    getAll<TransactionGroup>(`budgets/${encodeURIComponent(id)}/transactions`, params, 15),
   createBudget: (payload: string | BudgetPayload) =>
     ff.post<SingleResponse<Budget>>(
       "budgets",

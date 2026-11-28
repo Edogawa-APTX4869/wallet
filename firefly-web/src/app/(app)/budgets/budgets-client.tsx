@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
+import { budgetHref } from "@/lib/native-wallet";
 import { companionFetch } from "@/lib/offline-sync";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import { categoriesForBudget, resolveEffectiveCategoryBudgetMap } from "@/lib/category-budget-links";
@@ -581,13 +583,30 @@ export function BudgetsClient() {
             const monthShort = range.label.split(" ")[0] || range.label;
             const linkedCats = categoriesForBudget(categoryBudgetMap, r.id);
 
+            const detailHref = budgetHref(
+              r.id,
+              monthOffset !== 0 ? { start: range.start, end: range.end } : undefined,
+            );
+
             return (
-              <Card key={r.id} className="flex min-w-0 flex-col gap-3">
+              <Card
+                key={r.id}
+                className="budget-card-interactive group flex min-w-0 flex-col gap-3"
+              >
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <ResourceIconBadge entityType="budget" entityId={r.id} defaultIcon="PiggyBank" />
-                    <h3 className="min-w-0 truncate text-sm font-semibold sm:text-base" title={r.name}>
-                      {r.name}
+                    <h3 className="min-w-0 flex-1 truncate text-sm font-semibold sm:text-base">
+                      <Link
+                        href={detailHref}
+                        className="card-link inline-flex max-w-full items-center gap-1 truncate text-fg group-hover:text-primary transition-colors"
+                      >
+                        <span className="truncate">{r.name}</span>
+                        <ChevronRight
+                          className="size-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-hidden
+                        />
+                      </Link>
                     </h3>
                   </div>
                   <div className="-mr-1 flex shrink-0 items-center gap-0.5">

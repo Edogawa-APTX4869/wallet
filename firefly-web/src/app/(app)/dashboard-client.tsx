@@ -60,7 +60,7 @@ import { ExtraCard, inPeriod, isSystemContraAccount, type ExtraCardContext } fro
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { companionFetch, useOfflineSync } from "@/lib/offline-sync";
-import { accountHref } from "@/lib/native-wallet";
+import { accountHref, budgetHref } from "@/lib/native-wallet";
 import { paddedBudgetLimitRange, resolveBudgetPeriodRow } from "@/lib/budget-periods";
 import { cn, formatMoney, isoDate, monthRange } from "@/lib/utils";
 import {
@@ -1711,7 +1711,7 @@ export function DashboardClient() {
                     return (
                       <Link
                         key={b.id}
-                        href="/budgets"
+                        href={budgetHref(b.id)}
                         className="group flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0 hover:opacity-90 transition-opacity"
                       >
                         <div className="flex items-center justify-between text-xs sm:text-sm">
@@ -3235,7 +3235,7 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
           return (
             <Link
               key={b.id}
-              href="/budgets"
+              href={budgetHref(b.id)}
               className="group flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0 hover:opacity-90 transition-opacity"
             >
               <div className="flex items-center justify-between text-sm">
