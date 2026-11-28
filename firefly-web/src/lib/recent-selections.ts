@@ -189,3 +189,46 @@ export function getMostFrequentCategories(allCategoryNames: string[], limit = 8)
 
   return [...used, ...firstPassUnused, ...remainderUnused].slice(0, limit);
 }
+
+/**
+ * Extracts the active account ID when the user is viewing an account detail screen
+ * (`/accounts/61` on web SSR or `/accounts/detail/?id=61` in standalone Capacitor APK).
+ */
+export function extractCurrentRouteAccountId(
+  pathname?: string | null,
+  search?: string | null,
+): string | null {
+  const p = (pathname ?? "").trim();
+  if (!p) return null;
+
+  if (/^\/accounts\/detail\/?$/i.test(p)) {
+    const rawSearch = (search ?? "").replace(/^\?/, "");
+    if (!rawSearch) return null;
+    const idParam = new URLSearchParams(rawSearch).get("id")?.trim();
+    return idParam || null;
+  }
+
+  const m = p.match(/^\/accounts\/([^/?#]+)\/?$/);
+  if (!m) return null;
+  const seg = decodeURIComponent(m[1]).trim();
+  if (!seg || seg.toLowerCase() === "detail") return null;
+  return seg;
+}
+
+/**
+ * Builds a context-aware `/new` link when triggered from an account page:
+ * - `transfer` defaults `To account` (`destId`) to the viewed account so funds transfer *into* it.
+ * - `withdrawal` / `deposit` defaults the primary account (`sourceId`) to the viewed account.
+ */
+export function buildContextualNewTxHref(
+  type: "withdrawal" | "deposit" | "transfer",
+  contextAccountId?: string | null,
+): string {
+  const cleanId = (contextAccountId ?? "").trim();
+  if (!cleanId) return `/new?type=${type}`;
+  const encoded = encodeURIComponent(cleanId);
+  if (type === "transfer") {
+    return `/new?type=transfer&destId=${encoded}`;
+  }
+  return `/new?type=${type}&sourceId=${encoded}`;
+}

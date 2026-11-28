@@ -1428,12 +1428,21 @@ export function MagicChatbar({
 } = {}) {
   const pathname = usePathname();
   const aiConfigQ = useAiAssistantConfig();
-  const [minimized, setMinimized] = useState(false);
+  const [minimized, setMinimized] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
   const [barWidth, setBarWidth] = useState<number>(CHATBAR_DEFAULT_WIDTH);
   const [isResizing, setIsResizing] = useState(false);
   const [activeHandle, setActiveHandle] = useState<"left" | "right" | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const dockOpen = Boolean(aiConfigQ.data?.enabled && aiConfigQ.data?.verified && !minimized);
+    window.dispatchEvent(new CustomEvent("ff:chatbar-dock-change", { detail: { open: dockOpen } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("ff:chatbar-dock-change", { detail: { open: false } }));
+    };
+  }, [minimized, aiConfigQ.data?.enabled, aiConfigQ.data?.verified]);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{

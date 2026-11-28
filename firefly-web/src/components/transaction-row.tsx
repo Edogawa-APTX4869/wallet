@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import Decimal from "decimal.js";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Pencil, Trash2 } from "lucide-react";
 import type { Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
-import { cn, formatDateTime } from "@/lib/utils";
+import { cn, formatDateTime, formatTime } from "@/lib/utils";
 import { ICON_CATALOG, inferCategoryDefaultStyle, useResourceMeta } from "@/components/resource-icon";
 import { accountHref } from "@/lib/native-wallet";
 import { Badge, Money } from "@/components/ui";
@@ -23,6 +24,172 @@ export function signFor(split: TransactionSplit, perspectiveAccountId?: string):
     return Number(split.amount) >= 0 ? 1 : -1;
   }
   return 0;
+}
+
+export function resolveSplitAmountForAccount(
+  split: TransactionSplit,
+  accountId: string,
+  accountCurrencyCode?: string | null,
+): Decimal {
+  let baseAmt = new Decimal(0);
+  try {
+    baseAmt = new Decimal(split.amount || 0).abs();
+  } catch {
+    baseAmt = new Decimal(0);
+  }
+
+  const accUpper = (accountCurrencyCode || "").trim().toUpperCase();
+  const splitUpper = (split.currency_code || "").trim().toUpperCase();
+  const foreignUpper = (split.foreign_currency_code || "").trim().toUpperCase();
+
+  if (split.type === "transfer" && split.destination_id === accountId && split.source_id !== accountId) {
+    if (split.foreign_amount && split.foreign_amount.trim()) {
+      if (!accUpper || !foreignUpper || foreignUpper === accUpper) {
+        try {
+          return new Decimal(split.foreign_amount.trim()).abs();
+        } catch {
+          return baseAmt;
+        }
+      }
+    }
+    return baseAmt;
+  }
+
+  if (
+    accUpper &&
+    splitUpper &&
+    splitUpper !== accUpper &&
+    foreignUpper === accUpper &&
+    split.foreign_amount &&
+    split.foreign_amount.trim()
+  ) {
+    try {
+      return new Decimal(split.foreign_amount.trim()).abs();
+    } catch {
+      return baseAmt;
+    }
+  }
+
+  return baseAmt;
+}
+
+export interface AccountPerspectiveSplitSummary {
+  primarySplit: TransactionSplit;
+  netDelta: Decimal;
+  sign: 1 | -1 | 0;
+  shownAmount: number;
+  shownCode?: string | null;
+  shownDecimals?: number | null;
+  secondaryAmount?: string | null;
+  secondaryCode?: string | null;
+  secondaryDecimals?: number | null;
+  groupTotal: number;
+  hasPartialSplitShare: boolean;
+}
+
+export function resolveAccountPerspectiveSplitSummary(
+  group: Resource<TransactionGroup>,
+  perspectiveAccountId: string,
+  accountCurrencyCode?: string | null,
+  accountDecimals?: number | null,
+): AccountPerspectiveSplitSummary | null {
+  const splits = group.attributes.transactions;
+  const fallback = splits[0];
+  if (!fallback) return null;
+
+  const matching = splits.filter(
+    (s) =>
+      s.source_id === perspectiveAccountId ||
+      s.destination_id === perspectiveAccountId ||
+      (s.type === "deposit" && !s.destination_id),
+  );
+  const primarySplit = matching[0] ?? fallback;
+
+  let netDelta = new Decimal(0);
+  for (const s of matching) {
+    const amt = resolveSplitAmountForAccount(s, perspectiveAccountId, accountCurrencyCode);
+    if (s.type === "deposit") {
+      if (s.destination_id === perspectiveAccountId || !s.destination_id) {
+        netDelta = netDelta.plus(amt);
+      }
+    } else if (s.type === "withdrawal") {
+      if (s.source_id === perspectiveAccountId) {
+        netDelta = netDelta.minus(amt);
+      }
+    } else if (s.type === "transfer") {
+      if (s.destination_id === perspectiveAccountId && s.source_id !== perspectiveAccountId) {
+        netDelta = netDelta.plus(amt);
+      } else if (s.source_id === perspectiveAccountId && s.destination_id !== perspectiveAccountId) {
+        netDelta = netDelta.minus(amt);
+      }
+    } else if (s.type === "opening balance" || s.type === "reconciliation") {
+      if (s.destination_id === perspectiveAccountId && s.source_id !== perspectiveAccountId) {
+        netDelta = netDelta.plus(amt);
+      } else if (s.source_id === perspectiveAccountId && s.destination_id !== perspectiveAccountId) {
+        netDelta = netDelta.minus(amt);
+      } else {
+        let rawSigned = new Decimal(0);
+        try {
+          rawSigned = new Decimal(s.amount || 0);
+        } catch {
+          rawSigned = new Decimal(0);
+        }
+        netDelta = rawSigned.gte(0) ? netDelta.plus(amt) : netDelta.minus(amt);
+      }
+    }
+  }
+
+  let groupTotalDec = new Decimal(0);
+  for (const s of splits) {
+    try {
+      groupTotalDec = groupTotalDec.plus(new Decimal(s.amount || 0).abs());
+    } catch {
+      // ignore malformed
+    }
+  }
+
+  const viewFromDest =
+    primarySplit.type === "transfer" && primarySplit.destination_id === perspectiveAccountId;
+  const sign: 1 | -1 | 0 = netDelta.gt(0)
+    ? 1
+    : netDelta.lt(0)
+      ? -1
+      : signFor(primarySplit, perspectiveAccountId);
+
+  const absShown = matching.length > 0 ? netDelta.abs() : groupTotalDec;
+  const shownCode =
+    accountCurrencyCode ||
+    (viewFromDest && primarySplit.foreign_currency_code
+      ? primarySplit.foreign_currency_code
+      : primarySplit.currency_code);
+  const shownDecimals =
+    accountDecimals ??
+    (viewFromDest && primarySplit.foreign_currency_code
+      ? primarySplit.foreign_currency_decimal_places
+      : primarySplit.currency_decimal_places);
+
+  const secondaryAmount = viewFromDest ? primarySplit.amount : primarySplit.foreign_amount;
+  const secondaryCode = viewFromDest ? primarySplit.currency_code : primarySplit.foreign_currency_code;
+  const secondaryDecimals = viewFromDest
+    ? primarySplit.currency_decimal_places
+    : primarySplit.foreign_currency_decimal_places;
+
+  const hasPartialSplitShare =
+    splits.length > 1 && matching.length > 0 && !absShown.eq(groupTotalDec);
+
+  return {
+    primarySplit,
+    netDelta,
+    sign,
+    shownAmount: absShown.toNumber(),
+    shownCode,
+    shownDecimals,
+    secondaryAmount: secondaryCode && secondaryCode !== shownCode ? secondaryAmount : null,
+    secondaryCode: secondaryCode && secondaryCode !== shownCode ? secondaryCode : null,
+    secondaryDecimals,
+    groupTotal: groupTotalDec.toNumber(),
+    hasPartialSplitShare,
+  };
 }
 
 export function buildDuplicateHref(split: TransactionSplit): string {
@@ -47,35 +214,83 @@ export function buildDuplicateHref(split: TransactionSplit): string {
   return `/new?${p.toString()}`;
 }
 
+export interface RunningBalanceDisplay {
+  amount: string | number;
+  code?: string | null;
+  decimals?: number | null;
+  symbol?: string | null;
+}
+
 export function TransactionRow({
   group,
   perspectiveAccountId,
+  accountCurrencyCode,
+  accountDecimals,
+  runningBalance,
+  compactDate = false,
   onEdit,
   onDelete,
 }: {
   group: Resource<TransactionGroup>;
   perspectiveAccountId?: string;
+  accountCurrencyCode?: string | null;
+  accountDecimals?: number | null;
+  runningBalance?: RunningBalanceDisplay | null;
+  compactDate?: boolean;
   onEdit?: (group: Resource<TransactionGroup>) => void;
   onDelete?: (id: string) => void;
 }) {
   const meta = useResourceMeta();
   const splits = group.attributes.transactions;
-  const first = splits[0];
-  if (!first) return null;
+  const rawFirst = splits[0];
+  if (!rawFirst) return null;
   const isSplit = splits.length > 1;
   const isOfflinePending = Boolean((group as { __offlinePending?: boolean }).__offlinePending);
-  const sign = signFor(first, perspectiveAccountId);
+
+  const perspectiveSummary = perspectiveAccountId
+    ? resolveAccountPerspectiveSplitSummary(
+        group,
+        perspectiveAccountId,
+        accountCurrencyCode,
+        accountDecimals,
+      )
+    : null;
+
+  const first = perspectiveSummary?.primarySplit ?? rawFirst;
+  const sign = perspectiveSummary ? perspectiveSummary.sign : signFor(first, perspectiveAccountId);
   const total = splits.reduce((acc, s) => acc + Math.abs(Number(s.amount)), 0);
   const viewFromDest = first.type === "transfer" && perspectiveAccountId && first.destination_id === perspectiveAccountId;
 
-  // When viewing a cross-currency transfer from the destination account, show the received (foreign) amount.
-  const shownAmount = viewFromDest && first.foreign_amount ? Math.abs(Number(first.foreign_amount)) : total;
-  const shownCode = viewFromDest && first.foreign_currency_code ? first.foreign_currency_code : first.currency_code;
-  const shownDecimals =
-    viewFromDest && first.foreign_currency_code ? first.foreign_currency_decimal_places : first.currency_decimal_places;
-  const secondaryAmount = viewFromDest ? first.amount : first.foreign_amount;
-  const secondaryCode = viewFromDest ? first.currency_code : first.foreign_currency_code;
-  const secondaryDecimals = viewFromDest ? first.currency_decimal_places : first.foreign_currency_decimal_places;
+  const shownAmount = perspectiveSummary
+    ? perspectiveSummary.shownAmount
+    : viewFromDest && first.foreign_amount
+      ? Math.abs(Number(first.foreign_amount))
+      : total;
+  const shownCode = perspectiveSummary
+    ? perspectiveSummary.shownCode
+    : viewFromDest && first.foreign_currency_code
+      ? first.foreign_currency_code
+      : first.currency_code;
+  const shownDecimals = perspectiveSummary
+    ? perspectiveSummary.shownDecimals
+    : viewFromDest && first.foreign_currency_code
+      ? first.foreign_currency_decimal_places
+      : first.currency_decimal_places;
+  const secondaryAmount = perspectiveSummary
+    ? perspectiveSummary.secondaryAmount
+    : viewFromDest
+      ? first.amount
+      : first.foreign_amount;
+  const secondaryCode = perspectiveSummary
+    ? perspectiveSummary.secondaryCode
+    : viewFromDest
+      ? first.currency_code
+      : first.foreign_currency_code;
+  const secondaryDecimals = perspectiveSummary
+    ? perspectiveSummary.secondaryDecimals
+    : viewFromDest
+      ? first.currency_decimal_places
+      : first.foreign_currency_decimal_places;
 
   const catMeta =
     (first.category_id ? meta.get("category", String(first.category_id)) : undefined) ||
@@ -129,36 +344,97 @@ export function TransactionRow({
             <Badge tone="warning" className="ml-1.5 text-[10px] sm:text-xs">Pending sync</Badge>
           )}
         </p>
-        <p className="truncate text-[11px] sm:text-xs text-muted">
-          <Link href={accountHref(first.source_id)} className="hover:underline">
-            {first.source_name}
-          </Link>
-          {" → "}
-          <Link href={accountHref(first.destination_id)} className="hover:underline">
-            {first.destination_name}
-          </Link>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] sm:text-xs text-muted">
+          <span className="truncate max-w-full">
+            <Link href={accountHref(first.source_id)} className="hover:underline">
+              {first.source_name}
+            </Link>
+            {" → "}
+            <Link href={accountHref(first.destination_id)} className="hover:underline">
+              {first.destination_name}
+            </Link>
+          </span>
           {first.category_name && (
             <>
-              {" · "}
+              <span aria-hidden>·</span>
               <Link
                 href={`/transactions?category=${encodeURIComponent(first.category_name)}`}
-                className="font-medium text-fg/80 hover:underline"
+                className="rounded-md bg-surface-2 px-1.5 py-0.25 text-[10px] sm:text-[11px] font-medium text-fg/85 hover:bg-primary-soft hover:text-primary transition-colors"
               >
                 {first.category_name.replace(/\s*:\s*/g, " › ")}
               </Link>
             </>
           )}
-          {" · "}
-          {formatDateTime(first.date)}
-        </p>
+          {first.budget_name && (
+            <Link
+              href={`/transactions?budget=${encodeURIComponent(first.budget_name)}`}
+              className="rounded-md bg-primary-soft/60 px-1.5 py-0.25 text-[10px] sm:text-[11px] font-medium text-primary hover:bg-primary-soft transition-colors"
+            >
+              {first.budget_name}
+            </Link>
+          )}
+          {first.bill_name && (
+            <span className="rounded-md bg-warning-soft/70 px-1.5 py-0.25 text-[10px] font-medium text-warning">
+              {first.bill_name}
+            </span>
+          )}
+          {first.tags &&
+            first.tags.slice(0, 2).map((tag) => (
+              <Link
+                key={tag}
+                href={`/transactions?tag=${encodeURIComponent(tag)}`}
+                className="rounded-md border border-border/70 px-1.5 py-0.25 text-[10px] text-muted hover:border-primary/40 hover:text-primary transition-colors"
+              >
+                #{tag}
+              </Link>
+            ))}
+          <span aria-hidden>·</span>
+          <span className="tabular-nums">{compactDate ? formatTime(first.date) : formatDateTime(first.date)}</span>
+        </div>
       </div>
       <div className="text-right shrink-0">
-        <p className={cn("text-xs sm:text-sm font-semibold tabular", sign > 0 && "text-success", sign < 0 && "text-fg")}>
+        <p
+          className={cn(
+            "text-xs sm:text-sm font-semibold tabular",
+            sign > 0 && "text-success",
+            sign < 0 && "text-danger",
+            sign === 0 && "text-fg",
+          )}
+        >
           <Money amount={sign * shownAmount || shownAmount} code={shownCode} decimals={shownDecimals} signed={sign !== 0} />
         </p>
+        {perspectiveSummary?.hasPartialSplitShare && (
+          <p className="text-[10px] sm:text-xs text-muted tabular">
+            of{" "}
+            <Money
+              amount={perspectiveSummary.groupTotal}
+              code={rawFirst.currency_code}
+              decimals={rawFirst.currency_decimal_places}
+            />{" "}
+            split
+          </p>
+        )}
         {secondaryAmount && secondaryCode && !isSplit && (
           <p className="text-[10px] sm:text-xs text-muted tabular">
             <Money amount={Math.abs(Number(secondaryAmount))} code={secondaryCode} decimals={secondaryDecimals} />
+          </p>
+        )}
+        {runningBalance != null && (
+          <p className="mt-0.5 text-[10px] sm:text-[11px] font-mono text-muted tabular">
+            <span>Bal </span>
+            <span
+              className={cn(
+                "font-semibold",
+                Number(runningBalance.amount) < 0 ? "text-danger/90" : "text-fg/80",
+              )}
+            >
+              <Money
+                amount={runningBalance.amount}
+                code={runningBalance.code ?? shownCode}
+                decimals={runningBalance.decimals ?? shownDecimals}
+                symbol={runningBalance.symbol}
+              />
+            </span>
           </p>
         )}
       </div>

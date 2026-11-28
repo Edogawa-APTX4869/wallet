@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
   Area,
@@ -19,19 +19,40 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
   Pencil,
   Plus,
   Receipt,
+  RotateCcw,
+  Search,
+  Sparkles,
   TrendingDown,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { api, getAll } from "@/lib/firefly/api";
-import type { Account, Resource, TransactionGroup } from "@/lib/firefly/types";
+import type { Account, Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
+import {
+  getPeriodDisplayLabel,
+  getPresetDateRange,
+  PERIOD_PRESETS,
+  stepPeriod,
+  type PeriodPreset,
+} from "@/lib/filter-presets";
+import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
+import { useOfflineSync } from "@/lib/offline-sync";
 import { buildLiabilityActionHref, isLiabilityAccount } from "@/lib/liability-actions";
+import { buildContextualNewTxHref } from "@/lib/recent-selections";
+import { CategoryCascadeSelect } from "@/components/category-cascade";
 import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
-import { TransactionRow } from "@/components/transaction-row";
-import { cn, formatDate, isoDate } from "@/lib/utils";
+import {
+  resolveSplitAmountForAccount,
+  TransactionRow,
+} from "@/components/transaction-row";
+import { cn, formatDate, isoDate, monthRange } from "@/lib/utils";
 import {
   Badge,
   Button,
@@ -135,6 +156,516 @@ export function computeAccount30dKpi(
   };
 }
 
+export type AccountPeriodSelection = "all" | PeriodPreset;
+
+export interface AccountTxFilters {
+  text: string;
+  flow: "" | "in" | "out" | "withdrawal" | "deposit" | "transfer";
+  category: string;
+  counterparty: string;
+  budget: string;
+  tag: string;
+  period: AccountPeriodSelection;
+  dateAfter: string;
+  dateBefore: string;
+  amountMore: string;
+  amountLess: string;
+}
+
+export const EMPTY_ACCOUNT_TX_FILTERS: AccountTxFilters = {
+  text: "",
+  flow: "",
+  category: "",
+  counterparty: "",
+  budget: "",
+  tag: "",
+  period: "all",
+  dateAfter: "",
+  dateBefore: "",
+  amountMore: "",
+  amountLess: "",
+};
+
+export interface AccountGroupMetrics {
+  touched: boolean;
+  inflow: Decimal;
+  outflow: Decimal;
+  expenseOnly: Decimal;
+  incomeOnly: Decimal;
+  transferIn: Decimal;
+  transferOut: Decimal;
+  netDelta: Decimal;
+  hasDeposit: boolean;
+  hasWithdrawal: boolean;
+  hasTransfer: boolean;
+  categories: string[];
+  counterparties: string[];
+  budgets: string[];
+  tags: string[];
+  hasUnbudgetedWithdrawal: boolean;
+}
+
+export function computeAccountGroupMetrics(
+  group: Resource<TransactionGroup>,
+  accountId: string,
+  accountCurrencyCode?: string | null,
+): AccountGroupMetrics {
+  let touched = false;
+  let inflow = new Decimal(0);
+  let outflow = new Decimal(0);
+  let expenseOnly = new Decimal(0);
+  let incomeOnly = new Decimal(0);
+  let transferIn = new Decimal(0);
+  let transferOut = new Decimal(0);
+  let hasDeposit = false;
+  let hasWithdrawal = false;
+  let hasTransfer = false;
+  let hasUnbudgetedWithdrawal = false;
+
+  const categories = new Set<string>();
+  const counterparties = new Set<string>();
+  const budgets = new Set<string>();
+  const tags = new Set<string>();
+
+  for (const split of group.attributes?.transactions || []) {
+    const amt = resolveSplitAmountForAccount(split as TransactionSplit, accountId, accountCurrencyCode);
+    let splitTouches = false;
+
+    if (split.type === "deposit") {
+      if (split.destination_id === accountId || !split.destination_id) {
+        inflow = inflow.plus(amt);
+        incomeOnly = incomeOnly.plus(amt);
+        hasDeposit = true;
+        splitTouches = true;
+        if (split.source_name?.trim()) counterparties.add(split.source_name.trim());
+      }
+    } else if (split.type === "withdrawal") {
+      if (split.source_id === accountId) {
+        outflow = outflow.plus(amt);
+        expenseOnly = expenseOnly.plus(amt);
+        hasWithdrawal = true;
+        splitTouches = true;
+        if (!split.budget_id && !split.budget_name?.trim()) {
+          hasUnbudgetedWithdrawal = true;
+        }
+        if (split.destination_name?.trim()) counterparties.add(split.destination_name.trim());
+      }
+    } else if (split.type === "transfer") {
+      if (split.destination_id === accountId && split.source_id !== accountId) {
+        inflow = inflow.plus(amt);
+        transferIn = transferIn.plus(amt);
+        hasTransfer = true;
+        splitTouches = true;
+        if (split.source_name?.trim()) counterparties.add(split.source_name.trim());
+      } else if (split.source_id === accountId && split.destination_id !== accountId) {
+        outflow = outflow.plus(amt);
+        transferOut = transferOut.plus(amt);
+        hasTransfer = true;
+        splitTouches = true;
+        if (split.destination_name?.trim()) counterparties.add(split.destination_name.trim());
+      }
+    } else if (split.type === "opening balance" || split.type === "reconciliation") {
+      if (split.destination_id === accountId && split.source_id !== accountId) {
+        inflow = inflow.plus(amt);
+        splitTouches = true;
+      } else if (split.source_id === accountId && split.destination_id !== accountId) {
+        outflow = outflow.plus(amt);
+        splitTouches = true;
+      } else if (
+        split.destination_id === accountId ||
+        split.source_id === accountId ||
+        (!split.destination_id && !split.source_id)
+      ) {
+        let rawSigned = new Decimal(0);
+        try {
+          rawSigned = new Decimal(split.amount || 0);
+        } catch {
+          rawSigned = new Decimal(0);
+        }
+        if (rawSigned.gte(0)) {
+          inflow = inflow.plus(amt);
+        } else {
+          outflow = outflow.plus(amt);
+        }
+        splitTouches = true;
+      }
+    }
+
+    if (splitTouches) {
+      touched = true;
+      if (split.category_name?.trim()) categories.add(split.category_name.trim());
+      if (split.budget_name?.trim()) budgets.add(split.budget_name.trim());
+      for (const t of split.tags ?? []) {
+        if (t?.trim()) tags.add(t.trim());
+      }
+    }
+  }
+
+  return {
+    touched,
+    inflow,
+    outflow,
+    expenseOnly,
+    incomeOnly,
+    transferIn,
+    transferOut,
+    netDelta: inflow.minus(outflow),
+    hasDeposit,
+    hasWithdrawal,
+    hasTransfer,
+    categories: [...categories],
+    counterparties: [...counterparties],
+    budgets: [...budgets],
+    tags: [...tags],
+    hasUnbudgetedWithdrawal,
+  };
+}
+
+/**
+ * Computes the exact account balance immediately AFTER each transaction group in the account ledger,
+ * anchored at `currentBalance` (as of `currentBalanceDate` when provided).
+ */
+export function computeAccountRunningBalances(params: {
+  groups: Array<Resource<TransactionGroup>>;
+  accountId: string;
+  currentBalance: string | number | null | undefined;
+  currentBalanceDate?: string | null;
+  accountCurrencyCode?: string | null;
+}): Map<string, Decimal> {
+  const { groups, accountId, currentBalance, currentBalanceDate, accountCurrencyCode } = params;
+  const out = new Map<string, Decimal>();
+  if (!groups || groups.length === 0) return out;
+
+  let anchor = new Decimal(0);
+  try {
+    anchor = new Decimal(currentBalance ?? 0);
+  } catch {
+    anchor = new Decimal(0);
+  }
+
+  // Ensure newest-first order while preserving Firefly's relative order for identical timestamps
+  const indexed = groups.map((g, idx) => ({
+    g,
+    idx,
+    dateStr: g.attributes.transactions[0]?.date ?? "",
+    ymd: (g.attributes.transactions[0]?.date ?? "").slice(0, 10),
+  }));
+  indexed.sort((a, b) => {
+    if (a.dateStr !== b.dateStr) return b.dateStr.localeCompare(a.dateStr);
+    return a.idx - b.idx;
+  });
+
+  const cutoffYmd =
+    currentBalanceDate && /^\d{4}-\d{2}-\d{2}/.test(currentBalanceDate)
+      ? currentBalanceDate.slice(0, 10)
+      : "";
+
+  const futureItems = cutoffYmd ? indexed.filter((it) => it.ymd && it.ymd > cutoffYmd) : [];
+  const pastOrTodayItems = cutoffYmd
+    ? indexed.filter((it) => !it.ymd || it.ymd <= cutoffYmd)
+    : indexed;
+
+  // Walk backwards through past/today items from anchor
+  let running = anchor;
+  for (const { g } of pastOrTodayItems) {
+    out.set(g.id, running);
+    const { netDelta } = computeAccountGroupMetrics(g, accountId, accountCurrencyCode);
+    running = running.minus(netDelta);
+  }
+
+  // Walk forwards through any post-dated future items from anchor
+  if (futureItems.length > 0) {
+    let futureRunning = anchor;
+    for (const { g } of [...futureItems].reverse()) {
+      const { netDelta } = computeAccountGroupMetrics(g, accountId, accountCurrencyCode);
+      futureRunning = futureRunning.plus(netDelta);
+      out.set(g.id, futureRunning);
+    }
+  }
+
+  return out;
+}
+
+function matchesAccountCategoryFilter(actualCategories: string[], filterValue: string): boolean {
+  const needle = filterValue.trim().toLowerCase();
+  if (!needle) return true;
+  if (actualCategories.length === 0) return false;
+  const isParentOnly = !needle.includes(":");
+  return actualCategories.some((cat) => {
+    const lower = cat.trim().toLowerCase();
+    if (lower === needle) return true;
+    if (isParentOnly && lower.startsWith(`${needle}:`)) {
+      return true;
+    }
+    if (isParentOnly) {
+      const head = lower.split(":")[0]?.trim();
+      if (head === needle) return true;
+    }
+    return false;
+  });
+}
+
+function formatAccountDayLabel(ymd: string, todayIso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return "Recent";
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const formatted = dt.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  if (ymd === todayIso) return `Today · ${formatted}`;
+  const yest = new Date(Date.UTC(y, m - 1, d));
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  const yestTarget = new Date(Date.UTC(ty, tm - 1, td - 1));
+  if (yest.getTime() === yestTarget.getTime()) return `Yesterday · ${formatted}`;
+  return formatted;
+}
+
+export interface AccountDailySection {
+  key: string;
+  label: string;
+  netSum: Decimal;
+  items: Array<Resource<TransactionGroup>>;
+}
+
+export interface AccountFilteredSummary {
+  filteredGroups: Array<Resource<TransactionGroup>>;
+  inflowSum: Decimal;
+  outflowSum: Decimal;
+  expenseOnlySum: Decimal;
+  incomeOnlySum: Decimal;
+  transferInSum: Decimal;
+  transferOutSum: Decimal;
+  transferVolume: Decimal;
+  netSum: Decimal;
+  inflowCount: number;
+  outflowCount: number;
+  expenseCount: number;
+  incomeCount: number;
+  transferCount: number;
+  totalCount: number;
+  topCategory: { name: string; amount: Decimal } | null;
+  topPayee: { name: string; amount: Decimal } | null;
+  dailySections: AccountDailySection[];
+}
+
+export function hasActiveAccountTxFilters(f: AccountTxFilters): boolean {
+  return Boolean(
+    f.text.trim() ||
+      f.flow ||
+      f.category.trim() ||
+      f.counterparty.trim() ||
+      f.budget.trim() ||
+      f.tag.trim() ||
+      f.period !== "all" ||
+      f.dateAfter.trim() ||
+      f.dateBefore.trim() ||
+      f.amountMore.trim() ||
+      f.amountLess.trim(),
+  );
+}
+
+export function filterAndSummarizeAccountTransactions(params: {
+  groups: Array<Resource<TransactionGroup>>;
+  accountId: string;
+  accountCurrencyCode?: string | null;
+  filters: AccountTxFilters;
+  todayIso?: string;
+}): AccountFilteredSummary {
+  const {
+    groups,
+    accountId,
+    accountCurrencyCode,
+    filters,
+    todayIso = isoDate(),
+  } = params;
+
+  const startBound = filters.dateAfter.trim();
+  const endBound = filters.dateBefore.trim();
+  const qLower = filters.text.trim().toLowerCase();
+  const cpLower = filters.counterparty.trim().toLowerCase();
+  const minDec = (() => {
+    if (!filters.amountMore.trim()) return null;
+    try {
+      return new Decimal(filters.amountMore.trim()).abs();
+    } catch {
+      return null;
+    }
+  })();
+  const maxDec = (() => {
+    if (!filters.amountLess.trim()) return null;
+    try {
+      return new Decimal(filters.amountLess.trim()).abs();
+    } catch {
+      return null;
+    }
+  })();
+
+  const filteredGroups: Array<Resource<TransactionGroup>> = [];
+  let inflowSum = new Decimal(0);
+  let outflowSum = new Decimal(0);
+  let expenseOnlySum = new Decimal(0);
+  let incomeOnlySum = new Decimal(0);
+  let transferInSum = new Decimal(0);
+  let transferOutSum = new Decimal(0);
+  let inflowCount = 0;
+  let outflowCount = 0;
+  let expenseCount = 0;
+  let incomeCount = 0;
+  let transferCount = 0;
+
+  const categoryTotals = new Map<string, Decimal>();
+  const payeeTotals = new Map<string, Decimal>();
+  const dayMap = new Map<string, AccountDailySection>();
+
+  for (const g of groups) {
+    const metrics = computeAccountGroupMetrics(g, accountId, accountCurrencyCode);
+    if (!metrics.touched) continue;
+
+    const firstDate = (g.attributes.transactions[0]?.date || "").slice(0, 10);
+    if (startBound && firstDate && firstDate < startBound) continue;
+    if (endBound && firstDate && firstDate > endBound) continue;
+
+    if (filters.flow === "in" && !metrics.netDelta.gt(0)) continue;
+    if (filters.flow === "out" && !metrics.netDelta.lt(0)) continue;
+    if (filters.flow === "withdrawal" && !metrics.hasWithdrawal) continue;
+    if (filters.flow === "deposit" && !metrics.hasDeposit) continue;
+    if (filters.flow === "transfer" && !metrics.hasTransfer) continue;
+
+    if (!matchesAccountCategoryFilter(metrics.categories, filters.category)) continue;
+
+    if (cpLower) {
+      const matchedCp = metrics.counterparties.some((c) => c.toLowerCase().includes(cpLower));
+      if (!matchedCp) continue;
+    }
+
+    if (filters.budget.trim()) {
+      if (filters.budget === "__none__") {
+        if (!metrics.hasUnbudgetedWithdrawal) continue;
+      } else {
+        const bNeedle = filters.budget.trim().toLowerCase();
+        if (!metrics.budgets.some((b) => b.toLowerCase() === bNeedle)) continue;
+      }
+    }
+
+    if (filters.tag.trim()) {
+      if (filters.tag === "__none__") {
+        if (metrics.tags.length > 0) continue;
+      } else {
+        const tNeedle = filters.tag.trim().toLowerCase();
+        if (!metrics.tags.some((t) => t.toLowerCase() === tNeedle)) continue;
+      }
+    }
+
+    const absImpact = metrics.netDelta.abs().gt(0)
+      ? metrics.netDelta.abs()
+      : metrics.inflow.plus(metrics.outflow);
+    if (minDec && absImpact.lt(minDec)) continue;
+    if (maxDec && absImpact.gt(maxDec)) continue;
+
+    if (qLower) {
+      const splits = g.attributes.transactions;
+      const haystack = [
+        g.attributes.group_title ?? "",
+        ...splits.flatMap((s) => [
+          s.description ?? "",
+          s.source_name ?? "",
+          s.destination_name ?? "",
+          s.category_name ?? "",
+          s.budget_name ?? "",
+          s.bill_name ?? "",
+          s.notes ?? "",
+          s.amount ?? "",
+          s.foreign_amount ?? "",
+          ...(s.tags ?? []),
+        ]),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(qLower)) continue;
+    }
+
+    filteredGroups.push(g);
+    inflowSum = inflowSum.plus(metrics.inflow);
+    outflowSum = outflowSum.plus(metrics.outflow);
+    expenseOnlySum = expenseOnlySum.plus(metrics.expenseOnly);
+    incomeOnlySum = incomeOnlySum.plus(metrics.incomeOnly);
+    transferInSum = transferInSum.plus(metrics.transferIn);
+    transferOutSum = transferOutSum.plus(metrics.transferOut);
+
+    if (metrics.inflow.gt(0)) inflowCount++;
+    if (metrics.outflow.gt(0)) outflowCount++;
+    if (metrics.hasWithdrawal) expenseCount++;
+    if (metrics.hasDeposit) incomeCount++;
+    if (metrics.hasTransfer) transferCount++;
+
+    for (const s of g.attributes.transactions) {
+      if (s.type === "withdrawal" && s.source_id === accountId) {
+        const splitAmt = resolveSplitAmountForAccount(s, accountId, accountCurrencyCode);
+        const cat = (s.category_name || "").trim();
+        if (cat) {
+          categoryTotals.set(cat, (categoryTotals.get(cat) ?? new Decimal(0)).plus(splitAmt));
+        }
+        const payee = (s.destination_name || "").trim();
+        if (payee) {
+          payeeTotals.set(payee, (payeeTotals.get(payee) ?? new Decimal(0)).plus(splitAmt));
+        }
+      }
+    }
+
+    const dayKey = firstDate || "unknown";
+    let daySec = dayMap.get(dayKey);
+    if (!daySec) {
+      daySec = {
+        key: dayKey,
+        label: formatAccountDayLabel(dayKey, todayIso),
+        netSum: new Decimal(0),
+        items: [],
+      };
+      dayMap.set(dayKey, daySec);
+    }
+    daySec.netSum = daySec.netSum.plus(metrics.netDelta);
+    daySec.items.push(g);
+  }
+
+  let topCategory: { name: string; amount: Decimal } | null = null;
+  for (const [name, amount] of categoryTotals.entries()) {
+    if (!topCategory || amount.gt(topCategory.amount)) {
+      topCategory = { name, amount };
+    }
+  }
+
+  let topPayee: { name: string; amount: Decimal } | null = null;
+  for (const [name, amount] of payeeTotals.entries()) {
+    if (!topPayee || amount.gt(topPayee.amount)) {
+      topPayee = { name, amount };
+    }
+  }
+
+  return {
+    filteredGroups,
+    inflowSum,
+    outflowSum,
+    expenseOnlySum,
+    incomeOnlySum,
+    transferInSum,
+    transferOutSum,
+    transferVolume: transferInSum.plus(transferOutSum),
+    netSum: inflowSum.minus(outflowSum),
+    inflowCount,
+    outflowCount,
+    expenseCount,
+    incomeCount,
+    transferCount,
+    totalCount: filteredGroups.length,
+    topCategory,
+    topPayee,
+    dailySections: [...dayMap.values()],
+  };
+}
+
 export function formatAccountRole(roleOrType?: string | null): string {
   if (!roleOrType) return "—";
   switch (roleOrType) {
@@ -174,8 +705,55 @@ export function AccountDetailClient({ id }: { id: string }) {
   const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
+  const offlineSync = useOfflineSync();
+  const filterDomId = useId();
   const [editing, setEditing] = useState(false);
   const [editingTx, setEditingTx] = useState<Resource<TransactionGroup> | null>(null);
+  const [txFilters, setTxFilters] = useState<AccountTxFilters>(EMPTY_ACCOUNT_TX_FILTERS);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(60);
+
+  const updateTxFilters = (updater: AccountTxFilters | ((prev: AccountTxFilters) => AccountTxFilters)) => {
+    setTxFilters(updater);
+    setVisibleCount(60);
+  };
+
+  const applyAccountPeriod = (nextPeriod: AccountPeriodSelection) => {
+    if (nextPeriod === "all") {
+      updateTxFilters((f) => ({ ...f, period: "all", dateAfter: "", dateBefore: "" }));
+      return;
+    }
+    if (nextPeriod === "custom") {
+      const fallback = monthRange(0);
+      updateTxFilters((f) => ({
+        ...f,
+        period: "custom",
+        dateAfter: f.dateAfter || fallback.start,
+        dateBefore: f.dateBefore || fallback.end,
+      }));
+      setShowAdvancedFilters(true);
+      return;
+    }
+    const range = getPresetDateRange(nextPeriod);
+    updateTxFilters((f) => ({
+      ...f,
+      period: nextPeriod,
+      dateAfter: range.startDate,
+      dateBefore: range.endDate,
+    }));
+  };
+
+  const stepAccountPeriod = (direction: -1 | 1) => {
+    if (txFilters.period === "all") return;
+    const baseStart = txFilters.dateAfter || monthRange(0).start;
+    const baseEnd = txFilters.dateBefore || monthRange(0).end;
+    const next = stepPeriod(txFilters.period, baseStart, baseEnd, direction);
+    updateTxFilters((f) => ({
+      ...f,
+      dateAfter: next.startDate,
+      dateBefore: next.endDate,
+    }));
+  };
 
   const handleBack = () => {
     if (typeof window !== "undefined" && window.history.length > 1) {
@@ -185,19 +763,37 @@ export function AccountDetailClient({ id }: { id: string }) {
     }
   };
 
+  const todayIso = useMemo(() => isoDate(), []);
+  const currentMonth = useMemo(() => monthRange(0), []);
+
   const accQ = useQuery({
     queryKey: ["account", id],
     queryFn: () => api.account(id),
   });
 
-  const txQ = useInfiniteQuery({
-    queryKey: ["transactions", "account", id],
-    initialPageParam: 1,
-    queryFn: ({ pageParam }) => api.accountTransactions(id, pageParam),
-    getNextPageParam: (last) => {
-      const p = last.meta?.pagination;
-      return p && p.current_page < p.total_pages ? p.current_page + 1 : undefined;
-    },
+  const ledgerQ = useQuery({
+    queryKey: ["transactions", "account", id, "ledger"],
+    queryFn: () => getAll<TransactionGroup>(`accounts/${id}/transactions`, { limit: 100 }, 10),
+    staleTime: 30_000,
+  });
+
+  const categoriesQ = useQuery({
+    queryKey: ["categories-list"],
+    queryFn: () => api.categories(),
+    enabled: showAdvancedFilters || Boolean(txFilters.category),
+    staleTime: 5 * 60_000,
+  });
+  const budgetsQ = useQuery({
+    queryKey: ["budgets-list"],
+    queryFn: () => api.budgets(currentMonth.start, currentMonth.end),
+    enabled: showAdvancedFilters || Boolean(txFilters.budget),
+    staleTime: 5 * 60_000,
+  });
+  const tagsQ = useQuery({
+    queryKey: ["tags-list"],
+    queryFn: api.tags,
+    enabled: showAdvancedFilters || Boolean(txFilters.tag),
+    staleTime: 5 * 60_000,
   });
 
   const { start30d, end30d } = useMemo(() => {
@@ -215,6 +811,36 @@ export function AccountDetailClient({ id }: { id: string }) {
   const stats = useMemo(() => {
     return computeAccount30dKpi(kpiQ.data ?? [], id);
   }, [kpiQ.data, id]);
+
+  // If the account has > 1,000 transactions and the user filters to a date range older than the loaded ledger tail, fetch that exact range.
+  const oldestLedgerYmd = useMemo(() => {
+    const list = ledgerQ.data ?? [];
+    if (list.length === 0) return "";
+    return (list[list.length - 1]?.attributes.transactions[0]?.date ?? "").slice(0, 10);
+  }, [ledgerQ.data]);
+
+  const needsDeepRangeFetch = Boolean(
+    txFilters.dateAfter &&
+      (ledgerQ.data?.length ?? 0) >= 1000 &&
+      oldestLedgerYmd &&
+      txFilters.dateAfter < oldestLedgerYmd,
+  );
+
+  const deepRangeQ = useQuery({
+    queryKey: ["transactions", "account", id, "range", txFilters.dateAfter, txFilters.dateBefore],
+    queryFn: () =>
+      getAll<TransactionGroup>(
+        `accounts/${id}/transactions`,
+        {
+          start: txFilters.dateAfter,
+          ...(txFilters.dateBefore ? { end: txFilters.dateBefore } : {}),
+          limit: 100,
+        },
+        10,
+      ),
+    enabled: needsDeepRangeFetch,
+    staleTime: 30_000,
+  });
 
   const delMut = useMutation({
     mutationFn: (txId: string) => api.deleteTransaction(txId),
@@ -258,7 +884,79 @@ export function AccountDetailClient({ id }: { id: string }) {
 
   const a = accQ.data?.attributes;
   const inferred = a ? inferAccountDefaultStyle(a, Number(id) || 0) : { icon: "Landmark", color: "#6366f1" };
-  const groups = txQ.data?.pages.flatMap((p) => p.data) ?? [];
+
+  const ledgerGroups = useMemo(() => {
+    const merged = mergePendingTransactionsIntoGroups(ledgerQ.data ?? [], offlineSync.queue);
+    return merged.filter((g) => computeAccountGroupMetrics(g, id, a?.currency_code).touched);
+  }, [ledgerQ.data, offlineSync.queue, id, a?.currency_code]);
+
+  const groups = ledgerGroups;
+
+  const runningBalanceMap = useMemo(
+    () =>
+      computeAccountRunningBalances({
+        groups: ledgerGroups,
+        accountId: id,
+        currentBalance: a?.current_balance,
+        currentBalanceDate: a?.current_balance_date || todayIso,
+        accountCurrencyCode: a?.currency_code,
+      }),
+    [ledgerGroups, id, a?.current_balance, a?.current_balance_date, a?.currency_code, todayIso],
+  );
+
+  const knownCounterparties = useMemo(() => {
+    const set = new Set<string>();
+    for (const g of ledgerGroups) {
+      const m = computeAccountGroupMetrics(g, id, a?.currency_code);
+      for (const cp of m.counterparties) {
+        if (cp) set.add(cp);
+      }
+    }
+    return [...set].sort((x, y) => x.localeCompare(y));
+  }, [ledgerGroups, id, a?.currency_code]);
+
+  const sourceGroupsForFilter = needsDeepRangeFetch && deepRangeQ.data ? deepRangeQ.data : ledgerGroups;
+
+  const accountSummary = useMemo(
+    () =>
+      filterAndSummarizeAccountTransactions({
+        groups: sourceGroupsForFilter,
+        accountId: id,
+        accountCurrencyCode: a?.currency_code,
+        filters: txFilters,
+        todayIso,
+      }),
+    [sourceGroupsForFilter, id, a?.currency_code, txFilters, todayIso],
+  );
+
+  const visibleDailySections = useMemo(() => {
+    const out: AccountDailySection[] = [];
+    let remaining = visibleCount;
+    for (const sec of accountSummary.dailySections) {
+      if (remaining <= 0) break;
+      if (sec.items.length <= remaining) {
+        out.push(sec);
+        remaining -= sec.items.length;
+      } else {
+        out.push({
+          ...sec,
+          items: sec.items.slice(0, remaining),
+        });
+        remaining = 0;
+      }
+    }
+    return out;
+  }, [accountSummary.dailySections, visibleCount]);
+
+  const hasActiveFilters = hasActiveAccountTxFilters(txFilters);
+  const advancedFilterCount =
+    (txFilters.category.trim() ? 1 : 0) +
+    (txFilters.counterparty.trim() ? 1 : 0) +
+    (txFilters.budget.trim() ? 1 : 0) +
+    (txFilters.tag.trim() ? 1 : 0) +
+    (txFilters.amountMore.trim() || txFilters.amountLess.trim() ? 1 : 0) +
+    (txFilters.period === "custom" ? 1 : 0);
+  const isTxLoading = ledgerQ.isLoading || (needsDeepRangeFetch && deepRangeQ.isLoading);
 
   // Compute 30-day percentage change & daily balance trend for Wallet Hero Chart
   const { pctChange30d, chartPoints30d } = useMemo(() => {
@@ -412,12 +1110,12 @@ export function AccountDetailClient({ id }: { id: string }) {
               >
                 <Pencil className="size-4" aria-hidden /> Edit
               </Button>
-              <Link href="/new?type=transfer">
+              <Link href={buildContextualNewTxHref("transfer", id)}>
                 <Button variant="secondary" size="sm">
                   <ArrowLeftRight className="size-4" aria-hidden /> Transfer
                 </Button>
               </Link>
-              <Link href="/new?type=withdrawal">
+              <Link href={buildContextualNewTxHref("withdrawal", id)}>
                 <Button size="sm">
                   <Plus className="size-4" aria-hidden /> New
                 </Button>
@@ -427,7 +1125,7 @@ export function AccountDetailClient({ id }: { id: string }) {
         />
       ) : null}
 
-      <ErrorBox error={accQ.error || txQ.error || kpiQ.error} />
+      <ErrorBox error={accQ.error || ledgerQ.error || deepRangeQ.error || kpiQ.error} />
 
       {/* BudgetBakers Wallet-Style Hero Balance & 30-Day Trend Chart Card */}
       {a && (
@@ -714,48 +1412,703 @@ export function AccountDetailClient({ id }: { id: string }) {
         </Card>
       )}
 
-      <Card className="flex flex-col gap-3">
-        <div className="border-b border-border/60 pb-3">
-          <h2 className="text-base font-bold text-fg">Last records overview</h2>
-          <p className="text-xs text-muted">What was the last transactions I made?</p>
+      <Card className="flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/60 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-fg">Account transactions</h2>
+            <p className="text-xs text-muted">
+              {txFilters.period === "all"
+                ? "All loaded history"
+                : `${getPeriodDisplayLabel(txFilters.period, txFilters.dateAfter, txFilters.dateBefore)} (${txFilters.dateAfter || "…"} → ${txFilters.dateBefore || "…"})`}
+              {" · "}
+              {hasActiveFilters
+                ? `${accountSummary.totalCount} matching of ${sourceGroupsForFilter.length} records`
+                : `${accountSummary.totalCount} ${accountSummary.totalCount === 1 ? "record" : "records"}`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {txFilters.period !== "all" && (
+              <button
+                type="button"
+                onClick={() => stepAccountPeriod(-1)}
+                aria-label="Previous period"
+                className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
+              >
+                <ChevronLeft className="size-4" aria-hidden="true" />
+              </button>
+            )}
+
+            <Select
+              aria-label="Filter account period"
+              value={txFilters.period}
+              onChange={(e) => applyAccountPeriod(e.target.value as AccountPeriodSelection)}
+              className="h-9 min-w-[140px] rounded-xl bg-surface-2 text-xs sm:text-sm font-semibold"
+            >
+              <option value="all">All time</option>
+              {PERIOD_PRESETS.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+
+            {txFilters.period !== "all" && (
+              <button
+                type="button"
+                onClick={() => stepAccountPeriod(1)}
+                aria-label="Next period"
+                className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
+              >
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </button>
+            )}
+
+            <Button
+              type="button"
+              variant={showAdvancedFilters || advancedFilterCount > 0 ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => setShowAdvancedFilters((s) => !s)}
+            >
+              <Filter className="size-4" aria-hidden />
+              <span>Filters{advancedFilterCount > 0 ? ` (${advancedFilterCount})` : ""}</span>
+            </Button>
+
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => updateTxFilters(EMPTY_ACCOUNT_TX_FILTERS)}
+              >
+                <RotateCcw className="size-4" aria-hidden /> Reset
+              </Button>
+            )}
+          </div>
         </div>
 
-        {txQ.isLoading ? (
+        {/* Sum of Amounts Strip (Updates live with filters; click to filter flow/type) */}
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <button
+            type="button"
+            onClick={() =>
+              updateTxFilters((f) => ({ ...f, flow: f.flow === "in" ? "" : "in" }))
+            }
+            aria-pressed={txFilters.flow === "in"}
+            className={cn(
+              "!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border p-3 text-left transition cursor-pointer",
+              txFilters.flow === "in"
+                ? "border-success bg-success-soft/35 ring-1 ring-success/30"
+                : "border-border bg-surface hover:bg-surface-2/60",
+            )}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Sum Inflow
+              </span>
+              <span className="flex size-6 items-center justify-center rounded-lg bg-success-soft text-success">
+                <ArrowDownLeft className="size-3.5" aria-hidden />
+              </span>
+            </div>
+            <p className="truncate text-sm sm:text-base font-bold tabular text-success">
+              <Money
+                amount={accountSummary.inflowSum.toString()}
+                code={a?.currency_code}
+                decimals={a?.currency_decimal_places}
+                symbol={a?.currency_symbol}
+                signed={accountSummary.inflowSum.gt(0)}
+              />
+            </p>
+            <span className="truncate text-[11px] text-muted">
+              {accountSummary.inflowCount} {accountSummary.inflowCount === 1 ? "inflow" : "inflows"}
+              {accountSummary.transferInSum.gt(0) && accountSummary.incomeOnlySum.gt(0) && (
+                <> · incl. transfers</>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              updateTxFilters((f) => ({ ...f, flow: f.flow === "out" ? "" : "out" }))
+            }
+            aria-pressed={txFilters.flow === "out"}
+            className={cn(
+              "!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border p-3 text-left transition cursor-pointer",
+              txFilters.flow === "out"
+                ? "border-danger bg-danger-soft/35 ring-1 ring-danger/30"
+                : "border-border bg-surface hover:bg-surface-2/60",
+            )}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Sum Outflow
+              </span>
+              <span className="flex size-6 items-center justify-center rounded-lg bg-danger-soft text-danger">
+                <ArrowUpRight className="size-3.5" aria-hidden />
+              </span>
+            </div>
+            <p className="truncate text-sm sm:text-base font-bold tabular text-danger">
+              <Money
+                amount={accountSummary.outflowSum.neg().toString()}
+                code={a?.currency_code}
+                decimals={a?.currency_decimal_places}
+                symbol={a?.currency_symbol}
+                signed={accountSummary.outflowSum.gt(0)}
+              />
+            </p>
+            <span className="truncate text-[11px] text-muted">
+              {accountSummary.outflowCount} {accountSummary.outflowCount === 1 ? "outflow" : "outflows"}
+              {accountSummary.transferOutSum.gt(0) && accountSummary.expenseOnlySum.gt(0) && (
+                <>
+                  {" · Exp "}
+                  <Money
+                    amount={accountSummary.expenseOnlySum.toString()}
+                    code={a?.currency_code}
+                    decimals={a?.currency_decimal_places}
+                    symbol={a?.currency_symbol}
+                  />
+                </>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              updateTxFilters((f) => ({
+                ...f,
+                flow: f.flow === "withdrawal" ? "" : "withdrawal",
+              }))
+            }
+            aria-pressed={txFilters.flow === "withdrawal"}
+            className={cn(
+              "!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border p-3 text-left transition cursor-pointer",
+              txFilters.flow === "withdrawal"
+                ? "border-danger bg-danger-soft/35 ring-1 ring-danger/30"
+                : "border-border bg-surface hover:bg-surface-2/60",
+            )}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Expenses Only
+              </span>
+              <span className="flex size-6 items-center justify-center rounded-lg bg-surface-2 text-fg">
+                <Receipt className="size-3.5" aria-hidden />
+              </span>
+            </div>
+            <p className="truncate text-sm sm:text-base font-bold tabular text-fg">
+              <Money
+                amount={accountSummary.expenseOnlySum.neg().toString()}
+                code={a?.currency_code}
+                decimals={a?.currency_decimal_places}
+                symbol={a?.currency_symbol}
+                signed={accountSummary.expenseOnlySum.gt(0)}
+              />
+            </p>
+            <span className="truncate text-[11px] text-muted">
+              {accountSummary.expenseCount} {accountSummary.expenseCount === 1 ? "expense" : "expenses"}
+              {accountSummary.transferVolume.gt(0) && (
+                <>
+                  {" · "}
+                  {accountSummary.transferCount} xfer
+                </>
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateTxFilters((f) => ({ ...f, flow: "" }))}
+            className="!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border border-border bg-surface p-3 text-left transition hover:bg-surface-2/60 cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Net Sum (Σ)
+              </span>
+              <span className="flex size-6 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <TrendingUp className="size-3.5" aria-hidden />
+              </span>
+            </div>
+            <p
+              className={cn(
+                "truncate text-sm sm:text-base font-bold tabular",
+                accountSummary.netSum.gt(0)
+                  ? "text-success"
+                  : accountSummary.netSum.lt(0)
+                    ? "text-danger"
+                    : "text-fg",
+              )}
+            >
+              <Money
+                amount={accountSummary.netSum.toString()}
+                code={a?.currency_code}
+                decimals={a?.currency_decimal_places}
+                symbol={a?.currency_symbol}
+                signed={!accountSummary.netSum.isZero()}
+              />
+            </p>
+            <span className="truncate text-[11px] text-muted">
+              Sum of {accountSummary.totalCount} {accountSummary.totalCount === 1 ? "record" : "records"}
+            </span>
+          </button>
+        </div>
+
+        {/* Quick Insights Strip (1-click Category & Payee drilldown for this account) */}
+        {(accountSummary.topCategory || accountSummary.topPayee) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-surface-2/40 px-3 py-2 text-xs">
+            <span className="inline-flex items-center gap-1 font-semibold text-muted">
+              <Sparkles className="size-3.5 text-primary" aria-hidden />
+              Top spend:
+            </span>
+            {accountSummary.topCategory && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateTxFilters((f) => ({
+                    ...f,
+                    category:
+                      f.category === accountSummary.topCategory!.name
+                        ? ""
+                        : accountSummary.topCategory!.name,
+                  }))
+                }
+                className="!min-h-0 !min-w-0 inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs transition hover:border-primary/40 hover:bg-primary-soft/30 cursor-pointer"
+              >
+                <span className="text-muted">Category:</span>
+                <span className="font-semibold text-fg">
+                  {accountSummary.topCategory.name.replace(/\s*:\s*/g, " › ")}
+                </span>
+                <span className="font-mono font-semibold text-danger tabular">
+                  <Money
+                    amount={accountSummary.topCategory.amount.toString()}
+                    code={a?.currency_code}
+                    decimals={a?.currency_decimal_places}
+                    symbol={a?.currency_symbol}
+                  />
+                </span>
+              </button>
+            )}
+            {accountSummary.topPayee && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateTxFilters((f) => ({
+                    ...f,
+                    counterparty:
+                      f.counterparty === accountSummary.topPayee!.name
+                        ? ""
+                        : accountSummary.topPayee!.name,
+                  }))
+                }
+                className="!min-h-0 !min-w-0 inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs transition hover:border-primary/40 hover:bg-primary-soft/30 cursor-pointer"
+              >
+                <span className="text-muted">Payee:</span>
+                <span className="font-semibold text-fg">{accountSummary.topPayee.name}</span>
+                <span className="font-mono font-semibold text-danger tabular">
+                  <Money
+                    amount={accountSummary.topPayee.amount.toString()}
+                    code={a?.currency_code}
+                    decimals={a?.currency_decimal_places}
+                    symbol={a?.currency_symbol}
+                  />
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Search & Advanced Filters Landmark */}
+        <search aria-label="Filter account transactions" className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap gap-2">
+            <div className="relative min-w-52 flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                value={txFilters.text}
+                onChange={(e) => updateTxFilters((f) => ({ ...f, text: e.target.value }))}
+                placeholder="Search description, payee, category, notes, or #tag…"
+                aria-label="Search account transactions"
+                className="pl-9"
+              />
+            </div>
+
+            <Select
+              aria-label="Filter by transaction type or flow"
+              value={txFilters.flow}
+              onChange={(e) =>
+                updateTxFilters((f) => ({
+                  ...f,
+                  flow: e.target.value as AccountTxFilters["flow"],
+                }))
+              }
+              className="w-44"
+            >
+              <option value="">All types</option>
+              <option value="withdrawal">Expenses only</option>
+              <option value="deposit">Income only</option>
+              <option value="transfer">Transfers only</option>
+              <option value="in">All inflows (+)</option>
+              <option value="out">All outflows (-)</option>
+            </Select>
+          </div>
+
+          {/* Dismissible Active Filter Chips */}
+          {hasActiveFilters && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-muted">Active filters:</span>
+              {txFilters.period !== "all" && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Period:{" "}
+                  {getPeriodDisplayLabel(
+                    txFilters.period,
+                    txFilters.dateAfter,
+                    txFilters.dateBefore,
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Clear period filter"
+                    onClick={() => applyAccountPeriod("all")}
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+              {txFilters.flow && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Flow:{" "}
+                  {txFilters.flow === "withdrawal"
+                    ? "Expenses"
+                    : txFilters.flow === "deposit"
+                      ? "Income"
+                      : txFilters.flow === "transfer"
+                        ? "Transfers"
+                        : txFilters.flow === "in"
+                          ? "All inflows (+)"
+                          : "All outflows (-)"}
+                  <button
+                    type="button"
+                    aria-label="Clear flow filter"
+                    onClick={() => updateTxFilters((f) => ({ ...f, flow: "" }))}
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+              {txFilters.category && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Category: {txFilters.category.replace(/\s*:\s*/g, " › ")}
+                  <button
+                    type="button"
+                    aria-label="Clear category filter"
+                    onClick={() => updateTxFilters((f) => ({ ...f, category: "" }))}
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+              {txFilters.counterparty && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Payee: {txFilters.counterparty}
+                  <button
+                    type="button"
+                    aria-label="Clear payee filter"
+                    onClick={() => updateTxFilters((f) => ({ ...f, counterparty: "" }))}
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+              {txFilters.budget && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Budget: {txFilters.budget === "__none__" ? "No budget" : txFilters.budget}
+                  <button
+                    type="button"
+                    aria-label="Clear budget filter"
+                    onClick={() => updateTxFilters((f) => ({ ...f, budget: "" }))}
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+              {txFilters.tag && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Tag: {txFilters.tag === "__none__" ? "No tags" : `#${txFilters.tag}`}
+                  <button
+                    type="button"
+                    aria-label="Clear tag filter"
+                    onClick={() => updateTxFilters((f) => ({ ...f, tag: "" }))}
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+              {(txFilters.amountMore.trim() || txFilters.amountLess.trim()) && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Amount: {txFilters.amountMore.trim() || "0"} – {txFilters.amountLess.trim() || "∞"}
+                  <button
+                    type="button"
+                    aria-label="Clear amount filter"
+                    onClick={() =>
+                      updateTxFilters((f) => ({ ...f, amountMore: "", amountLess: "" }))
+                    }
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+              {txFilters.text.trim() && (
+                <Badge tone="primary" className="gap-1 pr-1">
+                  Search: &ldquo;{txFilters.text.trim()}&rdquo;
+                  <button
+                    type="button"
+                    aria-label="Clear search text"
+                    onClick={() => updateTxFilters((f) => ({ ...f, text: "" }))}
+                    className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </Badge>
+              )}
+            </div>
+          )}
+
+          {/* Expandable Advanced Filter Grid */}
+          {showAdvancedFilters && (
+            <div className="grid gap-3 rounded-xl border border-border bg-surface-2/35 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="sm:col-span-2">
+                <CategoryCascadeSelect
+                  categories={categoriesQ.data}
+                  value={txFilters.category}
+                  onChange={(category) => updateTxFilters((f) => ({ ...f, category }))}
+                  allowCreate={false}
+                />
+              </div>
+
+              <Field label="Payee / Counterparty">
+                {(fieldId) => (
+                  <>
+                    <Input
+                      id={fieldId}
+                      list={`${filterDomId}-counterparties`}
+                      value={txFilters.counterparty}
+                      onChange={(e) =>
+                        updateTxFilters((f) => ({ ...f, counterparty: e.target.value }))
+                      }
+                      placeholder="Any merchant, payer, or account…"
+                    />
+                    <datalist id={`${filterDomId}-counterparties`}>
+                      {knownCounterparties.map((cp) => (
+                        <option key={cp} value={cp} />
+                      ))}
+                    </datalist>
+                  </>
+                )}
+              </Field>
+
+              <Field label="Budget">
+                {(fieldId) => (
+                  <Select
+                    id={fieldId}
+                    value={txFilters.budget}
+                    onChange={(e) => updateTxFilters((f) => ({ ...f, budget: e.target.value }))}
+                  >
+                    <option value="">Any budget</option>
+                    <option value="__none__">No budget (unbudgeted)</option>
+                    {budgetsQ.data?.map((b) => (
+                      <option key={b.id} value={b.attributes.name}>
+                        {b.attributes.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+
+              <Field label="Tag">
+                {(fieldId) => (
+                  <Select
+                    id={fieldId}
+                    value={txFilters.tag}
+                    onChange={(e) => updateTxFilters((f) => ({ ...f, tag: e.target.value }))}
+                  >
+                    <option value="">Any tag</option>
+                    <option value="__none__">No tags</option>
+                    {tagsQ.data?.map((t) => (
+                      <option key={t.id} value={t.attributes.tag}>
+                        {t.attributes.tag}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+
+              <Field label="Date from">
+                {(fieldId) => (
+                  <Input
+                    id={fieldId}
+                    type="date"
+                    value={txFilters.dateAfter}
+                    onChange={(e) =>
+                      updateTxFilters((f) => ({
+                        ...f,
+                        period: e.target.value || f.dateBefore ? "custom" : "all",
+                        dateAfter: e.target.value,
+                      }))
+                    }
+                  />
+                )}
+              </Field>
+
+              <Field label="Date to">
+                {(fieldId) => (
+                  <Input
+                    id={fieldId}
+                    type="date"
+                    value={txFilters.dateBefore}
+                    onChange={(e) =>
+                      updateTxFilters((f) => ({
+                        ...f,
+                        period: e.target.value || f.dateAfter ? "custom" : "all",
+                        dateBefore: e.target.value,
+                      }))
+                    }
+                  />
+                )}
+              </Field>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Min amount">
+                  {(fieldId) => (
+                    <Input
+                      id={fieldId}
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={txFilters.amountMore}
+                      onChange={(e) =>
+                        updateTxFilters((f) => ({ ...f, amountMore: e.target.value }))
+                      }
+                    />
+                  )}
+                </Field>
+                <Field label="Max amount">
+                  {(fieldId) => (
+                    <Input
+                      id={fieldId}
+                      inputMode="decimal"
+                      placeholder="1000"
+                      value={txFilters.amountLess}
+                      onChange={(e) =>
+                        updateTxFilters((f) => ({ ...f, amountLess: e.target.value }))
+                      }
+                    />
+                  )}
+                </Field>
+              </div>
+            </div>
+          )}
+        </search>
+
+        {isTxLoading ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-12" />
             <Skeleton className="h-12" />
             <Skeleton className="h-12" />
           </div>
-        ) : groups.length === 0 ? (
-          <EmptyState title="No transactions for this account yet" />
+        ) : accountSummary.filteredGroups.length === 0 ? (
+          <EmptyState
+            title={
+              hasActiveFilters
+                ? "No matching transactions in this account"
+                : "No transactions for this account yet"
+            }
+          >
+            {hasActiveFilters
+              ? "Try adjusting or resetting your filters above."
+              : undefined}
+          </EmptyState>
         ) : (
           <>
-            <ul className="divide-y divide-border">
-              {groups.map((g) => (
-                <TransactionRow
-                  key={g.id}
-                  group={g}
-                  perspectiveAccountId={id}
-                  onEdit={(tx) => setEditingTx(tx)}
-                  onDelete={(txId) => delMut.mutate(txId)}
-                />
+            <div className="-mx-4 sm:-mx-5 flex flex-col divide-y divide-border border-t border-border">
+              {visibleDailySections.map((sec, secIdx) => (
+                <div key={sec.key} className={cn("flex flex-col", secIdx >= 5 && "cv-auto-card")}>
+                  <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface-2/70 px-4 sm:px-5 py-2 text-xs">
+                    <span className="font-semibold text-fg/90">{sec.label}</span>
+                    <span
+                      className={cn(
+                        "tabular font-mono font-semibold",
+                        sec.netSum.gt(0)
+                          ? "text-success"
+                          : sec.netSum.lt(0)
+                            ? "text-danger"
+                            : "text-muted",
+                      )}
+                    >
+                      <Money
+                        amount={sec.netSum.toString()}
+                        code={a?.currency_code}
+                        decimals={a?.currency_decimal_places}
+                        symbol={a?.currency_symbol}
+                        signed={!sec.netSum.isZero()}
+                      />
+                    </span>
+                  </div>
+
+                  <ul className="divide-y divide-border px-4 sm:px-5">
+                    {sec.items.map((g) => {
+                      const balAfter = runningBalanceMap.get(g.id);
+                      return (
+                        <TransactionRow
+                          key={g.id}
+                          group={g}
+                          perspectiveAccountId={id}
+                          accountCurrencyCode={a?.currency_code}
+                          accountDecimals={a?.currency_decimal_places}
+                          runningBalance={
+                            balAfter !== undefined
+                              ? {
+                                  amount: balAfter.toString(),
+                                  code: a?.currency_code,
+                                  decimals: a?.currency_decimal_places,
+                                  symbol: a?.currency_symbol,
+                                }
+                              : null
+                          }
+                          compactDate
+                          onEdit={(tx) => setEditingTx(tx)}
+                          onDelete={(txId) => delMut.mutate(txId)}
+                        />
+                      );
+                    })}
+                  </ul>
+                </div>
               ))}
-            </ul>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
               <Link
                 href={`/transactions?accountId=${id}`}
                 className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-3 transition active:scale-95"
               >
-                <span>Show more</span>
+                <span>Open in global transactions →</span>
               </Link>
-              {txQ.hasNextPage && (
+              {accountSummary.totalCount > visibleCount && (
                 <Button
+                  type="button"
                   variant="secondary"
                   size="sm"
-                  loading={txQ.isFetchingNextPage}
-                  onClick={() => txQ.fetchNextPage()}
+                  onClick={() => setVisibleCount((c) => c + 60)}
                 >
-                  Load more
+                  Show more ({accountSummary.totalCount - visibleCount} remaining)
                 </Button>
               )}
             </div>

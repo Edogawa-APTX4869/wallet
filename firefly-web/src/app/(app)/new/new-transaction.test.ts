@@ -467,6 +467,14 @@ describe("FullScreenAccountSelectView & FullScreenCategorySelectView", () => {
     expect(editModalSrc).toContain("isoDateTimeWithOffset(draft.date, draft.time)");
     expect(editModalSrc).toContain("<TimeInput24h");
     expect(editModalSrc).not.toContain("type=\"time\"");
+    // EditTransactionModal shares the same 2-column layout, math evaluator, and full-screen drill-down pickers as /new
+    expect(editModalSrc).toContain("FullScreenAccountSelectView");
+    expect(editModalSrc).toContain("FullScreenCategorySelectView");
+    expect(editModalSrc).toContain("FullScreenCounterpartySelectView");
+    expect(editModalSrc).toContain("FullScreenBudgetSelectView");
+    expect(editModalSrc).toContain("evaluateCalcExpression");
+    expect(editModalSrc).not.toContain("<CategoryCascadeSelect");
+    expect(editModalSrc).not.toContain("<AccountPicker");
     expect(txSrc).toContain("<EditTransactionModal");
     expect(txSrc).not.toContain("type=\"time\"");
     expect(accountDetailSrc).toContain("<EditTransactionModal");
@@ -801,5 +809,8 @@ describe("FullScreenAccountSelectView & FullScreenCategorySelectView", () => {
     expect(NEW_TX_SRC).toContain("budgetManuallySet");
     expect(NEW_TX_SRC).toContain("setBudgetManuallySet(true);");
     expect(NEW_TX_SRC).toContain("applyCategorySelection(catName)");
+    // When destId is passed via URL (e.g. clicking Transfer inside /accounts/61), From account excludes destId so it never transfers to itself
+    expect(NEW_TX_SRC).toContain("destId && !selectedAssetId && assetLike.length > 1");
+    expect(NEW_TX_SRC).toContain("assetLike.filter((a) => a.id !== destId)");
   });
 });

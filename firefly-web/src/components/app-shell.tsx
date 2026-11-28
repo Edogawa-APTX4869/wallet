@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { UniversalFilterProvider } from "@/lib/filter-context";
+import { buildContextualNewTxHref, extractCurrentRouteAccountId } from "@/lib/recent-selections";
 import { SpeedDialFab } from "@/components/speed-dial-fab";
 import { MagicChatbar } from "@/components/magic-chatbar";
 import { useTheme } from "@/components/theme-provider";
@@ -659,6 +660,10 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
   };
 
   const screenTitle = getScreenTitle(pathname);
+  const routeAccountId = extractCurrentRouteAccountId(
+    pathname,
+    typeof window !== "undefined" ? window.location.search : "",
+  );
 
   const nextTheme = theme === "system" ? "light" : theme === "light" ? "dark" : "system";
   const currentLabel = theme === "system" ? `System (${resolvedTheme})` : theme === "light" ? "Light" : "Dark";
@@ -678,9 +683,10 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "n") router.push("/new?type=withdrawal");
-      if (e.key === "t") router.push("/new?type=transfer");
-      if (e.key === "i") router.push("/new?type=deposit");
+      const activeAccId = extractCurrentRouteAccountId(window.location.pathname, window.location.search);
+      if (e.key === "n") router.push(buildContextualNewTxHref("withdrawal", activeAccId));
+      if (e.key === "t") router.push(buildContextualNewTxHref("transfer", activeAccId));
+      if (e.key === "i") router.push(buildContextualNewTxHref("deposit", activeAccId));
       if (e.key === "s" || e.key === "S") router.push("/reports");
       if (e.key === "/") {
         e.preventDefault();
@@ -838,13 +844,13 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
           <div className="mb-5 hidden items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-2 text-xs text-muted md:flex">
             <div className="flex items-center gap-3">
               <span className="font-semibold text-fg">Shortcuts:</span>
-              <Link href="/new?type=withdrawal" className="interactive-tap inline-flex items-center gap-1 hover:text-fg transition-all active:scale-95">
+              <Link href={buildContextualNewTxHref("withdrawal", routeAccountId)} className="interactive-tap inline-flex items-center gap-1 hover:text-fg transition-all active:scale-95">
                 <kbd className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px]">N</kbd> Expense
               </Link>
-              <Link href="/new?type=transfer" className="interactive-tap inline-flex items-center gap-1 hover:text-fg transition-all active:scale-95">
+              <Link href={buildContextualNewTxHref("transfer", routeAccountId)} className="interactive-tap inline-flex items-center gap-1 hover:text-fg transition-all active:scale-95">
                 <kbd className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px]">T</kbd> Transfer
               </Link>
-              <Link href="/new?type=deposit" className="interactive-tap inline-flex items-center gap-1 hover:text-fg transition-all active:scale-95">
+              <Link href={buildContextualNewTxHref("deposit", routeAccountId)} className="interactive-tap inline-flex items-center gap-1 hover:text-fg transition-all active:scale-95">
                 <kbd className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px]">I</kbd> Income
               </Link>
               <Link href="/transactions" className="interactive-tap inline-flex items-center gap-1 hover:text-fg transition-all active:scale-95">

@@ -1,8 +1,18 @@
 import React from "react";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Account } from "@/lib/firefly/types";
-import { computeAccount30dKpi, EditAccountModal, formatAccountRole } from "./account-detail-client";
+import { Account, Resource, TransactionGroup } from "@/lib/firefly/types";
+import { resolveAccountPerspectiveSplitSummary } from "@/components/transaction-row";
+import {
+  computeAccount30dKpi,
+  computeAccountRunningBalances,
+  EditAccountModal,
+  EMPTY_ACCOUNT_TX_FILTERS,
+  filterAndSummarizeAccountTransactions,
+  formatAccountRole,
+} from "./account-detail-client";
 
 describe("computeAccount30dKpi", () => {
   it("returns zero metrics when there are no transactions in the 30-day window", () => {
@@ -249,11 +259,190 @@ describe("EditAccountModal liability rendering", () => {
   });
 
   it("omits duplicate inline Back to accounts link and duplicate Last records link", () => {
-    const { readFileSync } = require("node:fs") as typeof import("node:fs");
-    const path = require("node:path") as typeof import("node:path");
     const detailSrc = readFileSync(path.resolve(__dirname, "account-detail-client.tsx"), "utf8");
     expect(detailSrc).not.toContain("Back to accounts");
     const txLinks = detailSrc.match(/href=\{`\/transactions\?accountId=\$\{id\}`\}/g) ?? [];
     expect(txLinks).toHaveLength(1);
+    expect(detailSrc).toContain('buildContextualNewTxHref("transfer", id)');
+    expect(detailSrc).toContain('buildContextualNewTxHref("withdrawal", id)');
+  });
+});
+
+describe("buildContextualNewTxHref & extractCurrentRouteAccountId", () => {
+  it("sets destId when clicking Transfer inside an account card so funds transfer TO that account", async () => {
+    const { buildContextualNewTxHref, extractCurrentRouteAccountId } = await import("@/lib/recent-selections");
+    expect(extractCurrentRouteAccountId("/accounts/61")).toBe("61");
+    expect(extractCurrentRouteAccountId("/accounts/detail/", "?id=61")).toBe("61");
+    expect(extractCurrentRouteAccountId("/accounts")).toBeNull();
+    expect(extractCurrentRouteAccountId("/transactions")).toBeNull();
+
+    expect(buildContextualNewTxHref("transfer", "61")).toBe("/new?type=transfer&destId=61");
+    expect(buildContextualNewTxHref("withdrawal", "61")).toBe("/new?type=withdrawal&sourceId=61");
+    expect(buildContextualNewTxHref("deposit", "61")).toBe("/new?type=deposit&sourceId=61");
+    expect(buildContextualNewTxHref("transfer", null)).toBe("/new?type=transfer");
+  });
+});
+
+function mockGroup(
+  id: string,
+  splits: TransactionGroup["transactions"],
+  groupTitle?: string,
+): Resource<TransactionGroup> {
+  return {
+    id,
+    type: "transactions",
+    attributes: {
+      group_title: groupTitle ?? null,
+      transactions: splits,
+    },
+  };
+}
+
+describe("computeAccountRunningBalances & filterAndSummarizeAccountTransactions", () => {
+  const sampleLedger: Array<Resource<TransactionGroup>> = [
+    // Newest: expense 224.096 BHD from account 25 (ila White)
+    mockGroup("tx-3", [
+      {
+        type: "withdrawal",
+        date: "2026-11-25T18:30:00+03:00",
+        amount: "224.096",
+        currency_code: "BHD",
+        description: "Electronics store",
+        source_id: "25",
+        source_name: "ila White",
+        destination_id: "901",
+        destination_name: "Extra Stores",
+        category_name: "Personal: Shopping",
+        tags: ["electronics"],
+      },
+    ]),
+    // Middle: incoming transfer +30.000 BHD into account 25
+    mockGroup("tx-2", [
+      {
+        type: "transfer",
+        date: "2026-11-15T10:00:00+03:00",
+        amount: "30.000",
+        currency_code: "BHD",
+        description: "Card payment",
+        source_id: "10",
+        source_name: "Khaleeji Bank",
+        destination_id: "25",
+        destination_name: "ila White",
+      },
+    ]),
+    // Oldest: expense 40.000 BHD from account 25
+    mockGroup("tx-1", [
+      {
+        type: "withdrawal",
+        date: "2026-11-10T12:15:00+03:00",
+        amount: "40.000",
+        currency_code: "BHD",
+        description: "Groceries",
+        source_id: "25",
+        source_name: "ila White",
+        destination_id: "902",
+        destination_name: "Lulu Hypermarket",
+        category_name: "Food: Groceries",
+        budget_id: "5",
+        budget_name: "Groceries",
+      },
+    ]),
+  ];
+
+  it("computes exact running balance after each transaction anchored at current_balance", () => {
+    const balances = computeAccountRunningBalances({
+      groups: sampleLedger,
+      accountId: "25",
+      currentBalance: "-234.096",
+      currentBalanceDate: "2026-11-29",
+      accountCurrencyCode: "BHD",
+    });
+
+    // Latest tx-3 ended at current_balance = -234.096
+    expect(balances.get("tx-3")?.toFixed(3)).toBe("-234.096");
+    // Before tx-3 (-224.096), balance after tx-2 was -234.096 - (-224.096) = -10.000
+    expect(balances.get("tx-2")?.toFixed(3)).toBe("-10.000");
+    // Before tx-2 (+30.000), balance after tx-1 was -10.000 - (+30.000) = -40.000
+    expect(balances.get("tx-1")?.toFixed(3)).toBe("-40.000");
+  });
+
+  it("summarizes inflow, outflow, expenses, and net sum across all matching records and filters accurately", () => {
+    const allSummary = filterAndSummarizeAccountTransactions({
+      groups: sampleLedger,
+      accountId: "25",
+      accountCurrencyCode: "BHD",
+      filters: EMPTY_ACCOUNT_TX_FILTERS,
+      todayIso: "2026-11-29",
+    });
+
+    expect(allSummary.totalCount).toBe(3);
+    expect(allSummary.inflowSum.toFixed(3)).toBe("30.000");
+    expect(allSummary.outflowSum.toFixed(3)).toBe("264.096");
+    expect(allSummary.expenseOnlySum.toFixed(3)).toBe("264.096");
+    expect(allSummary.netSum.toFixed(3)).toBe("-234.096");
+    expect(allSummary.topCategory?.name).toBe("Personal: Shopping");
+    expect(allSummary.topPayee?.name).toBe("Extra Stores");
+
+    // Parent category filter "Food" matches "Food: Groceries"
+    const foodOnly = filterAndSummarizeAccountTransactions({
+      groups: sampleLedger,
+      accountId: "25",
+      accountCurrencyCode: "BHD",
+      filters: { ...EMPTY_ACCOUNT_TX_FILTERS, category: "Food" },
+      todayIso: "2026-11-29",
+    });
+    expect(foodOnly.totalCount).toBe(1);
+    expect(foodOnly.netSum.toFixed(3)).toBe("-40.000");
+
+    // Unbudgeted withdrawals filter ("__none__") catches tx-3 (no budget) and excludes tx-1 (Groceries budget) and tx-2 (transfer)
+    const unbudgeted = filterAndSummarizeAccountTransactions({
+      groups: sampleLedger,
+      accountId: "25",
+      accountCurrencyCode: "BHD",
+      filters: { ...EMPTY_ACCOUNT_TX_FILTERS, budget: "__none__" },
+      todayIso: "2026-11-29",
+    });
+    expect(unbudgeted.totalCount).toBe(1);
+    expect(unbudgeted.filteredGroups[0]?.id).toBe("tx-3");
+    expect(unbudgeted.outflowSum.toFixed(3)).toBe("224.096");
+  });
+
+  it("extracts exact account split delta for multi-split journals in TransactionRow", () => {
+    const multiSplit = mockGroup(
+      "tx-multi",
+      [
+        {
+          type: "withdrawal",
+          date: "2026-11-28T09:00:00+03:00",
+          amount: "35.000",
+          currency_code: "BHD",
+          description: "Other card share",
+          source_id: "10",
+          source_name: "Khaleeji Bank",
+          destination_id: "902",
+          destination_name: "Lulu Hypermarket",
+        },
+        {
+          type: "withdrawal",
+          date: "2026-11-28T09:00:00+03:00",
+          amount: "15.000",
+          currency_code: "BHD",
+          description: "ila White share",
+          source_id: "25",
+          source_name: "ila White",
+          destination_id: "902",
+          destination_name: "Lulu Hypermarket",
+        },
+      ],
+      "Split Supermarket Bill",
+    );
+
+    const summary = resolveAccountPerspectiveSplitSummary(multiSplit, "25", "BHD", 3);
+    expect(summary).not.toBeNull();
+    expect(summary!.sign).toBe(-1);
+    expect(summary!.shownAmount).toBe(15);
+    expect(summary!.groupTotal).toBe(50);
+    expect(summary!.hasPartialSplitShare).toBe(true);
+    expect(summary!.primarySplit.source_id).toBe("25");
   });
 });

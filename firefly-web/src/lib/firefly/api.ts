@@ -579,6 +579,10 @@ export const api = {
   deleteCategory: (id: string) => ff.del(`categories/${id}`),
 
   tags: () => getAll<Tag>("tags"),
+  tagTransactions: (tagIdOrName: string, params?: { start?: string; end?: string }) =>
+    getAll<TransactionGroup>(`tags/${encodeURIComponent(tagIdOrName)}/transactions`, params, 10),
+  taggedTransactionsSearch: (query: string) =>
+    getAll<TransactionGroup>("search/transactions", { query, limit: 100 }, 10),
   createTag: (tag: string) => ff.post<SingleResponse<Tag>>("tags", { tag }),
   updateTag: (id: string, tag: string) => ff.put<SingleResponse<Tag>>(`tags/${id}`, { tag }),
   deleteTag: (id: string) => ff.del(`tags/${id}`),

@@ -9,6 +9,7 @@ import type { TransactionTemplateRow } from "@/lib/server/db";
 import { ICON_CATALOG } from "@/components/resource-icon";
 import { useAiAssistantConfig } from "@/components/magic-chatbar";
 import { cn } from "@/lib/utils";
+import { buildContextualNewTxHref, extractCurrentRouteAccountId } from "@/lib/recent-selections";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 import { companionFetch } from "@/lib/offline-sync";
 
@@ -81,6 +82,10 @@ export function SpeedDialFab({
   const isClosing = !open && rendered;
   const showSpeedDial = open || isClosing;
   const templates = (templatesQ.data ?? []).slice(0, 6);
+  const routeAccountId = extractCurrentRouteAccountId(
+    pathname,
+    typeof window !== "undefined" ? window.location.search : "",
+  );
 
   return (
     <>
@@ -170,7 +175,7 @@ export function SpeedDialFab({
             </Link>
 
             <Link
-              href="/new?type=transfer"
+              href={buildContextualNewTxHref("transfer", routeAccountId)}
               onClick={() => setOpen(false)}
               style={{ animationDelay: isClosing ? "0ms" : "70ms" }}
               className={cn(
@@ -185,7 +190,7 @@ export function SpeedDialFab({
             </Link>
 
             <Link
-              href="/new?type=deposit"
+              href={buildContextualNewTxHref("deposit", routeAccountId)}
               onClick={() => setOpen(false)}
               style={{ animationDelay: isClosing ? "0ms" : "35ms" }}
               className={cn(
@@ -200,7 +205,7 @@ export function SpeedDialFab({
             </Link>
 
             <Link
-              href="/new?type=withdrawal"
+              href={buildContextualNewTxHref("withdrawal", routeAccountId)}
               onClick={() => setOpen(false)}
               style={{ animationDelay: isClosing ? "0ms" : "0ms" }}
               className={cn(
