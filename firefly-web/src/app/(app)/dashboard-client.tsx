@@ -91,6 +91,18 @@ import {
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
+export function budgetBarVisual(
+  spent: number,
+  limit: number,
+): { widthPct: number; tone: "none" | "success" | "caution" | "warning" | "danger"; rawPct: number } {
+  if (!(limit > 0)) return { widthPct: 0, tone: "none", rawPct: 0 };
+  const rawPct = (Math.max(0, spent) / limit) * 100;
+  if (rawPct <= 0) return { widthPct: 0, tone: "none", rawPct: 0 };
+  const widthPct = Math.min(100, Math.max(rawPct, 1.5)); // tiny but non-zero spend stays visible
+  const tone = rawPct > 100 ? "danger" : rawPct >= 80 ? "warning" : rawPct >= 60 ? "caution" : "success";
+  return { widthPct, tone, rawPct };
+}
+
 function extractSummaryByPrefix(summary: BasicSummary | undefined, prefix: string): SummaryEntry[] {
   if (!summary) return [];
   return Object.entries(summary)
@@ -1706,8 +1718,7 @@ export function DashboardClient() {
               ) : (
                 <div className="flex flex-col divide-y divide-border/60">
                   {budgetRows.map((b) => {
-                    const pct = b.limit > 0 ? Math.min(100, Math.round((b.spent / b.limit) * 100)) : 0;
-                    const isTrendingOver = pct >= 80;
+                    const vis = budgetBarVisual(b.spent, b.limit);
                     return (
                       <Link
                         key={b.id}
@@ -1725,14 +1736,29 @@ export function DashboardClient() {
                             <ChevronRight className="size-3.5 text-muted" aria-hidden="true" />
                           </span>
                         </div>
-                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all duration-500",
-                              isTrendingOver ? "bg-warning" : "bg-success",
-                            )}
-                            style={{ width: `${Math.max(4, pct)}%` }}
-                          />
+                        <div
+                          className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2"
+                          role="progressbar"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(Math.min(vis.rawPct, 100))}
+                          aria-label={`${b.name} budget used`}
+                        >
+                          {vis.widthPct > 0 && (
+                            <div
+                              className={cn(
+                                "h-full rounded-full transition-all duration-500",
+                                vis.tone === "danger"
+                                  ? "bg-danger"
+                                  : vis.tone === "warning"
+                                    ? "bg-orange-500"
+                                    : vis.tone === "caution"
+                                      ? "bg-amber-400"
+                                      : "bg-success",
+                              )}
+                              style={{ width: `${vis.widthPct}%` }}
+                            />
+                          )}
                         </div>
                       </Link>
                     );
@@ -1741,14 +1767,22 @@ export function DashboardClient() {
               )}
 
               {/* Status Legend */}
-              <div className="flex items-center gap-4 pt-1 text-xs text-muted">
+              <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-muted">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="size-2.5 rounded-xs bg-success" aria-hidden="true" />
                   <span>On Track</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-xs bg-warning" aria-hidden="true" />
-                  <span>Trending Over</span>
+                  <span className="size-2.5 rounded-xs bg-amber-400" aria-hidden="true" />
+                  <span>60%+</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-xs bg-orange-500" aria-hidden="true" />
+                  <span>80%+</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-xs bg-danger" aria-hidden="true" />
+                  <span>Over budget</span>
                 </span>
               </div>
 
@@ -3230,8 +3264,7 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
     <div className="flex flex-1 flex-col justify-between gap-3">
       <div className="flex flex-col divide-y divide-border/60">
         {budgetRows.map((b) => {
-          const pct = b.limit > 0 ? Math.min(100, Math.round((b.spent / b.limit) * 100)) : 0;
-          const isTrendingOver = pct >= 80;
+          const vis = budgetBarVisual(b.spent, b.limit);
           return (
             <Link
               key={b.id}
@@ -3252,14 +3285,29 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
                 </span>
               </div>
               {b.limit > 0 && (
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2">
-                  <div
-                    className={cn(
-                      "h-full rounded-full transition-all duration-500",
-                      isTrendingOver ? "bg-warning" : "bg-success",
-                    )}
-                    style={{ width: `${Math.max(4, pct)}%` }}
-                  />
+                <div
+                  className="h-2.5 w-full overflow-hidden rounded-full bg-surface-2"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(Math.min(vis.rawPct, 100))}
+                  aria-label={`${b.name} budget used`}
+                >
+                  {vis.widthPct > 0 && (
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all duration-500",
+                        vis.tone === "danger"
+                          ? "bg-danger"
+                          : vis.tone === "warning"
+                            ? "bg-orange-500"
+                            : vis.tone === "caution"
+                              ? "bg-amber-400"
+                              : "bg-success",
+                      )}
+                      style={{ width: `${vis.widthPct}%` }}
+                    />
+                  )}
                 </div>
               )}
             </Link>
@@ -3268,14 +3316,22 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
       </div>
 
       <div className="flex flex-col gap-2.5 border-t border-border/60 pt-2.5">
-        <div className="flex items-center gap-4 text-xs text-muted">
+        <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-xs bg-success" aria-hidden="true" />
             <span>On Track</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-2.5 rounded-xs bg-warning" aria-hidden="true" />
-            <span>Trending Over</span>
+            <span className="size-2.5 rounded-xs bg-amber-400" aria-hidden="true" />
+            <span>60%+</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-xs bg-orange-500" aria-hidden="true" />
+            <span>80%+</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-xs bg-danger" aria-hidden="true" />
+            <span>Over budget</span>
           </span>
         </div>
 
