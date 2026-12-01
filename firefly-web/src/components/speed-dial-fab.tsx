@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Landmark, Plus, Wand2 } from "lucide-react";
 import type { TransactionTemplateRow } from "@/lib/server/db";
@@ -12,6 +12,39 @@ import { cn } from "@/lib/utils";
 import { buildContextualNewTxHref, extractCurrentRouteAccountId } from "@/lib/recent-selections";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 import { companionFetch } from "@/lib/offline-sync";
+
+type ClosestCapableTarget = {
+  closest?: (selector: string) => unknown;
+  parentElement?: { closest?: (selector: string) => unknown } | null;
+};
+
+/**
+ * Returns `true` when an event target is outside the Speed-Dial action pills
+ * and outside the main toggle button (including empty gap space between pills).
+ */
+export function isOutsideSpeedDialTarget(
+  target: EventTarget | null,
+  actionsEl: Pick<HTMLElement, "contains"> | null,
+  buttonEl: Pick<HTMLElement, "contains"> | null,
+): boolean {
+  if (!target) return true;
+  const node = target as Node;
+  if (buttonEl && buttonEl.contains(node)) {
+    return false;
+  }
+  if (actionsEl && actionsEl.contains(node)) {
+    const candidate = target as ClosestCapableTarget;
+    const pill =
+      typeof candidate.closest === "function"
+        ? candidate.closest("a, button")
+        : candidate.parentElement?.closest?.("a, button");
+    if (pill && actionsEl.contains(pill as Node)) {
+      return false;
+    }
+    return true;
+  }
+  return true;
+}
 
 /**
  * Floating Speed-Dial ("+" button in bottom-right):
@@ -27,6 +60,9 @@ export function SpeedDialFab({
 } = {}) {
   const pathname = usePathname();
   const [internalOpen, setInternalOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const fabButtonRef = useRef<HTMLButtonElement>(null);
+  const clickAbsorberCleanupRef = useRef<(() => void) | null>(null);
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
   const setOpen = (val: boolean | ((prev: boolean) => boolean)) => {
     if (controlledOnToggle) {
@@ -71,6 +107,57 @@ export function SpeedDialFab({
   useEscapeDismiss(open, () => setOpen(false), "speed-dial-fab", { hidesChrome: true });
 
   useEffect(() => {
+    return () => {
+      clickAbsorberCleanupRef.current?.();
+      clickAbsorberCleanupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onOutsidePointerDown = (e: PointerEvent) => {
+      if (!isOutsideSpeedDialTarget(e.target, actionsRef.current, fabButtonRef.current)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+
+      clickAbsorberCleanupRef.current?.();
+      let timer: number | null = null;
+      const cleanup = () => {
+        window.removeEventListener("click", absorbClick, true);
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        if (clickAbsorberCleanupRef.current === cleanup) {
+          clickAbsorberCleanupRef.current = null;
+        }
+      };
+      const absorbClick = (ev: MouseEvent) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        cleanup();
+      };
+      clickAbsorberCleanupRef.current = cleanup;
+      window.addEventListener("click", absorbClick, { capture: true, once: true });
+      timer = window.setTimeout(cleanup, 400);
+
+      if (controlledOnToggle) {
+        controlledOnToggle();
+      } else {
+        setInternalOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", onOutsidePointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onOutsidePointerDown, true);
+    };
+  }, [open, controlledOnToggle]);
+
+  useEffect(() => {
     window.dispatchEvent(new CustomEvent("ff:speed-dial-change", { detail: { open } }));
     return () => {
       window.dispatchEvent(new CustomEvent("ff:speed-dial-change", { detail: { open: false } }));
@@ -91,21 +178,22 @@ export function SpeedDialFab({
     <>
       {showSpeedDial && (
         <div
+          aria-hidden="true"
           className={cn(
-            "fixed inset-0 z-40 bg-bg/75 backdrop-blur-xs",
+            "fixed inset-0 z-40 select-none cursor-pointer touch-none bg-bg/75 backdrop-blur-xs",
             isClosing ? "drawer-backdrop-out pointer-events-none" : "drawer-backdrop-in",
           )}
           onClick={() => {
-            if (controlledOnToggle) controlledOnToggle();
-            else setOpen(false);
+            if (!open) return;
+            setOpen(false);
           }}
           data-testid="fab-backdrop"
         />
       )}
 
-      <div className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 md:right-8 md:bottom-8">
+      <div className="pointer-events-none fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 md:right-8 md:bottom-8">
         {showSpeedDial && (
-          <div className="flex flex-col items-end gap-2">
+          <div ref={actionsRef} className="pointer-events-none flex flex-col items-end gap-2">
             {templates.map((t, tIdx) => {
               const IconComp = ICON_CATALOG[t.icon] ?? Copy;
               // Stagger delay starts from bottom-most template upward
@@ -119,7 +207,7 @@ export function SpeedDialFab({
                   style={{ animationDelay: `${delay}ms` }}
                   className={cn(
                     "interactive-tap flex min-h-[48px] items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-md transition-colors hover:bg-surface-2 active:scale-[0.97]",
-                    isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in",
+                    isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in pointer-events-auto",
                   )}
                 >
                   <span
@@ -143,7 +231,7 @@ export function SpeedDialFab({
                 style={{ animationDelay: isClosing ? "0ms" : "140ms" }}
                 className={cn(
                   "interactive-tap flex min-h-[48px] items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-md transition-colors hover:bg-surface-2 active:scale-[0.97]",
-                  isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in",
+                  isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in pointer-events-auto",
                 )}
               >
                 <span className="flex size-6 items-center justify-center rounded-full bg-primary-soft text-primary">
@@ -165,7 +253,7 @@ export function SpeedDialFab({
               style={{ animationDelay: isClosing ? "0ms" : "105ms" }}
               className={cn(
                 "interactive-tap flex min-h-[48px] items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-md transition-colors hover:bg-surface-2 active:scale-[0.97]",
-                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in",
+                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in pointer-events-auto",
               )}
             >
               <span className="flex size-6 items-center justify-center rounded-full bg-primary-soft text-primary">
@@ -180,7 +268,7 @@ export function SpeedDialFab({
               style={{ animationDelay: isClosing ? "0ms" : "70ms" }}
               className={cn(
                 "interactive-tap flex min-h-[48px] items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-md transition-colors hover:bg-surface-2 active:scale-[0.97]",
-                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in",
+                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in pointer-events-auto",
               )}
             >
               <span className="flex size-6 items-center justify-center rounded-full bg-primary-soft text-primary">
@@ -195,7 +283,7 @@ export function SpeedDialFab({
               style={{ animationDelay: isClosing ? "0ms" : "35ms" }}
               className={cn(
                 "interactive-tap flex min-h-[48px] items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-md transition-colors hover:bg-surface-2 active:scale-[0.97]",
-                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in",
+                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in pointer-events-auto",
               )}
             >
               <span className="flex size-6 items-center justify-center rounded-full bg-success-soft text-success">
@@ -210,7 +298,7 @@ export function SpeedDialFab({
               style={{ animationDelay: isClosing ? "0ms" : "0ms" }}
               className={cn(
                 "interactive-tap flex min-h-[48px] items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-md transition-colors hover:bg-surface-2 active:scale-[0.97]",
-                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in",
+                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in pointer-events-auto",
               )}
             >
               <span className="flex size-6 items-center justify-center rounded-full bg-danger-soft text-danger">
@@ -222,12 +310,13 @@ export function SpeedDialFab({
         )}
 
         <button
+          ref={fabButtonRef}
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-label={open ? "Close quick actions" : "Add transaction"}
           aria-expanded={open}
           className={cn(
-            "flex size-14 items-center justify-center rounded-full bg-primary text-primary-fg shadow-lg transition-all duration-300 hover:scale-105 active:scale-95",
+            "pointer-events-auto flex size-14 items-center justify-center rounded-full bg-primary text-primary-fg shadow-lg transition-all duration-300 hover:scale-105 active:scale-95",
             open && "bg-fg text-bg shadow-xl",
           )}
         >

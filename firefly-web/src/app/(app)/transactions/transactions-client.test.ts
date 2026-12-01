@@ -16,6 +16,7 @@ import {
   filtersFromParams,
   resolveTransactionsFetchPlan,
   shiftIsoDateByDays,
+  sortTransactionGroups,
 } from "./transactions-client";
 
 const TRANSACTIONS_CLIENT_SRC = readFileSync(
@@ -328,5 +329,63 @@ describe("Direct period formatting & stepped preset normalization", () => {
     // TransactionsClient uses DirectPeriodControl and never prints displayLabel + raw ISO dates side-by-side
     expect(TRANSACTIONS_CLIENT_SRC).toContain("DirectPeriodControl");
     expect(TRANSACTIONS_CLIENT_SRC).not.toContain("universalFilter.displayLabel");
+  });
+});
+
+describe("Filter Workbench: scroll lock fix, sentinels, payee search, and sorting", () => {
+  it("does not pass hidesChrome: true to inline transactions-filters escape dismiss (prevents scroll freeze)", () => {
+    expect(TRANSACTIONS_CLIENT_SRC).toContain(
+      'useEscapeDismiss(showFilters, () => setShowFilters(false), "transactions-filters")',
+    );
+    expect(TRANSACTIONS_CLIENT_SRC).not.toContain('"transactions-filters", { hidesChrome: true }');
+  });
+
+  it("maps uncategorized, unbudgeted, tag sentinels, and payee into Firefly search operators", () => {
+    expect(
+      buildSearchQuery({
+        ...EMPTY_FILTERS,
+        category: "__none__",
+        budget: "__none__",
+        tag: "__none__",
+      }),
+    ).toBe("has_no_category:true has_no_tag:true has_no_budget:true");
+
+    expect(
+      buildSearchQuery({
+        ...EMPTY_FILTERS,
+        type: "withdrawal",
+        tag: "__any__",
+        payee: "Talabat",
+      }),
+    ).toBe("type:withdrawal has_any_tag:true destination_is:Talabat");
+  });
+
+  it("sorts transaction groups by date_desc, date_asc, amount_desc, and amount_asc", () => {
+    const g1: Resource<TransactionGroup> = {
+      id: "1",
+      type: "transactions",
+      attributes: {
+        transactions: [{ type: "withdrawal", date: "2026-11-20T10:00:00Z", amount: "25.000", description: "Medium" }],
+      },
+    };
+    const g2: Resource<TransactionGroup> = {
+      id: "2",
+      type: "transactions",
+      attributes: {
+        transactions: [{ type: "withdrawal", date: "2026-11-25T10:00:00Z", amount: "10.000", description: "Small" }],
+      },
+    };
+    const g3: Resource<TransactionGroup> = {
+      id: "3",
+      type: "transactions",
+      attributes: {
+        transactions: [{ type: "withdrawal", date: "2026-11-15T10:00:00Z", amount: "100.000", description: "Large" }],
+      },
+    };
+
+    expect(sortTransactionGroups([g1, g2, g3], "date_desc").map((g) => g.id)).toEqual(["1", "2", "3"]);
+    expect(sortTransactionGroups([g1, g2, g3], "date_asc").map((g) => g.id)).toEqual(["3", "1", "2"]);
+    expect(sortTransactionGroups([g1, g2, g3], "amount_desc").map((g) => g.id)).toEqual(["3", "1", "2"]);
+    expect(sortTransactionGroups([g1, g2, g3], "amount_asc").map((g) => g.id)).toEqual(["2", "1", "3"]);
   });
 });

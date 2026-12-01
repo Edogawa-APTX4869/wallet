@@ -48,6 +48,7 @@ import {
   inferCategoryDefaultStyle,
   ResourceIconBadge,
 } from "@/components/resource-icon";
+import { TagMultiSelect } from "@/components/tag-multi-select";
 import { TimeInput24h } from "@/components/time-input-24h";
 import { Badge, Button, Field, Input, Select } from "@/components/ui";
 import { useToast } from "@/components/providers";
@@ -466,6 +467,7 @@ export function EditTransactionModal({
       qc.invalidateQueries({ queryKey: ["budgets-list"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
       qc.invalidateQueries({ queryKey: ["reports"] });
+      qc.invalidateQueries({ queryKey: ["tags-list"] });
       if (res?.data) onSaved?.(res.data);
       setOpen(false);
       setTimeout(onClose, 220);
@@ -1135,22 +1137,14 @@ export function EditTransactionModal({
                     )}
                   </div>
 
-                  <Field label="Tags (comma-separated)">
+                  <Field label="Tags">
                     {(id) => (
-                      <>
-                        <Input
-                          id={id}
-                          list={`${listId}-tags`}
-                          value={draft.tags}
-                          onChange={(e) => setDraft((d) => ({ ...d, tags: e.target.value }))}
-                          placeholder="e.g. food, tech, transport"
-                        />
-                        <datalist id={`${listId}-tags`}>
-                          {tagsQ.data?.map((t) => (
-                            <option key={t.id} value={t.attributes.tag} />
-                          ))}
-                        </datalist>
-                      </>
+                      <TagMultiSelect
+                        id={id}
+                        value={draft.tags}
+                        onChange={(next) => setDraft((d) => ({ ...d, tags: next }))}
+                        availableTags={tagsQ.data}
+                      />
                     )}
                   </Field>
 

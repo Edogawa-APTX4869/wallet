@@ -106,15 +106,18 @@ export function CategoryCascadeSelect({
   onChange,
   compact = false,
   allowCreate = true,
+  showQuickMenu = allowCreate,
 }: {
   categories?: Array<Resource<Category>>;
   value: string;
   onChange: (fullCategoryName: string) => void;
   compact?: boolean;
   allowCreate?: boolean;
+  showQuickMenu?: boolean;
 }) {
   const tree = buildCategoryTree(categories);
-  const parsed = parseCategoryName(value);
+  const isNoCategorySentinel = !allowCreate && value === "__none__";
+  const parsed = isNoCategorySentinel ? { parent: "", sub: "", full: "" } : parseCategoryName(value);
   const currentGroup = tree.find((g) => g.parent.toLowerCase() === parsed.parent.toLowerCase());
   const subs = currentGroup?.subcategories ?? [];
 
@@ -178,12 +181,14 @@ export function CategoryCascadeSelect({
             editable={false}
           />
         )}
-        <span className={cn("min-w-0 flex-1 truncate font-medium", !parsed.full && "text-muted font-normal")}>
-          {parsed.full
-            ? parsed.full.replace(/\s*:\s*/g, " › ")
-            : allowCreate
-              ? "Choose category…"
-              : "Any category"}
+        <span className={cn("min-w-0 flex-1 truncate font-medium", !parsed.full && !isNoCategorySentinel && "text-muted font-normal")}>
+          {isNoCategorySentinel
+            ? "No category (uncategorized)"
+            : parsed.full
+              ? parsed.full.replace(/\s*:\s*/g, " › ")
+              : allowCreate
+                ? "Choose category…"
+                : "Any category"}
         </span>
         <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
       </button>
@@ -256,12 +261,13 @@ export function CategoryCascadeSelect({
         ) : (
           <>
             <Select
-              value={parsed.parent}
+              value={isNoCategorySentinel ? "__none__" : parsed.parent}
               onChange={(e) => handleParentChange(e.target.value)}
               className="min-w-36 flex-1"
               aria-label="Category"
             >
               <option value="">Any category</option>
+              <option value="__none__">No category (uncategorized)</option>
               {tree.map((g) => (
                 <option key={g.parent} value={g.parent}>
                   {g.parent}
@@ -294,7 +300,7 @@ export function CategoryCascadeSelect({
       {mobileTrigger}
       <div className="hidden lg:flex flex-col gap-3">
       {/* Visual Expense/Income Category Menu with Editable Icons */}
-      {tree.length > 0 && (
+      {showQuickMenu && tree.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted">
@@ -424,8 +430,9 @@ export function CategoryCascadeSelect({
                 </datalist>
               </div>
             ) : (
-              <Select id={id} value={parsed.parent} onChange={(e) => handleParentChange(e.target.value)}>
+              <Select id={id} value={isNoCategorySentinel ? "__none__" : parsed.parent} onChange={(e) => handleParentChange(e.target.value)}>
                 <option value="">Any category</option>
+                <option value="__none__">No category (uncategorized)</option>
                 {tree.map((g) => (
                   <option key={g.parent} value={g.parent}>
                     {g.parent}
@@ -439,13 +446,13 @@ export function CategoryCascadeSelect({
         <Field
           label="Sub-category"
           hint={
-            parsed.parent
-              ? subs.length > 0
-                ? `${subs.length} sub-categor${subs.length === 1 ? "y" : "ies"} in ${parsed.parent}`
-                : allowCreate
-                  ? `Type to create under ${parsed.parent}`
-                  : "No sub-categories"
-              : "Select a main category first"
+            allowCreate
+              ? parsed.parent
+                ? subs.length > 0
+                  ? `${subs.length} sub-categor${subs.length === 1 ? "y" : "ies"} in ${parsed.parent}`
+                  : `Type to create under ${parsed.parent}`
+                : "Select a main category first"
+              : undefined
           }
         >
           {(id) =>

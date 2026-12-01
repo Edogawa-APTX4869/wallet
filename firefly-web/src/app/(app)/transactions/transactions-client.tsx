@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
@@ -55,6 +55,7 @@ export interface Filters {
   category: string;
   tag: string;
   budget: string;
+  payee?: string;
   dateAfter: string;
   dateBefore: string;
   amountMore: string;
@@ -68,11 +69,14 @@ export const EMPTY_FILTERS: Filters = {
   category: "",
   tag: "",
   budget: "",
+  payee: "",
   dateAfter: "",
   dateBefore: "",
   amountMore: "",
   amountLess: "",
 };
+
+export type TransactionSortOption = "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
 
 function quoteIfNeeded(val: string): string {
   const trimmed = val.trim().replace(/"/g, "");
@@ -103,9 +107,24 @@ export function buildSearchQuery(f: Filters, universal?: UniversalFilterScope): 
     }
   }
 
-  if (f.category.trim()) parts.push(`category_is:${quoteIfNeeded(f.category)}`);
-  if (f.tag.trim()) parts.push(`tag_is:${quoteIfNeeded(f.tag)}`);
-  if (f.budget.trim()) parts.push(`budget_is:${quoteIfNeeded(f.budget)}`);
+  if (f.category.trim()) {
+    if (f.category === "__none__") parts.push("has_no_category:true");
+    else parts.push(`category_is:${quoteIfNeeded(f.category)}`);
+  }
+  if (f.tag.trim()) {
+    if (f.tag === "__none__") parts.push("has_no_tag:true");
+    else if (f.tag === "__any__") parts.push("has_any_tag:true");
+    else parts.push(`tag_is:${quoteIfNeeded(f.tag)}`);
+  }
+  if (f.budget.trim()) {
+    if (f.budget === "__none__") parts.push("has_no_budget:true");
+    else parts.push(`budget_is:${quoteIfNeeded(f.budget)}`);
+  }
+  if (f.payee?.trim()) {
+    if (f.type === "withdrawal") parts.push(`destination_is:${quoteIfNeeded(f.payee)}`);
+    else if (f.type === "deposit") parts.push(`source_is:${quoteIfNeeded(f.payee)}`);
+    else parts.push(quoteIfNeeded(f.payee));
+  }
 
   const dateAfter = f.dateAfter || universal?.startDate;
   const dateBefore = f.dateBefore || universal?.endDate;
@@ -168,6 +187,7 @@ export function resolveTransactionsFetchPlan(
       f.category.trim() ||
       f.tag.trim() ||
       f.budget.trim() ||
+      f.payee?.trim() ||
       f.amountMore.trim() ||
       f.amountLess.trim() ||
       hasMultiCustomAccounts,
@@ -273,6 +293,7 @@ export function filtersFromParams(get: (key: string) => string | null): Filters 
     category: get("category") ?? "",
     tag: get("tag") ?? "",
     budget: get("budget") ?? "",
+    payee: get("payee") ?? "",
     dateAfter: get("dateAfter") ?? "",
     dateBefore: get("dateBefore") ?? "",
   };
@@ -286,11 +307,38 @@ export function hasNonEmptyLocalFilters(f: Filters): boolean {
       f.category.trim() ||
       f.tag.trim() ||
       f.budget.trim() ||
+      f.payee?.trim() ||
       f.dateAfter ||
       f.dateBefore ||
       f.amountMore.trim() ||
       f.amountLess.trim(),
   );
+}
+
+function groupAbsAmount(g: Resource<TransactionGroup>): number {
+  let sum = 0;
+  for (const s of g.attributes.transactions) {
+    sum += Math.abs(Number(s.amount || 0)) || 0;
+  }
+  return sum;
+}
+
+export function sortTransactionGroups(
+  groups: Array<Resource<TransactionGroup>>,
+  sortBy: TransactionSortOption,
+): Array<Resource<TransactionGroup>> {
+  if (sortBy === "date_desc") return groups;
+  const copy = [...groups];
+  if (sortBy === "date_asc") {
+    copy.sort((a, b) =>
+      (a.attributes.transactions[0]?.date ?? "").localeCompare(b.attributes.transactions[0]?.date ?? ""),
+    );
+  } else if (sortBy === "amount_desc") {
+    copy.sort((a, b) => groupAbsAmount(b) - groupAbsAmount(a));
+  } else if (sortBy === "amount_asc") {
+    copy.sort((a, b) => groupAbsAmount(a) - groupAbsAmount(b));
+  }
+  return copy;
 }
 
 export interface DailyTransactionSection {
@@ -577,11 +625,13 @@ export function TransactionsClient() {
   }
 
   const [showFilters, setShowFilters] = useState(false);
+  const [sortBy, setSortBy] = useState<TransactionSortOption>("date_desc");
   const [editingGroup, setEditingGroup] = useState<Resource<TransactionGroup> | null>(null);
   const [chatbarDockOpen, setChatbarDockOpen] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const filterId = useId();
 
-  useEscapeDismiss(showFilters, () => setShowFilters(false), "transactions-filters", { hidesChrome: true });
+  useEscapeDismiss(showFilters, () => setShowFilters(false), "transactions-filters");
 
   useEffect(() => {
     function onDockChange(e: Event) {
@@ -625,7 +675,7 @@ export function TransactionsClient() {
     universalFilter.accountFilter !== "all_stats" ||
     universalFilter.selectedAccountIds.length > 0;
   const hasLocalFilters = hasNonEmptyLocalFilters(filters);
-  const hasActiveFilters = hasLocalFilters || hasUniversalFilters;
+  const hasActiveFilters = hasLocalFilters || hasUniversalFilters || sortBy !== "date_desc";
 
   const txQ = useInfiniteQuery({
     queryKey: ["transactions", "list", fetchPlan],
@@ -684,19 +734,42 @@ export function TransactionsClient() {
       txQ.data?.pages.flatMap((p) => p.data) ?? [],
       offlineSync.queue,
     );
+    const payeeNeedle = (filters.payee ?? "").trim().toLowerCase();
     return merged.filter((g) => {
       const d = (g.attributes.transactions[0]?.date || "").slice(0, 10);
-      if (!d) return true;
-      if (effectiveStart && d < effectiveStart) return false;
-      if (effectiveEnd && d > effectiveEnd) return false;
+      if (d) {
+        if (effectiveStart && d < effectiveStart) return false;
+        if (effectiveEnd && d > effectiveEnd) return false;
+      }
+      if (payeeNeedle) {
+        const matchedPayee = g.attributes.transactions.some(
+          (s) =>
+            (s.source_name || "").toLowerCase().includes(payeeNeedle) ||
+            (s.destination_name || "").toLowerCase().includes(payeeNeedle),
+        );
+        if (!matchedPayee) return false;
+      }
       return true;
     });
-  }, [txQ.data, offlineSync.queue, effectiveStart, effectiveEnd]);
+  }, [txQ.data, offlineSync.queue, effectiveStart, effectiveEnd, filters.payee]);
 
   const groups = useMemo(
     () => filterGroupsForAccountScope(rawGroups, accountsQ.data, universalFilter.accountFilter),
     [rawGroups, accountsQ.data, universalFilter.accountFilter],
   );
+
+  const sortedGroups = useMemo(() => sortTransactionGroups(groups, sortBy), [groups, sortBy]);
+
+  const knownPayees = useMemo(() => {
+    const set = new Set<string>();
+    for (const acc of accountsQ.data ?? []) {
+      if (acc.attributes.type === "expense" || acc.attributes.type === "revenue") {
+        const name = acc.attributes.name.trim();
+        if (name) set.add(name);
+      }
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [accountsQ.data]);
 
   const assetAccounts = useMemo(
     () =>
@@ -770,8 +843,10 @@ export function TransactionsClient() {
     (filters.category.trim() ? 1 : 0) +
     (filters.budget.trim() ? 1 : 0) +
     (filters.tag.trim() ? 1 : 0) +
+    (filters.payee?.trim() ? 1 : 0) +
     (filters.dateAfter || filters.dateBefore ? 1 : 0) +
-    (filters.amountMore.trim() || filters.amountLess.trim() ? 1 : 0);
+    (filters.amountMore.trim() || filters.amountLess.trim() ? 1 : 0) +
+    (sortBy !== "date_desc" ? 1 : 0);
 
   const effectivePeriodLabel = formatDirectPeriodLabel(effectiveStart, effectiveEnd);
 
@@ -785,6 +860,7 @@ export function TransactionsClient() {
             <Button
               variant={showFilters || activeFilterCount > 0 ? "primary" : "secondary"}
               size="sm"
+              aria-expanded={showFilters}
               onClick={() => setShowFilters((s) => !s)}
             >
               <Filter className="size-4" aria-hidden />
@@ -796,6 +872,7 @@ export function TransactionsClient() {
                 size="sm"
                 onClick={() => {
                   setFilters(EMPTY_FILTERS);
+                  setSortBy("date_desc");
                   universalFilter.resetFilters();
                 }}
               >
@@ -1119,7 +1196,7 @@ export function TransactionsClient() {
         )}
 
         {/* Dismissible Active Filter Chips */}
-        {hasLocalFilters && (
+        {(hasLocalFilters || sortBy !== "date_desc") && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted">Active filters:</span>
             {filters.type && (
@@ -1153,9 +1230,22 @@ export function TransactionsClient() {
                 </button>
               </Badge>
             )}
+            {filters.payee?.trim() && (
+              <Badge tone="primary" className="gap-1 pr-1">
+                Payee: {filters.payee.trim()}
+                <button
+                  type="button"
+                  aria-label="Clear payee filter"
+                  onClick={() => setFilters((f) => ({ ...f, payee: "" }))}
+                  className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                >
+                  <X className="size-3" aria-hidden />
+                </button>
+              </Badge>
+            )}
             {filters.category && (
               <Badge tone="primary" className="gap-1 pr-1">
-                Category: {filters.category.replace(/\s*:\s*/g, " › ")}
+                Category: {filters.category === "__none__" ? "Uncategorized" : filters.category.replace(/\s*:\s*/g, " › ")}
                 <button
                   type="button"
                   aria-label="Clear category filter"
@@ -1168,7 +1258,7 @@ export function TransactionsClient() {
             )}
             {filters.budget && (
               <Badge tone="primary" className="gap-1 pr-1">
-                Budget: {filters.budget}
+                Budget: {filters.budget === "__none__" ? "Unbudgeted" : filters.budget}
                 <button
                   type="button"
                   aria-label="Clear budget filter"
@@ -1181,11 +1271,37 @@ export function TransactionsClient() {
             )}
             {filters.tag && (
               <Badge tone="primary" className="gap-1 pr-1">
-                Tag: #{filters.tag}
+                Tag: {filters.tag === "__none__" ? "No tags" : filters.tag === "__any__" ? "Any tagged" : `#${filters.tag}`}
                 <button
                   type="button"
                   aria-label="Clear tag filter"
                   onClick={() => setFilters((f) => ({ ...f, tag: "" }))}
+                  className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                >
+                  <X className="size-3" aria-hidden />
+                </button>
+              </Badge>
+            )}
+            {(filters.dateAfter || filters.dateBefore) && (
+              <Badge tone="primary" className="gap-1 pr-1">
+                Dates: {filters.dateAfter || "…"} → {filters.dateBefore || "…"}
+                <button
+                  type="button"
+                  aria-label="Clear date range filter"
+                  onClick={() => setFilters((f) => ({ ...f, dateAfter: "", dateBefore: "" }))}
+                  className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
+                >
+                  <X className="size-3" aria-hidden />
+                </button>
+              </Badge>
+            )}
+            {(filters.amountMore.trim() || filters.amountLess.trim()) && (
+              <Badge tone="primary" className="gap-1 pr-1">
+                Amount: {filters.amountMore.trim() || "0"} – {filters.amountLess.trim() || "∞"}
+                <button
+                  type="button"
+                  aria-label="Clear amount filter"
+                  onClick={() => setFilters((f) => ({ ...f, amountMore: "", amountLess: "" }))}
                   className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-primary/20"
                 >
                   <X className="size-3" aria-hidden />
@@ -1205,111 +1321,267 @@ export function TransactionsClient() {
                 </button>
               </Badge>
             )}
+            {sortBy !== "date_desc" && (
+              <Badge tone="neutral" className="gap-1 pr-1">
+                Sort:{" "}
+                {sortBy === "date_asc"
+                  ? "Oldest first"
+                  : sortBy === "amount_desc"
+                    ? "Highest amount"
+                    : "Lowest amount"}
+                <button
+                  type="button"
+                  aria-label="Reset sort order"
+                  onClick={() => setSortBy("date_desc")}
+                  className="!min-h-0 !min-w-0 rounded-full p-0.5 hover:bg-surface-3"
+                >
+                  <X className="size-3" aria-hidden />
+                </button>
+              </Badge>
+            )}
           </div>
         )}
       </div>
 
       {showFilters && (
-        <div className="grid gap-3 rounded-xl border border-border bg-surface p-3.5 sm:grid-cols-2 lg:grid-cols-4 shadow-2xs">
-          <AccountPicker
-            label="Account"
-            accounts={assetAccounts}
-            value={filters.accountId || null}
-            onChange={(accountId) => setFilters((f) => ({ ...f, accountId }))}
-            allowEmpty
-            emptyLabel="Any account"
-            placeholder="Any account"
-          />
-
-          <div className="sm:col-span-2">
-            <CategoryCascadeSelect
-              categories={categoriesQ.data}
-              value={filters.category}
-              onChange={(category) => setFilters((f) => ({ ...f, category }))}
-              allowCreate={false}
-            />
+        <section
+          aria-label="Advanced transaction filters"
+          className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm"
+        >
+          {/* Panel Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface-2/40 px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <Filter className="size-4 text-primary" aria-hidden />
+              <span className="text-sm font-semibold text-fg">Advanced filters</span>
+              <Badge tone="neutral" className="text-[11px]">
+                {groups.length}
+                {txQ.hasNextPage ? "+" : ""} matching
+              </Badge>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {(hasLocalFilters || sortBy !== "date_desc") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilters(EMPTY_FILTERS);
+                    setSortBy("date_desc");
+                  }}
+                  className="!min-h-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-muted hover:bg-surface-2 hover:text-fg transition cursor-pointer"
+                >
+                  <RotateCcw className="size-3" aria-hidden />
+                  Clear filters
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Close filters"
+                onClick={() => setShowFilters(false)}
+                className="!min-h-0 !min-w-0 flex size-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg transition cursor-pointer"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
           </div>
 
-          <Field label="Budget">
-            {(id) => (
-              <Select
-                id={id}
-                value={filters.budget}
-                onChange={(e) => setFilters((f) => ({ ...f, budget: e.target.value }))}
-              >
-                <option value="">Any budget</option>
-                {budgetsQ.data?.map((b) => (
-                  <option key={b.id} value={b.attributes.name}>
-                    {b.attributes.name}
-                  </option>
+          <div className="flex flex-col gap-3.5 p-4">
+            {/* Row 1: 1-Tap Audit Presets + Sort Order */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-medium text-muted">Quick presets:</span>
+                {[
+                  {
+                    label: "Uncategorized",
+                    active: filters.category === "__none__",
+                    onClick: () =>
+                      setFilters((f) => ({
+                        ...f,
+                        category: f.category === "__none__" ? "" : "__none__",
+                      })),
+                  },
+                  {
+                    label: "Unbudgeted",
+                    active: filters.budget === "__none__",
+                    onClick: () =>
+                      setFilters((f) => ({
+                        ...f,
+                        budget: f.budget === "__none__" ? "" : "__none__",
+                      })),
+                  },
+                  {
+                    label: "Tagged",
+                    active: filters.tag === "__any__",
+                    onClick: () =>
+                      setFilters((f) => ({
+                        ...f,
+                        tag: f.tag === "__any__" ? "" : "__any__",
+                      })),
+                  },
+                  {
+                    label: "Large (≥ 50)",
+                    active: filters.amountMore === "50" && !filters.amountLess,
+                    onClick: () =>
+                      setFilters((f) => ({
+                        ...f,
+                        amountMore: f.amountMore === "50" && !f.amountLess ? "" : "50",
+                        amountLess: f.amountMore === "50" && !f.amountLess ? f.amountLess : "",
+                      })),
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    aria-pressed={preset.active}
+                    onClick={preset.onClick}
+                    className={cn(
+                      "!min-h-0 !min-w-0 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                      preset.active
+                        ? "border-primary bg-primary-soft font-semibold text-primary"
+                        : "border-border bg-surface-2/50 text-fg/85 hover:bg-surface-2",
+                    )}
+                  >
+                    {preset.label}
+                  </button>
                 ))}
-              </Select>
-            )}
-          </Field>
+              </div>
 
-          <Field label="Tag">
-            {(id) => (
-              <Select
-                id={id}
-                value={filters.tag}
-                onChange={(e) => setFilters((f) => ({ ...f, tag: e.target.value }))}
-              >
-                <option value="">Any tag</option>
-                {tagsQ.data?.map((t) => (
-                  <option key={t.id} value={t.attributes.tag}>
-                    {t.attributes.tag}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+              <div className="flex items-center gap-2">
+                <label htmlFor={`${filterId}-sort`} className="text-xs font-medium text-muted">
+                  Sort
+                </label>
+                <Select
+                  id={`${filterId}-sort`}
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as TransactionSortOption)}
+                  className="h-9 w-40 text-xs"
+                >
+                  <option value="date_desc">Newest first</option>
+                  <option value="date_asc">Oldest first</option>
+                  <option value="amount_desc">Highest amount</option>
+                  <option value="amount_asc">Lowest amount</option>
+                </Select>
+              </div>
+            </div>
 
-          <Field label="Date from">
-            {(id) => (
-              <Input
-                id={id}
-                type="date"
-                value={filters.dateAfter}
-                onChange={(e) => setFilters((f) => ({ ...f, dateAfter: e.target.value }))}
+            {/* Row 2: Classification (Category + Sub-category | Budget | Tag) */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+              <div className="sm:col-span-2">
+                <CategoryCascadeSelect
+                  categories={categoriesQ.data}
+                  value={filters.category}
+                  onChange={(category) => setFilters((f) => ({ ...f, category }))}
+                  allowCreate={false}
+                />
+              </div>
+
+              <Field label="Budget">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={filters.budget}
+                    onChange={(e) => setFilters((f) => ({ ...f, budget: e.target.value }))}
+                  >
+                    <option value="">Any budget</option>
+                    <option value="__none__">No budget (unbudgeted)</option>
+                    {budgetsQ.data?.map((b) => (
+                      <option key={b.id} value={b.attributes.name}>
+                        {b.attributes.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+
+              <Field label="Tag">
+                {(id) => (
+                  <Select
+                    id={id}
+                    value={filters.tag}
+                    onChange={(e) => setFilters((f) => ({ ...f, tag: e.target.value }))}
+                  >
+                    <option value="">Any tag</option>
+                    <option value="__any__">Any tagged</option>
+                    <option value="__none__">No tags</option>
+                    {tagsQ.data?.map((t) => (
+                      <option key={t.id} value={t.attributes.tag}>
+                        {t.attributes.tag}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            </div>
+
+            {/* Row 3: Account | Payee / Merchant | Date Range | Amount Range */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-start">
+              <AccountPicker
+                label="Account"
+                accounts={assetAccounts}
+                value={filters.accountId || null}
+                onChange={(accountId) => setFilters((f) => ({ ...f, accountId }))}
+                allowEmpty
+                emptyLabel="Any account"
+                placeholder="Any account"
               />
-            )}
-          </Field>
 
-          <Field label="Date to">
-            {(id) => (
-              <Input
-                id={id}
-                type="date"
-                value={filters.dateBefore}
-                onChange={(e) => setFilters((f) => ({ ...f, dateBefore: e.target.value }))}
-              />
-            )}
-          </Field>
+              <Field label="Payee / Merchant">
+                {(id) => (
+                  <>
+                    <Input
+                      id={id}
+                      list={`${filterId}-payees`}
+                      placeholder="Any merchant or payer…"
+                      value={filters.payee ?? ""}
+                      onChange={(e) => setFilters((f) => ({ ...f, payee: e.target.value }))}
+                    />
+                    <datalist id={`${filterId}-payees`}>
+                      {knownPayees.map((p) => (
+                        <option key={p} value={p} />
+                      ))}
+                    </datalist>
+                  </>
+                )}
+              </Field>
 
-          <Field label="Min amount">
-            {(id) => (
-              <Input
-                id={id}
-                inputMode="decimal"
-                placeholder="0.00"
-                value={filters.amountMore}
-                onChange={(e) => setFilters((f) => ({ ...f, amountMore: e.target.value }))}
-              />
-            )}
-          </Field>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium">Date range</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Input
+                    type="date"
+                    aria-label="Date from"
+                    value={filters.dateAfter}
+                    onChange={(e) => setFilters((f) => ({ ...f, dateAfter: e.target.value }))}
+                  />
+                  <Input
+                    type="date"
+                    aria-label="Date to"
+                    value={filters.dateBefore}
+                    onChange={(e) => setFilters((f) => ({ ...f, dateBefore: e.target.value }))}
+                  />
+                </div>
+              </div>
 
-          <Field label="Max amount">
-            {(id) => (
-              <Input
-                id={id}
-                inputMode="decimal"
-                placeholder="1000.00"
-                value={filters.amountLess}
-                onChange={(e) => setFilters((f) => ({ ...f, amountLess: e.target.value }))}
-              />
-            )}
-          </Field>
-        </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium">Amount range</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Input
+                    inputMode="decimal"
+                    placeholder="Min"
+                    aria-label="Min amount"
+                    value={filters.amountMore}
+                    onChange={(e) => setFilters((f) => ({ ...f, amountMore: e.target.value }))}
+                  />
+                  <Input
+                    inputMode="decimal"
+                    placeholder="Max"
+                    aria-label="Max amount"
+                    value={filters.amountLess}
+                    onChange={(e) => setFilters((f) => ({ ...f, amountLess: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       <ErrorBox error={txQ.error} />
@@ -1360,63 +1632,91 @@ export function TransactionsClient() {
           </div>
         ) : (
           <>
-            <div className="flex flex-col divide-y divide-border">
-              {overview.dailySections.map((sec, secIdx) => {
-                const isTransferOnlyDay =
-                  !perspectiveAccountId && sec.cashflowCount === 0 && sec.transferCount > 0;
+            {sortBy === "amount_desc" || sortBy === "amount_asc" ? (
+              <div className="flex flex-col">
+                <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface-2/70 px-4 py-2 text-xs">
+                  <span className="font-semibold text-fg/90">
+                    {sortBy === "amount_desc" ? "Sorted by highest amount" : "Sorted by lowest amount"}
+                  </span>
+                  <span className="text-muted">
+                    {sortedGroups.length} {sortedGroups.length === 1 ? "record" : "records"}
+                  </span>
+                </div>
+                <ul className="divide-y divide-border px-3 sm:px-4">
+                  {sortedGroups.map((g) => (
+                    <TransactionRow
+                      key={g.id}
+                      group={g}
+                      perspectiveAccountId={perspectiveAccountId}
+                      onEdit={(item) => setEditingGroup(item)}
+                      onDelete={(id) => delMut.mutate(id)}
+                    />
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <div className="flex flex-col divide-y divide-border">
+                {(sortBy === "date_asc"
+                  ? [...overview.dailySections].reverse()
+                  : overview.dailySections
+                ).map((sec, secIdx) => {
+                  const isTransferOnlyDay =
+                    !perspectiveAccountId && sec.cashflowCount === 0 && sec.transferCount > 0;
+                  const sectionItems = sortBy === "date_asc" ? [...sec.items].reverse() : sec.items;
 
-                return (
-                  <div key={sec.key} className={cn("flex flex-col", secIdx >= 5 && "cv-auto-card")}>
-                    {/* Daily Section Header */}
-                    <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface-2/70 px-4 py-2 text-xs">
-                      <span className="font-semibold text-fg/90">{sec.label}</span>
-                      {isTransferOnlyDay ? (
-                        <span className="tabular font-mono text-muted">
-                          {sec.transferCount} {sec.transferCount === 1 ? "transfer" : "transfers"} ·{" "}
-                          <Money
-                            amount={sec.transferSum.toString()}
-                            code={summaryCurrencyCode}
-                            decimals={summaryDecimals}
-                          />{" "}
-                          moved
-                        </span>
-                      ) : (
-                        <span
-                          className={cn(
-                            "tabular font-mono font-semibold",
-                            sec.netSum.gt(0)
-                              ? "text-success"
-                              : sec.netSum.lt(0)
-                                ? "text-danger"
-                                : "text-muted",
-                          )}
-                        >
-                          <Money
-                            amount={sec.netSum.toString()}
-                            code={summaryCurrencyCode}
-                            decimals={summaryDecimals}
-                            signed={!sec.netSum.isZero()}
+                  return (
+                    <div key={sec.key} className={cn("flex flex-col", secIdx >= 5 && "cv-auto-card")}>
+                      {/* Daily Section Header */}
+                      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface-2/70 px-4 py-2 text-xs">
+                        <span className="font-semibold text-fg/90">{sec.label}</span>
+                        {isTransferOnlyDay ? (
+                          <span className="tabular font-mono text-muted">
+                            {sec.transferCount} {sec.transferCount === 1 ? "transfer" : "transfers"} ·{" "}
+                            <Money
+                              amount={sec.transferSum.toString()}
+                              code={summaryCurrencyCode}
+                              decimals={summaryDecimals}
+                            />{" "}
+                            moved
+                          </span>
+                        ) : (
+                          <span
+                            className={cn(
+                              "tabular font-mono font-semibold",
+                              sec.netSum.gt(0)
+                                ? "text-success"
+                                : sec.netSum.lt(0)
+                                  ? "text-danger"
+                                  : "text-muted",
+                            )}
+                          >
+                            <Money
+                              amount={sec.netSum.toString()}
+                              code={summaryCurrencyCode}
+                              decimals={summaryDecimals}
+                              signed={!sec.netSum.isZero()}
+                            />
+                          </span>
+                        )}
+                      </div>
+
+                      <ul className="divide-y divide-border px-3 sm:px-4">
+                        {sectionItems.map((g) => (
+                          <TransactionRow
+                            key={g.id}
+                            group={g}
+                            perspectiveAccountId={perspectiveAccountId}
+                            compactDate
+                            onEdit={(item) => setEditingGroup(item)}
+                            onDelete={(id) => delMut.mutate(id)}
                           />
-                        </span>
-                      )}
+                        ))}
+                      </ul>
                     </div>
-
-                    <ul className="divide-y divide-border px-3 sm:px-4">
-                      {sec.items.map((g) => (
-                        <TransactionRow
-                          key={g.id}
-                          group={g}
-                          perspectiveAccountId={perspectiveAccountId}
-                          compactDate
-                          onEdit={(item) => setEditingGroup(item)}
-                          onDelete={(id) => delMut.mutate(id)}
-                        />
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
             {txQ.hasNextPage && (
               <div ref={sentinelRef} className="flex justify-center border-t border-border/60 p-4">
                 <Button

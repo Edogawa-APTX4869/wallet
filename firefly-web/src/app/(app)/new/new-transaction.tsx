@@ -66,6 +66,7 @@ import {
 } from "@/components/wallet-selection-views";
 import { LinkedAmountFields, useLinkedAmounts, type CurrencyInfo } from "@/components/linked-amounts";
 import { inferAccountDefaultStyle, inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
+import { TagMultiSelect } from "@/components/tag-multi-select";
 import { TimeInput24h } from "@/components/time-input-24h";
 import { AnimatedTabs, Badge, Button, Card, ErrorBox, Field, Input, ModalSheet, Select, Skeleton } from "@/components/ui";
 import { useToast } from "@/components/providers";
@@ -701,6 +702,7 @@ function WalletCalculatorForm({
       setDate(isoDate());
       setTime(isoTime());
       setDescription("");
+      setTags("");
       setNotes("");
       setAttachments([]);
       setBudgetManuallySet(false);
@@ -710,6 +712,7 @@ function WalletCalculatorForm({
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["budgets"] });
+      qc.invalidateQueries({ queryKey: ["tags-list"] });
       router.push("/");
     },
     onError: (e) => setError((e as Error).message),
@@ -1919,14 +1922,14 @@ function WalletCalculatorForm({
             )}
           </div>
 
-          <Field label="Tags (comma-separated)">
+          <Field label="Tags">
             {(id) => (
-              <>
-                <Input id={id} list={`${id}-tags`} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="e.g. food, tech, transport" />
-                <datalist id={`${id}-tags`}>
-                  {tagsQ.data?.map((t) => <option key={t.id} value={t.attributes.tag} />)}
-                </datalist>
-              </>
+              <TagMultiSelect
+                id={id}
+                value={tags}
+                onChange={setTags}
+                availableTags={tagsQ.data}
+              />
             )}
           </Field>
 
