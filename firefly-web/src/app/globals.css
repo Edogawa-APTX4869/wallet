@@ -876,11 +876,13 @@ html.is-dashboard-dragging {
 .cv-auto-card {
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
+  overflow-clip-margin: 12px;
 }
 
 @supports not (content-visibility: auto) {
   .cv-auto-card {
     contain: layout style paint;
+    overflow-clip-margin: 12px;
   }
 }
 

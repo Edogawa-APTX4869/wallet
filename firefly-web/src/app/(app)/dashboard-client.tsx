@@ -92,6 +92,14 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
+import {
+  CardEdgeResizeHandle,
+  computeEdgeResizePhysics,
+  getEffectiveGridMaxSpan,
+  type EdgeResizeDragPhysics,
+} from "@/components/dashboard-edge-resize";
+
+export { computeEdgeResizePhysics, type EdgeResizeDragPhysics };
 
 export function budgetBarVisual(
   spent: number,
@@ -535,292 +543,6 @@ export function DashboardQuickFilterChips() {
         <PiggyBank className="size-3 sm:size-3.5 text-primary" aria-hidden="true" />
         <span>Savings Goals</span>
       </Link>
-    </div>
-  );
-}
-
-export interface EdgeResizeDragPhysics {
-  effectiveDx: number;
-  widthDeltaPx: number;
-  willSnap: boolean;
-  scaleX: number;
-  scaleY: number;
-  blurPx: number;
-  opacity: number;
-  shadow: string;
-}
-
-export function computeEdgeResizePhysics(
-  dx: number,
-  cardWidth: number,
-  span: 1 | 2,
-): EdgeResizeDragPhysics {
-  const safeWidth = Math.max(240, cardWidth);
-  // Expand direction is dx > 0 when span === 1; shrink direction is dx < 0 when span === 2
-  const isBlockedDirection = (span === 1 && dx < 0) || (span === 2 && dx > 0);
-
-  let effectiveDx = dx;
-  let widthDeltaPx = dx;
-  if (isBlockedDirection) {
-    // Logarithmic rubber-band resistance (~0.35 decay factor)
-    const sign = Math.sign(dx);
-    const abs = Math.abs(dx);
-    effectiveDx = sign * Math.min(abs * 0.35, 65 * Math.log10(1 + abs / 35));
-    widthDeltaPx = sign * Math.min(26, abs * 0.18);
-  } else if (span === 1 && dx >= 0) {
-    // 1:1 edge-tracking across the sibling column up to full 2-col width (+16px grid gap), then gentle damping
-    const maxExpand = safeWidth + 16;
-    widthDeltaPx =
-      dx <= maxExpand ? dx : maxExpand + Math.min(56, (dx - maxExpand) * 0.22);
-    effectiveDx = Math.min(180, dx * 0.65);
-  } else {
-    // span === 2 && dx < 0: 1:1 edge-tracking leftwards down to 1-col width, then gentle damping
-    const maxShrink = Math.max(180, (safeWidth - 16) * 0.5);
-    const abs = Math.abs(dx);
-    widthDeltaPx =
-      abs <= maxShrink ? dx : -(maxShrink + Math.min(48, (abs - maxShrink) * 0.22));
-    effectiveDx = -Math.min(180, abs * 0.65);
-  }
-
-  const snapThreshold = Math.min(75, safeWidth * 0.2);
-  const willSnap = !isBlockedDirection && Math.abs(dx) >= snapThreshold;
-
-  const absEff = Math.abs(effectiveDx);
-  const progress = Math.min(1, absEff / Math.min(160, safeWidth * 0.35));
-
-  // Backwards-compatible fields for physics unit tests
-  const scaleDelta = (effectiveDx / safeWidth) * 0.22;
-  const scaleX = Number(Math.max(0.88, Math.min(1.16, 1 + scaleDelta)).toFixed(4));
-  const scaleY = Number((1 - progress * 0.012).toFixed(4));
-  const blurPx = Number(Math.min(10, progress * 10).toFixed(2));
-  const opacity = Number((1 - progress * 0.12).toFixed(3));
-  const shadow = willSnap
-    ? "0 24px 48px -12px rgba(0, 0, 0, 0.32), 0 0 0 2px color-mix(in srgb, var(--primary) 70%, transparent)"
-    : "0 20px 40px -12px rgba(0, 0, 0, 0.25), 0 0 0 1.5px color-mix(in srgb, var(--primary) 40%, transparent)";
-
-  return {
-    effectiveDx,
-    widthDeltaPx,
-    willSnap,
-    scaleX,
-    scaleY,
-    blurPx,
-    opacity,
-    shadow,
-  };
-}
-
-function CardEdgeResizeHandle({
-  span,
-  onSetSpan,
-  onToggleSpan,
-}: {
-  span: 1 | 2;
-  onSetSpan: (s: 1 | 2) => void;
-  onToggleSpan: () => void;
-}) {
-  const [isDragging, setIsDragging] = useState(false);
-  const [snapReady, setSnapReady] = useState(false);
-  const gestureRef = useRef<{
-    pointerId: number;
-    startX: number;
-    lastX: number;
-    lastTime: number;
-    velocityX: number;
-    cardWidth: number;
-    initialSpan: 1 | 2;
-    shellEl: HTMLElement | null;
-    snapReady: boolean;
-  }>({
-    pointerId: -1,
-    startX: 0,
-    lastX: 0,
-    lastTime: 0,
-    velocityX: 0,
-    cardWidth: 400,
-    initialSpan: span,
-    shellEl: null,
-    snapReady: false,
-  });
-
-  const settleShellBounce = (shellEl: HTMLElement | null) => {
-    if (!shellEl) return;
-    shellEl.classList.remove("is-resizing");
-    shellEl.classList.add("is-rubber-banding");
-    shellEl.style.setProperty("--resize-delta-w", "0px");
-    shellEl.style.removeProperty("--resize-shadow");
-    window.setTimeout(() => {
-      shellEl.classList.remove("is-rubber-banding");
-      shellEl.style.removeProperty("--resize-delta-w");
-    }, 300);
-  };
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={span === 2 ? "Shrink card width to 1 column" : "Expand card width to 2 columns"}
-      title={span === 2 ? "Click or pull left to shrink card (1 col)" : "Click or pull right to expand card (2 cols)"}
-      onPointerDown={(e) => {
-        if (e.button !== 0 && e.pointerType === "mouse") return;
-        e.preventDefault();
-        e.stopPropagation();
-        const shellEl = (e.currentTarget as HTMLElement).closest(".resizable-bento-card") as HTMLElement | null;
-        const cardEl = (e.currentTarget as HTMLElement).closest("[data-card-key]") as HTMLElement | null;
-        const rect = (shellEl ?? cardEl)?.getBoundingClientRect();
-
-        if (shellEl) {
-          shellEl.classList.remove("is-rubber-banding");
-          shellEl.classList.add("is-resizing");
-          shellEl.style.setProperty("--resize-delta-w", "0px");
-        }
-
-        setIsDragging(true);
-        setSnapReady(false);
-        gestureRef.current = {
-          pointerId: e.pointerId,
-          startX: e.clientX,
-          lastX: e.clientX,
-          lastTime: performance.now(),
-          velocityX: 0,
-          cardWidth: rect?.width || 400,
-          initialSpan: span,
-          shellEl,
-          snapReady: false,
-        };
-        try {
-          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
-      }}
-      onPointerMove={(e) => {
-        const g = gestureRef.current;
-        if (!isDragging || e.pointerId !== g.pointerId) return;
-        const dx = e.clientX - g.startX;
-        const now = performance.now();
-        const dt = Math.max(1, now - g.lastTime);
-        const instantVel = (e.clientX - g.lastX) / dt;
-        g.velocityX = g.velocityX * 0.4 + instantVel * 0.6;
-        g.lastX = e.clientX;
-        g.lastTime = now;
-
-        const physics = computeEdgeResizePhysics(dx, g.cardWidth, g.initialSpan);
-        if (g.shellEl) {
-          g.shellEl.style.setProperty("--resize-delta-w", `${physics.widthDeltaPx.toFixed(1)}px`);
-          g.shellEl.style.setProperty("--resize-shadow", physics.shadow);
-        }
-        if (physics.willSnap !== g.snapReady) {
-          g.snapReady = physics.willSnap;
-          setSnapReady(physics.willSnap);
-        }
-      }}
-      onPointerUp={(e) => {
-        const g = gestureRef.current;
-        if (!isDragging || e.pointerId !== g.pointerId) return;
-        try {
-          if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
-            (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-          }
-        } catch {
-          // ignore
-        }
-        setIsDragging(false);
-        setSnapReady(false);
-
-        const dx = e.clientX - g.startX;
-        const absDx = Math.abs(dx);
-        const absVel = Math.abs(g.velocityX);
-
-        // Tap / click toggle (< 6px movement)
-        if (absDx < 6) {
-          if (g.shellEl) {
-            g.shellEl.classList.remove("is-resizing");
-            g.shellEl.style.removeProperty("--resize-delta-w");
-            g.shellEl.style.removeProperty("--resize-shadow");
-          }
-          onToggleSpan();
-          return;
-        }
-
-        // Velocity-aware threshold: >= 20% card width OR >= 75px drag OR flick velocity > 0.45 px/ms
-        const thresholdMet = absDx >= Math.min(75, g.cardWidth * 0.2) || absVel > 0.45;
-
-        if (thresholdMet && dx > 0 && g.initialSpan === 1) {
-          // Keep --resize-delta-w during synchronous onSetSpan call so FLIP captures the live pulled width!
-          onSetSpan(2);
-          if (g.shellEl) {
-            g.shellEl.classList.remove("is-resizing");
-            g.shellEl.style.removeProperty("--resize-delta-w");
-            g.shellEl.style.removeProperty("--resize-shadow");
-          }
-        } else if (thresholdMet && dx < 0 && g.initialSpan === 2) {
-          onSetSpan(1);
-          if (g.shellEl) {
-            g.shellEl.classList.remove("is-resizing");
-            g.shellEl.style.removeProperty("--resize-delta-w");
-            g.shellEl.style.removeProperty("--resize-shadow");
-          }
-        } else {
-          // Smooth spring return to current column width
-          settleShellBounce(g.shellEl);
-        }
-      }}
-      onPointerCancel={() => {
-        const g = gestureRef.current;
-        setIsDragging(false);
-        setSnapReady(false);
-        settleShellBounce(g.shellEl);
-      }}
-      className="group/edge absolute -right-3 inset-y-6 hidden w-6 cursor-ew-resize items-center justify-center lg:flex select-none touch-none z-20"
-    >
-      {/* Tactile Capsule Resize Pill with 2-position indicator dots (1 col vs 2 cols) */}
-      <div
-        className={cn(
-          "flex h-14 w-2.5 flex-col items-center justify-center gap-1 rounded-full border border-border/60 bg-surface-2/90 backdrop-blur-md shadow-xs transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/edge:w-3.5 group-hover/edge:border-primary/60 group-hover/edge:bg-primary/20 group-hover/edge:shadow-[0_0_14px_rgba(99,102,241,0.45)]",
-          isDragging &&
-            (snapReady
-              ? "w-4 border-primary bg-primary text-primary-fg ring-4 ring-primary/30 scale-y-115 shadow-[0_0_22px_rgba(99,102,241,0.75)]"
-              : "w-3.5 border-primary/80 bg-primary/85 text-primary-fg ring-2 ring-primary/20 scale-y-105"),
-        )}
-      >
-        <span
-          className={cn(
-            "rounded-full transition-all duration-200",
-            span === 1
-              ? "h-3 w-1 bg-primary group-hover/edge:bg-primary"
-              : "size-1 bg-muted/60",
-            isDragging && "bg-white",
-          )}
-        />
-        <span
-          className={cn(
-            "rounded-full transition-all duration-200",
-            span === 2
-              ? "h-3 w-1 bg-primary group-hover/edge:bg-primary"
-              : "size-1 bg-muted/60",
-            isDragging && "bg-white",
-          )}
-        />
-      </div>
-      <span
-        className={cn(
-          "pointer-events-none absolute -bottom-7 right-0 rounded-lg border border-border/50 bg-fg/95 backdrop-blur-md px-2.5 py-1 text-[10px] font-semibold text-bg shadow-lg whitespace-nowrap z-30 transition-opacity duration-150",
-          isDragging ? "block opacity-100" : "hidden group-hover/edge:block",
-        )}
-      >
-        {isDragging
-          ? snapReady
-            ? span === 2
-              ? "← Release to snap to 1 col"
-              : "Release to snap to 2 cols →"
-            : span === 2
-              ? "← Pull left to shrink (1 col)"
-              : "Pull right to expand (2 cols) →"
-          : span === 2
-            ? "← Pull or click to shrink (1 col)"
-            : "Pull or click to expand (2 cols) →"}
-      </span>
     </div>
   );
 }
@@ -2067,8 +1789,8 @@ export function DashboardClient() {
                               {entry.group}
                             </Badge>
                           )}
-                          <Badge tone={span === 2 ? "primary" : "neutral"} className="hidden sm:inline-flex text-[10px]">
-                            {span === 2 ? "2 cols" : "1 col"}
+                          <Badge tone={span >= 2 ? "primary" : "neutral"} className="hidden sm:inline-flex text-[10px]">
+                            {span === 3 ? "Full" : span === 2 ? "2 cols" : "1 col"}
                           </Badge>
                         </div>
                         {entry?.description && (
@@ -2094,11 +1816,17 @@ export function DashboardClient() {
                         size="icon"
                         data-compact-control="true"
                         className="hidden sm:inline-flex min-h-0 min-w-0 size-9"
-                        onClick={() => updateCardConfig(c.key, { span: span === 2 ? 1 : 2 })}
-                        title={span === 2 ? "Switch to half width (1 col on desktop)" : "Switch to full width (2 cols on desktop)"}
+                        onClick={() => updateCardConfig(c.key, { span: span === 1 ? 2 : span === 2 ? 3 : 1 })}
+                        title={
+                          span === 1
+                            ? "Switch to wide (2 cols)"
+                            : span === 2
+                              ? "Switch to full width (all cols)"
+                              : "Switch to compact (1 col)"
+                        }
                         aria-label="Toggle card width"
                       >
-                        {span === 2 ? <Columns2 className="size-4" /> : <Square className="size-4" />}
+                        {span >= 2 ? <Columns2 className="size-4" /> : <Square className="size-4" />}
                       </Button>
                       <Button
                         variant="ghost"
@@ -2460,7 +2188,7 @@ function DashboardCardsGrid({
       ref={containerRef}
       style={isDraggingAny ? { touchAction: "none" } : undefined}
       className={cn(
-        "grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 2xl:grid-cols-3 3xl:grid-cols-4",
+        "grid grid-cols-1 grid-flow-dense items-stretch gap-4 lg:grid-cols-2 2xl:grid-cols-3 3xl:grid-cols-4",
         isDraggingAny && "touch-none select-none",
       )}
     >
@@ -2566,8 +2294,11 @@ const DashboardCardItem = React.memo(function DashboardCardItem({
       data-card-key={card.key}
       className={cn(
         "@container scroll-mt-6 rounded-2xl transition-opacity duration-200 h-full flex flex-col",
-        span === 2 ? "lg:col-span-2 2xl:col-span-2 3xl:col-span-2" : "lg:col-span-1 2xl:col-span-1 3xl:col-span-1",
-        index >= 2 && "cv-auto-card",
+        span === 3
+          ? "lg:col-span-2 2xl:col-span-3 3xl:col-span-4"
+          : span === 2
+            ? "lg:col-span-2 2xl:col-span-2 3xl:col-span-2"
+            : "lg:col-span-1 2xl:col-span-1 3xl:col-span-1",
         isDraggingAny && !isCurrent && "widget-card-recessed widget-card-sibling",
         isDraggingAny && "will-change-transform [backface-visibility:hidden] [transform:translate3d(0,0,0)]",
       )}
@@ -2682,9 +2413,11 @@ function DashboardCardShell({
     <Card className="relative flex flex-col gap-3 h-full">
       {/* Outside edge resizer (swipe left/right or click to expand/shrink card) */}
       <CardEdgeResizeHandle
-        span={span as 1 | 2}
+        span={span as 1 | 2 | 3}
         onSetSpan={(nextSpan) => onUpdate({ span: nextSpan })}
-        onToggleSpan={() => onUpdate({ span: span === 2 ? 1 : 2 })}
+        onToggleSpan={(maxSpan) =>
+          onUpdate({ span: (span >= maxSpan ? 1 : span + 1) as 1 | 2 | 3 })
+        }
       />
 
       <div className="flex items-start justify-between gap-2">
@@ -2717,12 +2450,21 @@ function DashboardCardShell({
           <button
             type="button"
             data-compact-control="true"
-            onClick={() => onUpdate({ span: span === 2 ? 1 : 2 })}
-            title={span === 2 ? "Shrink to 1 column (half width)" : "Expand to 2 columns (full width)"}
+            onClick={(e) => {
+              const maxSpan = getEffectiveGridMaxSpan(e.currentTarget as HTMLElement);
+              onUpdate({ span: (span >= maxSpan ? 1 : span + 1) as 1 | 2 | 3 });
+            }}
+            title={
+              span === 3
+                ? "Shrink to 1 column (compact)"
+                : span === 2
+                  ? "Cycle width (Full width / 1 col)"
+                  : "Expand to 2 columns (wide)"
+            }
             aria-label="Toggle card width"
             className="hidden size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg lg:flex transition-colors"
           >
-            {span === 2 ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            {span >= 2 ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </button>
           <button
             type="button"
@@ -2783,11 +2525,12 @@ function DashboardCardShell({
                 <label className="font-semibold text-muted">Width:</label>
                 <Select
                   value={String(card.span ?? entry?.defaultSpan ?? 1)}
-                  onChange={(e) => onUpdate({ span: Number(e.target.value) as 1 | 2 })}
+                  onChange={(e) => onUpdate({ span: Number(e.target.value) as 1 | 2 | 3 })}
                   className="h-9 min-w-[145px] w-auto pl-2.5 pr-7 text-base md:text-xs font-medium"
                 >
                   <option value="1">1 col (Half)</option>
                   <option value="2">2 cols (Full)</option>
+                  <option value="3">Full row (All cols)</option>
                 </Select>
               </div>
             </div>

@@ -74,6 +74,17 @@ export function getCurrencySettlementEpsilon(decimalPlaces?: number | null): Dec
 }
 
 /**
+ * Returns true when a liability account's remaining balance is 0 (or within rounding epsilon),
+ * meaning it is settled and eligible for a 1-tap "Close loan" action.
+ */
+export function isLiabilitySettled(account: Resource<Account> | null | undefined): boolean {
+  if (!account || !isLiabilityAccount(account)) return false;
+  const remaining = getLiabilityRemainingAmount(account);
+  const epsilon = getCurrencySettlementEpsilon(account.attributes.currency_decimal_places);
+  return remaining.lte(epsilon);
+}
+
+/**
  * Evaluates whether a liability transaction settles the remaining balance and should
  * automatically close (deactivate) the liability account.
  */

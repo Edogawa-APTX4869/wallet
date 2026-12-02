@@ -341,6 +341,9 @@ export function TransactionRow({
           {first.type === "opening balance" && (
             <Badge tone="neutral" className="ml-1.5 text-[10px] sm:text-xs">Opening balance</Badge>
           )}
+          {splits.some((s) => (s.tags ?? []).some((t) => t.toLowerCase() === "loan-forgiven")) && (
+            <Badge tone="warning" className="ml-1.5 text-[10px] sm:text-xs">Forgiven</Badge>
+          )}
           {isOfflinePending && (
             <Badge tone="warning" className="ml-1.5 text-[10px] sm:text-xs">Pending sync</Badge>
           )}

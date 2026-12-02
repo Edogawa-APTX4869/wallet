@@ -10,6 +10,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Building2,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   CreditCard,
@@ -31,6 +32,7 @@ import {
   countAccountsByStatus,
   filterAccountsByStatus,
   isLiabilityAccount,
+  isLiabilitySettled,
   type AccountStatusFilter,
   type LiabilityCategoryPrefs,
 } from "@/lib/liability-actions";
@@ -101,16 +103,16 @@ export function AccountsClient() {
     archived: true,
   });
 
-  const reopenMut = useMutation({
-    mutationFn: (acc: Resource<Account>) =>
-      api.updateAccount(acc.id, buildLiabilityUpdatePayload(acc, { active: true })),
-    onSuccess: (_res, acc) => {
-      toast(`Reopened ${acc.attributes.name}`, "success");
+  const toggleActiveMut = useMutation({
+    mutationFn: ({ acc, active }: { acc: Resource<Account>; active: boolean }) =>
+      api.updateAccount(acc.id, buildLiabilityUpdatePayload(acc, { active })),
+    onSuccess: (_res, { acc, active }) => {
+      toast(active ? `Reopened ${acc.attributes.name}` : `Closed ${acc.attributes.name}`, "success");
       qc.invalidateQueries({ queryKey: ["accounts"] });
       qc.invalidateQueries({ queryKey: ["account", acc.id] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
-    onError: (err) => toast((err as Error).message || "Could not reopen account", "error"),
+    onError: (err) => toast((err as Error).message || "Could not update account status", "error"),
   });
 
   const isCreateOpen = createOpen || createFromQuery;
@@ -534,8 +536,9 @@ export function AccountsClient() {
               liabilityPrefs={dashboardPrefsQ.data?.liabilityCategories}
               categories={categoriesQ.data}
               onForgive={setForgiveAccount}
-              onReopen={(item) => reopenMut.mutate(item)}
-              isReopening={reopenMut.isPending && reopenMut.variables?.id === acc.id}
+              onReopen={(item) => toggleActiveMut.mutate({ acc: item, active: true })}
+              onCloseLoan={(item) => toggleActiveMut.mutate({ acc: item, active: false })}
+              isUpdatingStatus={toggleActiveMut.isPending && toggleActiveMut.variables?.acc.id === acc.id}
             />
           ))}
         </div>
@@ -568,7 +571,8 @@ function AccountCard({
   categories,
   onForgive,
   onReopen,
-  isReopening,
+  onCloseLoan,
+  isUpdatingStatus,
 }: {
   acc: Resource<Account>;
   primaryCode?: string;
@@ -578,7 +582,8 @@ function AccountCard({
   categories?: Array<Resource<Category>>;
   onForgive?: (acc: Resource<Account>) => void;
   onReopen?: (acc: Resource<Account>) => void;
-  isReopening?: boolean;
+  onCloseLoan?: (acc: Resource<Account>) => void;
+  isUpdatingStatus?: boolean;
 }) {
   const router = useRouter();
   const a = acc.attributes;
@@ -590,6 +595,7 @@ function AccountCard({
   const isLiab = isLiabilityAccount(acc);
   const isCredit = a.liability_direction === "credit";
   const isInactive = a.active === false;
+  const isSettled = isLiab && !isInactive && isLiabilitySettled(acc);
 
   return (
     <Card
@@ -678,49 +684,65 @@ function AccountCard({
                   <button
                     type="button"
                     data-compact-control="true"
-                    disabled={isReopening}
+                    disabled={isUpdatingStatus}
                     onClick={() => onReopen(acc)}
                     className="inline-flex items-center justify-center gap-1 rounded-xl border border-border bg-surface-2/80 px-2.5 py-1.5 text-xs font-semibold text-fg hover:bg-surface-2 transition active:scale-95 cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="size-3.5 shrink-0" aria-hidden />
-                    <span>{isReopening ? "Reopening…" : "Reopen"}</span>
+                    <span>{isUpdatingStatus ? "Reopening…" : "Reopen"}</span>
                   </button>
                 )}
               </div>
             ) : (
               <>
-                <Link
-                  href={buildLiabilityActionHref({
-                    account: acc,
-                    action: "repay",
-                    prefs: liabilityPrefs,
-                    categories,
-                  })}
-                  data-compact-control="true"
-                  className={cn(
-                    "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95",
-                    isCredit
-                      ? "border-success/35 bg-success-soft/60 text-success hover:bg-success-soft"
-                      : "border-primary/35 bg-primary-soft/60 text-primary hover:bg-primary-soft",
-                  )}
-                  title={
-                    isCredit
-                      ? `Record repayment from ${a.name} into your account (Income)`
-                      : `Record payment from your account towards ${a.name} (Expense)`
-                  }
-                >
-                  {isCredit ? (
-                    <>
-                      <ArrowDownLeft className="size-3.5 shrink-0" aria-hidden />
-                      <span>They paid me</span>
-                    </>
-                  ) : (
-                    <>
-                      <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-                      <span>I&apos;m paying</span>
-                    </>
-                  )}
-                </Link>
+                {isSettled && onCloseLoan && (
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    disabled={isUpdatingStatus}
+                    onClick={() => onCloseLoan(acc)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-success/40 bg-success-soft/70 px-2.5 py-1.5 text-xs font-semibold text-success hover:bg-success-soft transition active:scale-95 cursor-pointer disabled:opacity-50"
+                    title={`Mark ${a.name} as closed (inactive)`}
+                  >
+                    <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+                    <span>{isUpdatingStatus ? "Closing…" : "Close loan"}</span>
+                  </button>
+                )}
+
+                {!isSettled && (
+                  <Link
+                    href={buildLiabilityActionHref({
+                      account: acc,
+                      action: "repay",
+                      prefs: liabilityPrefs,
+                      categories,
+                    })}
+                    data-compact-control="true"
+                    className={cn(
+                      "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95",
+                      isCredit
+                        ? "border-success/35 bg-success-soft/60 text-success hover:bg-success-soft"
+                        : "border-primary/35 bg-primary-soft/60 text-primary hover:bg-primary-soft",
+                    )}
+                    title={
+                      isCredit
+                        ? `Record repayment from ${a.name} into your account (Income)`
+                        : `Record payment from your account towards ${a.name} (Expense)`
+                    }
+                  >
+                    {isCredit ? (
+                      <>
+                        <ArrowDownLeft className="size-3.5 shrink-0" aria-hidden />
+                        <span>They paid me</span>
+                      </>
+                    ) : (
+                      <>
+                        <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+                        <span>I&apos;m paying</span>
+                      </>
+                    )}
+                  </Link>
+                )}
 
                 <Link
                   href={buildLiabilityActionHref({
@@ -742,7 +764,7 @@ function AccountCard({
                   <span>{isCredit ? "Lend" : "Borrow"}</span>
                 </Link>
 
-                {isCredit && onForgive && (
+                {isCredit && !isSettled && onForgive && (
                   <button
                     type="button"
                     data-compact-control="true"

@@ -52,6 +52,7 @@ export function CreateAccountModal({
 
   return (
     <CreateAccountModalContent
+      key={`${open}-${initialType}-${initialRole ?? ""}`}
       open={open}
       onClose={onClose}
       initialType={initialType}
@@ -93,21 +94,6 @@ function CreateAccountModalContent({
   const [iban, setIban] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [notes, setNotes] = useState("");
-
-  useEffect(() => {
-    if (open) {
-      setAccountType(normalizeType(initialType));
-      setName("");
-      setOpeningBalance("");
-      setOpeningBalanceDate(isoDate());
-      setIban("");
-      setAccountNumber("");
-      setNotes("");
-      setLiabilityType("loan");
-      setLiabilityDirection("debit");
-      setAccountRole(initialRole || "defaultAsset");
-    }
-  }, [open, initialType, initialRole]);
 
   const createMut = useMutation({
     mutationFn: async () => {

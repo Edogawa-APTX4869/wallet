@@ -8,6 +8,7 @@ import {
   evaluateLiabilityPayoff,
   filterAccountsByStatus,
   getLiabilityRemainingAmount,
+  isLiabilitySettled,
 } from "@/lib/liability-actions";
 
 function makeAccount(overrides: Partial<Account> & { id: string }): Resource<Account> {
@@ -260,5 +261,13 @@ describe("Forgive lent loan split & liability update payload", () => {
       include_net_worth: true,
       notes: "Lent in Nov\n[2026-12-02] Forgave 70.000 BHD",
     });
+  });
+
+  it("detects settled liabilities (0 or overpaid within epsilon) for 1-tap Close loan", () => {
+    expect(isLiabilitySettled(makeAccount({ id: "s1", liability_direction: "credit", current_balance: "0.000" }))).toBe(true);
+    expect(isLiabilitySettled(makeAccount({ id: "s2", liability_direction: "credit", current_balance: "-0.004" }))).toBe(true);
+    expect(isLiabilitySettled(makeAccount({ id: "s3", liability_direction: "credit", current_balance: "15.000" }))).toBe(false);
+    expect(isLiabilitySettled(makeAccount({ id: "s4", liability_direction: "debit", current_balance: "0.000" }))).toBe(true);
+    expect(isLiabilitySettled(makeAccount({ id: "s5", liability_direction: "debit", current_balance: "-100.000" }))).toBe(false);
   });
 });

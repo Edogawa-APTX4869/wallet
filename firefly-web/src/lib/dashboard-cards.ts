@@ -20,7 +20,7 @@ export type DashboardCardKey =
   | "quick_stats";
 
 export type CardPeriod = 7 | 30 | 90;
-export type CardSpan = 1 | 2;
+export type CardSpan = 1 | 2 | 3;
 export type CardGroup = "overview" | "spending" | "charts" | "planning";
 
 export interface DashboardCardConfig {
@@ -117,7 +117,7 @@ export function sanitizeCards(cards: unknown): DashboardCardConfig[] {
       title: raw.title || entry.title,
       periodDays: ([7, 30, 90] as number[]).includes(Number(raw.periodDays)) ? (raw.periodDays as CardPeriod) : 30,
       recordLimit: Number(raw.recordLimit) > 0 ? Number(raw.recordLimit) : 5,
-      span: raw.span === 1 || raw.span === 2 ? raw.span : entry.defaultSpan,
+      span: raw.span === 1 || raw.span === 2 || raw.span === 3 ? raw.span : entry.defaultSpan,
       visible: raw.visible !== false,
     });
   }

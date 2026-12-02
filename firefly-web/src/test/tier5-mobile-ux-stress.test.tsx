@@ -12,6 +12,8 @@
  */
 
 /* eslint-disable @next/next/no-html-link-for-pages */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -452,8 +454,6 @@ describe("Tier 5 Adversarial Stress Testing Suite: Mobile UX Redesign", () => {
       expect(budgetsMarkup).not.toContain("Checking");
 
       // Source contract check: DashboardClient gates account widgets & filter chips behind topTab === "accounts"
-      const { readFileSync } = require("node:fs") as typeof import("node:fs");
-      const path = require("node:path") as typeof import("node:path");
       const dashSrc = readFileSync(
         path.resolve(__dirname, "../app/(app)/dashboard-client.tsx"),
         "utf8",

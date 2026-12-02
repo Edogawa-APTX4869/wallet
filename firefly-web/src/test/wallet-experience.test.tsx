@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -229,8 +231,6 @@ describe("BudgetBakers Wallet Mobile Experience Components", () => {
     });
 
     it("removes duplicate actions on Home and Budgets pages", () => {
-      const { readFileSync } = require("node:fs") as typeof import("node:fs");
-      const path = require("node:path") as typeof import("node:path");
       const dashSrc = readFileSync(path.resolve(__dirname, "../app/(app)/dashboard-client.tsx"), "utf8");
       const budgetsSrc = readFileSync(path.resolve(__dirname, "../app/(app)/budgets/budgets-client.tsx"), "utf8");
 

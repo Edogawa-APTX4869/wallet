@@ -225,7 +225,11 @@ export function DashboardDropPlaceholder({
       }}
       className={cn(
         "widget-drop-placeholder animate-placeholder-enter w-full",
-        span === 2 ? "lg:col-span-2 2xl:col-span-2 3xl:col-span-2" : "lg:col-span-1 2xl:col-span-1 3xl:col-span-1",
+        span === 3
+          ? "lg:col-span-2 2xl:col-span-3 3xl:col-span-4"
+          : span === 2
+            ? "lg:col-span-2 2xl:col-span-2 3xl:col-span-2"
+            : "lg:col-span-1 2xl:col-span-1 3xl:col-span-1",
       )}
     >
       <div className="flex items-center gap-2 font-medium opacity-80">
