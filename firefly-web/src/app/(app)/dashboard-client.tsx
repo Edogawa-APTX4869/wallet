@@ -16,6 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -64,6 +65,7 @@ import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { companionFetch, useOfflineSync } from "@/lib/offline-sync";
 import { accountHref, budgetHref } from "@/lib/native-wallet";
 import { paddedBudgetLimitRange, resolveBudgetPeriodRow } from "@/lib/budget-periods";
+import { computeBudgetAlerts, computeMonthOverMonthComparison } from "@/lib/insights";
 import { cn, formatMoney, isoDate, monthRange } from "@/lib/utils";
 import {
   COLOR_PALETTE,
@@ -1057,10 +1059,25 @@ export function DashboardClient() {
     return [...map.values()];
   }, [activeSelectedAccounts]);
 
-  const allCurrencyCodes = useMemo(
-    () => [...new Set(walletAccounts.map((a) => a.attributes.currency_code || "").filter(Boolean))],
-    [walletAccounts],
-  );
+  const allCurrencyCodes = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of walletAccounts) {
+      if (a.attributes.currency_code) set.add(a.attributes.currency_code);
+    }
+    for (const b of budgetsQ.data ?? []) {
+      if (b.attributes.auto_budget_currency_code) set.add(b.attributes.auto_budget_currency_code);
+      for (const se of b.attributes.spent ?? []) {
+        if (se.currency_code) set.add(se.currency_code);
+      }
+    }
+    for (const g of recentTxQ.data?.data ?? []) {
+      for (const s of g.attributes.transactions) {
+        if (s.currency_code) set.add(s.currency_code);
+        if (s.foreign_currency_code) set.add(s.foreign_currency_code);
+      }
+    }
+    return [...set];
+  }, [walletAccounts, budgetsQ.data, recentTxQ.data?.data]);
   const ratesToPrimaryQ = useRatesToPrimary(allCurrencyCodes, today);
   const primary = primaryQ.data;
   const primaryCode = primary?.code || balancesByCurrency[0]?.code || "BHD";
@@ -1236,6 +1253,8 @@ export function DashboardClient() {
         defaultCode: primaryCode,
         defaultDecimals: primaryDecimals,
         transactions: recentTxQ.data?.data,
+        ratesToPrimary: ratesToPrimaryQ.data,
+        primaryCode,
       });
       return {
         id: resolved.id,
@@ -3000,10 +3019,47 @@ const ChartsCard = React.memo(function ChartsCard({
   trendData: Array<{ date: string; Balance: number }>;
   loadingTrend: boolean;
 }) {
+  const mom = computeMonthOverMonthComparison(barData);
   return (
     <div className="grid flex-1 gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-2">
-        <CardTitle>Income vs Expense (6 months · {primaryCode})</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Income vs Expense (6 months · {primaryCode})</CardTitle>
+          <Link href="/reports?tab=cash-flow" className="text-[11px] font-semibold text-primary hover:underline">
+            Full report →
+          </Link>
+        </div>
+        {mom && (mom.incomeDeltaPct !== null || mom.expenseDeltaPct !== null) && (
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="text-muted">
+              {mom.currentLabel} vs {mom.previousLabel}:
+            </span>
+            {mom.expenseDeltaPct !== null && (
+              <span
+                className={cn(
+                  "rounded-md px-1.5 py-0.5 font-mono font-semibold",
+                  mom.expenseDeltaPct <= 0
+                    ? "bg-success-soft text-success"
+                    : "bg-danger-soft text-danger",
+                )}
+              >
+                Spending {mom.expenseDeltaPct > 0 ? `+${mom.expenseDeltaPct}%` : `${mom.expenseDeltaPct}%`}
+              </span>
+            )}
+            {mom.incomeDeltaPct !== null && (
+              <span
+                className={cn(
+                  "rounded-md px-1.5 py-0.5 font-mono font-semibold",
+                  mom.incomeDeltaPct >= 0
+                    ? "bg-success-soft text-success"
+                    : "bg-warning-soft text-warning",
+                )}
+              >
+                Income {mom.incomeDeltaPct > 0 ? `+${mom.incomeDeltaPct}%` : `${mom.incomeDeltaPct}%`}
+              </span>
+            )}
+          </div>
+        )}
         <div data-no-swipe="true" className="h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={barData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
@@ -3038,7 +3094,12 @@ const ChartsCard = React.memo(function ChartsCard({
       </div>
 
       <div className="flex flex-col gap-2">
-        <CardTitle>Balance Trend (selected accounts)</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Balance Trend (selected accounts)</CardTitle>
+          <Link href="/reports?tab=balance" className="text-[11px] font-semibold text-primary hover:underline">
+            Net worth →
+          </Link>
+        </div>
         {loadingTrend ? (
           <Skeleton className="h-56 w-full" />
         ) : trendData.length === 0 ? (
@@ -3095,6 +3156,7 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
 }: {
   budgetRows: Array<{ id: string; name: string; spent: number; limit: number; code: string; decimals?: number }>;
 }) {
+  const alerts = computeBudgetAlerts(budgetRows);
   if (budgetRows.length === 0) {
     return (
       <EmptyState title="No active budgets this month">
@@ -3106,6 +3168,34 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
   }
   return (
     <div className="flex flex-1 flex-col justify-between gap-3">
+      {alerts.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-danger/25 bg-danger-soft/50 px-2.5 py-2 text-[11px]"
+        >
+          <AlertTriangle className="size-3.5 shrink-0 text-danger" aria-hidden />
+          <span className="font-semibold text-fg">
+            {alerts.filter((a) => a.severity === "over").length > 0
+              ? `${alerts.filter((a) => a.severity === "over").length} over budget`
+              : `${alerts.length} near limit`}
+            :
+          </span>
+          {alerts.slice(0, 3).map((a) => (
+            <Link
+              key={a.id}
+              href={budgetHref(a.id)}
+              className={cn(
+                "rounded-md px-1.5 py-0.5 font-medium transition hover:underline",
+                a.severity === "over"
+                  ? "bg-danger/15 text-danger"
+                  : "bg-warning-soft text-warning",
+              )}
+            >
+              {a.name} ({a.pct}%)
+            </Link>
+          ))}
+        </div>
+      )}
       <div className="flex flex-col divide-y divide-border/60">
         {budgetRows.map((b) => {
           const vis = budgetBarVisual(b.spent, b.limit);

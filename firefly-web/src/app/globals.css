@@ -887,3 +887,11 @@ html.is-dashboard-dragging {
 }
 
 
+
+/* Privacy mode: blur any remaining numeric surfaces (animated amounts, chart labels). */
+.privacy-mode .tabular,
+.privacy-mode .tabular-nums,
+.privacy-mode .recharts-cartesian-axis-tick-value,
+.privacy-mode .recharts-tooltip-wrapper {
+  filter: blur(6px);
+}

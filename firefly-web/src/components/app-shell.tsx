@@ -33,7 +33,11 @@ import { MagicChatbar } from "@/components/magic-chatbar";
 import { useTheme } from "@/components/theme-provider";
 import { globalEscapeStack, useEscapeDismiss, useHasActiveOverlay } from "@/lib/use-escape-dismiss";
 import { isMainBottomNavRoute } from "@/components/capacitor-bridge";
-import { OfflineStatusBanner } from "@/components/offline-status-banner";
+import { OfflineStatusBanner, openOfflineOutbox } from "@/components/offline-status-banner";
+import { CommandPalette } from "@/components/command-palette";
+import { PullToRefresh } from "@/components/pull-to-refresh";
+import { isPrivacyMode, subscribePrivacyMode, togglePrivacyMode } from "@/lib/privacy-mode";
+import { Eye, EyeOff, Search } from "lucide-react";
 import { PageTransition } from "@/components/page-transition";
 
 interface NavChild {
@@ -154,7 +158,15 @@ function isGroupActive(pathname: string, group: NavGroup) {
 
 function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const prefetch = (href: string) => {
+    try {
+      router.prefetch(href);
+    } catch {
+      // ignore
+    }
+  };
 
   // Manual overrides for category accordion toggles (collapsed by default unless currently active)
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
@@ -168,6 +180,7 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
             <Link
               key={group.key}
               href={group.href}
+              onMouseEnter={() => prefetch(group.href)}
               onClick={onNavigate}
               aria-label={group.label}
               title={group.label}
@@ -221,6 +234,7 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
             <Link
               key={group.key}
               href={group.href}
+              onMouseEnter={() => prefetch(group.href)}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={cn(
@@ -325,6 +339,9 @@ export interface MobileHeaderProps {
   hasUnreadNotifications?: boolean;
   isOverlayView?: boolean;
   onBack?: () => void;
+  onOpenSearch?: () => void;
+  privacyOn?: boolean;
+  onTogglePrivacy?: () => void;
 }
 
 export function MobileTopHeader({
@@ -333,6 +350,9 @@ export function MobileTopHeader({
   onOpenMenu,
   isOverlayView = false,
   onBack,
+  onOpenSearch,
+  privacyOn = false,
+  onTogglePrivacy,
 }: MobileHeaderProps) {
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-surface/95 px-2.5 py-1.5 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur md:hidden">
@@ -361,6 +381,29 @@ export function MobileTopHeader({
         <span className="font-semibold text-base text-fg truncate">
           {title}
         </span>
+      </div>
+      <div className="flex shrink-0 items-center">
+        {onTogglePrivacy && (
+          <button
+            type="button"
+            onClick={onTogglePrivacy}
+            aria-label={privacyOn ? "Show amounts" : "Hide amounts"}
+            aria-pressed={privacyOn}
+            className="flex min-h-[48px] min-w-[48px] size-12 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-all"
+          >
+            {privacyOn ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+          </button>
+        )}
+        {onOpenSearch && (
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="Search"
+            className="flex min-h-[48px] min-w-[48px] size-12 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-all"
+          >
+            <Search className="size-5" />
+          </button>
+        )}
       </div>
     </header>
   );
@@ -619,6 +662,11 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const privacyOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyMode, () => false);
+  useEffect(() => {
+    document.documentElement.classList.toggle("privacy-mode", privacyOn);
+  }, [privacyOn]);
   const desktopSidebarOpen = useSyncExternalStore(
     subscribeDesktopSidebar,
     getDesktopSidebarSnapshot,
@@ -676,6 +724,11 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
       if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
       if (el.closest("input, textarea, select, [contenteditable=true]")) return;
       if (e.key === "[" || ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B"))) {
         e.preventDefault();
@@ -688,6 +741,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
       if (e.key === "t") router.push(buildContextualNewTxHref("transfer", activeAccId));
       if (e.key === "i") router.push(buildContextualNewTxHref("deposit", activeAccId));
       if (e.key === "s" || e.key === "S") router.push("/reports");
+      if (e.key === "p" || e.key === "P") togglePrivacyMode();
       if (e.key === "/") {
         e.preventDefault();
         router.push("/transactions");
@@ -708,6 +762,9 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
           onOpenNotifications={() => setNotificationsOpen(true)}
           isOverlayView={isOverlayRoute}
           onBack={handleMobileBack}
+          onOpenSearch={() => setPaletteOpen(true)}
+          privacyOn={privacyOn}
+          onTogglePrivacy={togglePrivacyMode}
         />
       )}
 
@@ -861,14 +918,59 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
                 <kbd className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px]">S</kbd> Reports
               </Link>
             </div>
-            <span className="text-[11px] text-muted font-mono">
-              Press [ or Ctrl+B to toggle menu
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setPaletteOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-2 py-1 hover:text-fg"
+              >
+                <Search className="size-3.5" aria-hidden /> Search
+                <kbd className="rounded border border-border px-1 font-mono text-[11px]">Ctrl K</kbd>
+              </button>
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={togglePrivacyMode}
+                aria-pressed={privacyOn}
+                title="Hide/show amounts (Hotkey: P)"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-2 py-1 hover:text-fg"
+              >
+                {privacyOn ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+                {privacyOn ? "Show amounts" : "Hide amounts"}
+              </button>
+            </div>
           </div>
+          <PullToRefresh disabled={isFullBleedOverlayRoute || drawerOpen || notificationsOpen || paletteOpen} />
           <OfflineStatusBanner serverUrl={serverUrl} />
           <PageTransition>
             {children}
           </PageTransition>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            extraActions={[
+              {
+                id: "toggle-privacy",
+                label: privacyOn ? "Show amounts (disable privacy mode)" : "Hide amounts (enable privacy mode)",
+                group: "Actions",
+                hint: "P",
+                action: togglePrivacyMode,
+              },
+              {
+                id: "cycle-theme",
+                label: `Switch theme (current: ${currentLabel})`,
+                group: "Actions",
+                action: cycleTheme,
+              },
+              {
+                id: "open-outbox",
+                label: "Offline sync outbox",
+                group: "Actions",
+                action: openOfflineOutbox,
+              },
+            ]}
+          />
         </div>
       </main>
 
@@ -916,6 +1018,13 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
                 key={item.href}
                 href={item.href}
                 replace
+                onTouchStart={() => {
+                  try {
+                    router.prefetch(item.href);
+                  } catch {
+                    // ignore
+                  }
+                }}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex min-h-[50px] flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-medium transition-all duration-150 active:scale-90",

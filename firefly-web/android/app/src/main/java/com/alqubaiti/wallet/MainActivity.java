@@ -1,5 +1,6 @@
 package com.alqubaiti.wallet;
 
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -294,8 +295,33 @@ public class MainActivity extends BridgeActivity {
 
   private boolean backInFlight = false;
 
+  private void normalizeIncomingShareIntent(Intent intent) {
+    if (intent == null) return;
+    if (Intent.ACTION_SEND.equals(intent.getAction()) && intent.getType() != null && intent.getType().startsWith("text/")) {
+      String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
+      if (sharedText != null && !sharedText.trim().isEmpty()) {
+        Uri uri = new Uri.Builder()
+            .scheme("com.alqubaiti.wallet")
+            .authority("app")
+            .path("/new")
+            .appendQueryParameter("type", "withdrawal")
+            .appendQueryParameter("sharedText", sharedText.trim())
+            .build();
+        intent.setAction(Intent.ACTION_VIEW);
+        intent.setData(uri);
+      }
+    }
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    normalizeIncomingShareIntent(intent);
+    super.onNewIntent(intent);
+  }
+
   @Override
   protected void onCreate(Bundle savedInstanceState) {
+    normalizeIncomingShareIntent(getIntent());
     registerPlugin(WalletNativePlugin.class);
     super.onCreate(savedInstanceState);
 

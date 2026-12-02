@@ -30,6 +30,16 @@ import { CategoryCascadeSelect } from "@/components/category-cascade";
 import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { TransactionRow } from "@/components/transaction-row";
+import { TransactionsBulkBar } from "@/components/transactions-bulk-bar";
+import {
+  buildTransactionsCsv,
+  downloadTextFile,
+  loadSavedViews,
+  saveSavedViews,
+  upsertView,
+  type SavedView,
+} from "@/lib/transaction-tools";
+import { Bookmark, CheckSquare, Download } from "lucide-react";
 import {
   Badge,
   Button,
@@ -625,6 +635,22 @@ export function TransactionsClient() {
   }
 
   const [showFilters, setShowFilters] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [savedViews, setSavedViews] = useState<SavedView<Filters>[]>(() =>
+    typeof window === "undefined" ? [] : loadSavedViews<Filters>(),
+  );
+  const toggleSelect = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const exitSelect = () => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
+  };
   const [sortBy, setSortBy] = useState<TransactionSortOption>("date_desc");
   const [editingGroup, setEditingGroup] = useState<Resource<TransactionGroup> | null>(null);
   const [chatbarDockOpen, setChatbarDockOpen] = useState(false);
@@ -879,6 +905,42 @@ export function TransactionsClient() {
                 <RotateCcw className="size-4" aria-hidden /> Reset
               </Button>
             )}
+            <Button
+              variant={selectMode ? "primary" : "secondary"}
+              size="sm"
+              aria-pressed={selectMode}
+              onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
+            >
+              <CheckSquare className="size-4" aria-hidden /> <span>Select</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={sortedGroups.length === 0}
+              onClick={() => {
+                downloadTextFile(`transactions-${effectiveStart || "all"}_${effectiveEnd || today}.csv`, buildTransactionsCsv(sortedGroups));
+                toast(`Exported ${sortedGroups.length} transactions`, "success");
+              }}
+              title="Export the currently loaded, filtered transactions to CSV"
+            >
+              <Download className="size-4" aria-hidden /> <span>CSV</span>
+            </Button>
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const name = window.prompt("Name this filter view");
+                  if (!name?.trim()) return;
+                  const next = upsertView(savedViews, { name: name.trim(), filters });
+                  setSavedViews(next);
+                  saveSavedViews(next);
+                  toast(`Saved view “${name.trim()}”`, "success");
+                }}
+              >
+                <Bookmark className="size-4" aria-hidden /> Save view
+              </Button>
+            )}
             <Link href={perspectiveAccountId ? `/new?type=withdrawal&sourceId=${perspectiveAccountId}` : "/new?type=withdrawal"}>
               <Button size="sm">
                 <Plus className="size-4" aria-hidden /> New
@@ -887,6 +949,47 @@ export function TransactionsClient() {
           </>
         }
       />
+
+      {savedViews.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Saved filter views">
+          {savedViews.map((v) => (
+            <span key={v.name} className="inline-flex items-center rounded-full border border-border bg-surface text-xs">
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => {
+                  setFilters({ ...EMPTY_FILTERS, ...v.filters });
+                  setShowFilters(false);
+                }}
+                className="rounded-l-full px-3 py-1.5 font-medium hover:bg-surface-2"
+              >
+                {v.name}
+              </button>
+              <button
+                type="button"
+                data-compact-control="true"
+                aria-label={`Remove view ${v.name}`}
+                onClick={() => {
+                  const next = savedViews.filter((x) => x.name !== v.name);
+                  setSavedViews(next);
+                  saveSavedViews(next);
+                }}
+                className="rounded-r-full px-2 py-1.5 text-muted hover:bg-surface-2 hover:text-danger"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {selectMode && (
+        <TransactionsBulkBar
+          selected={sortedGroups.filter((g) => selectedIds.has(g.id))}
+          categories={(categoriesQ.data ?? []).map((c) => c.attributes.name)}
+          onClear={exitSelect}
+        />
+      )}
 
       {/* Interactive 4-KPI Period Analytics Cards (Click to toggle type filter) */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
@@ -1668,6 +1771,9 @@ export function TransactionsClient() {
                       perspectiveAccountId={perspectiveAccountId}
                       onEdit={(item) => setEditingGroup(item)}
                       onDelete={(id) => delMut.mutate(id)}
+                      selectable={selectMode}
+                      selected={selectedIds.has(g.id)}
+                      onToggleSelect={toggleSelect}
                     />
                   ))}
                 </ul>
@@ -1727,6 +1833,9 @@ export function TransactionsClient() {
                             compactDate
                             onEdit={(item) => setEditingGroup(item)}
                             onDelete={(id) => delMut.mutate(id)}
+                      selectable={selectMode}
+                      selected={selectedIds.has(g.id)}
+                      onToggleSelect={toggleSelect}
                           />
                         ))}
                       </ul>

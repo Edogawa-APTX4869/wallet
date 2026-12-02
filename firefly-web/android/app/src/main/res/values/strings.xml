@@ -4,4 +4,12 @@
     <string name="title_activity_main">Wallet</string>
     <string name="package_name">com.alqubaiti.wallet</string>
     <string name="custom_url_scheme">com.alqubaiti.wallet</string>
+    <string name="shortcut_expense_short">New expense</string>
+    <string name="shortcut_expense_long">Record new expense</string>
+    <string name="shortcut_income_short">New income</string>
+    <string name="shortcut_income_long">Record new income</string>
+    <string name="shortcut_transfer_short">New transfer</string>
+    <string name="shortcut_transfer_long">Record transfer</string>
+    <string name="shortcut_records_short">Transactions</string>
+    <string name="shortcut_records_long">View transactions</string>
 </resources>

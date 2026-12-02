@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
@@ -217,7 +217,7 @@ function WalletCalculatorForm({
   const [tags, setTags] = useState(() => searchParams.get("tags") ?? "");
   const [billId, setBillId] = useState<string | null>(() => searchParams.get("billId") ?? searchParams.get("bill_id"));
   const [billName, setBillName] = useState<string | null>(() => searchParams.get("billName") ?? searchParams.get("bill_name"));
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(() => searchParams.get("notes") ?? "");
   const [attachments, setAttachments] = useState<Array<{ name: string; type: string; dataUrl: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   const [pairs, setPairs] = useState<Pair[]>(() => (typeof window !== "undefined" ? loadPairs() : []));
@@ -562,6 +562,7 @@ function WalletCalculatorForm({
     setCurrencyModalOpen(false);
   }
 
+  const addAnotherRef = useRef(false);
   const mutation = useMutation({
     mutationFn: async () => {
       if (!asset) throw new Error("Choose an account.");
@@ -769,7 +770,12 @@ function WalletCalculatorForm({
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["budgets"] });
       qc.invalidateQueries({ queryKey: ["tags-list"] });
-      router.push("/");
+      if (addAnotherRef.current) {
+        addAnotherRef.current = false;
+        window.scrollTo({ top: 0 });
+      } else {
+        router.push("/");
+      }
     },
     onError: (e) => setError((e as Error).message),
   });
@@ -979,15 +985,34 @@ function WalletCalculatorForm({
           <span className="text-sm font-semibold">
             {detailsOpen ? "Transaction details" : "New transaction"}
           </span>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => mutation.mutate()}
-            loading={mutation.isPending}
-            aria-label="Save transaction"
-          >
-            <Check className="size-4" /> Save
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                addAnotherRef.current = true;
+                mutation.mutate();
+              }}
+              disabled={mutation.isPending}
+              aria-label="Save and add another"
+              title="Save and stay here to add another"
+            >
+              <Plus className="size-4" /> Another
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                addAnotherRef.current = false;
+                mutation.mutate();
+              }}
+              loading={mutation.isPending}
+              aria-label="Save transaction"
+            >
+              <Check className="size-4" /> Save
+            </Button>
+          </div>
         </div>
 
         {/* Mode Tabs — same segmented control used across the app */}

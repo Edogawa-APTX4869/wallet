@@ -22,12 +22,13 @@ import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import { categoriesForBudget, resolveEffectiveCategoryBudgetMap } from "@/lib/category-budget-links";
 import type { Budget, Resource } from "@/lib/firefly/types";
 import {
+  convertCurrencyAmount,
   formatBudgetAmountInput,
   paddedBudgetLimitRange,
   resolveBudgetPeriodRow,
   type BudgetPeriodRow,
 } from "@/lib/budget-periods";
-import { useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
+import { useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { cn, isoDate, monthRange, parseAmount, sumDecimal } from "@/lib/utils";
 import { ResourceIconBadge } from "@/components/resource-icon";
 import { BudgetConfigModal } from "@/components/budget-config-modal";
@@ -235,6 +236,34 @@ export function BudgetsClient() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
+  const budgetCurrencyCodes = useMemo(() => {
+    const set = new Set<string>();
+    if (defaultCode) set.add(defaultCode);
+    for (const b of budgetsQ.data ?? []) {
+      if (b.attributes.auto_budget_currency_code) set.add(b.attributes.auto_budget_currency_code);
+      for (const se of b.attributes.spent ?? []) {
+        if (se.currency_code) set.add(se.currency_code);
+      }
+    }
+    for (const l of limitsQ.data ?? []) {
+      if (l.attributes.currency_code) set.add(l.attributes.currency_code);
+      if (Array.isArray(l.attributes.spent)) {
+        for (const se of l.attributes.spent) {
+          if (se.currency_code) set.add(se.currency_code);
+        }
+      }
+    }
+    for (const g of budgetTxQ.data ?? []) {
+      for (const s of g.attributes.transactions) {
+        if (s.currency_code) set.add(s.currency_code);
+        if (s.foreign_currency_code) set.add(s.foreign_currency_code);
+      }
+    }
+    return [...set];
+  }, [defaultCode, budgetsQ.data, limitsQ.data, budgetTxQ.data]);
+
+  const ratesToPrimaryQ = useRatesToPrimary(budgetCurrencyCodes, range.end);
+
   const rows: BudgetPeriodRow[] = useMemo(() => {
     const budgets = budgetsQ.data ?? [];
     const limits = limitsQ.data ?? [];
@@ -251,6 +280,8 @@ export function BudgetsClient() {
         defaultDecimals,
         currencyDecimalsByCode,
         transactions,
+        ratesToPrimary: ratesToPrimaryQ.data,
+        primaryCode: defaultCode,
       }),
     );
   }, [
@@ -262,14 +293,33 @@ export function BudgetsClient() {
     defaultCode,
     defaultDecimals,
     currencyDecimalsByCode,
+    ratesToPrimaryQ.data,
   ]);
 
   const summary = useMemo(() => {
     const summaryCode = availEntry?.attributes.currency_code || defaultCode;
-    const primaryRows = rows.filter((r) => r.code === summaryCode);
-    const activeRows = primaryRows.length > 0 ? primaryRows : rows;
-    const totalBudgeted = sumDecimal(activeRows.map((r) => r.monthLimit ?? r.limit));
-    const totalSpent = sumDecimal(activeRows.map((r) => r.monthSpent ?? r.spent));
+    const totalBudgeted = sumDecimal(
+      rows.map((r) =>
+        convertCurrencyAmount(
+          r.monthLimit ?? r.limit,
+          r.code,
+          summaryCode,
+          ratesToPrimaryQ.data,
+          defaultCode,
+        ),
+      ),
+    );
+    const totalSpent = sumDecimal(
+      rows.map((r) =>
+        convertCurrencyAmount(
+          r.monthSpent ?? r.spent,
+          r.code,
+          summaryCode,
+          ratesToPrimaryQ.data,
+          defaultCode,
+        ),
+      ),
+    );
     const totalRemaining = totalBudgeted.minus(totalSpent);
     const availablePool = availEntry ? new Decimal(availEntry.attributes.amount || 0) : null;
     const unallocated = availablePool ? availablePool.minus(totalBudgeted) : null;
@@ -287,7 +337,7 @@ export function BudgetsClient() {
       unallocated,
       overspentRow,
     };
-  }, [rows, availEntry, defaultCode, defaultDecimals, currencyDecimalsByCode]);
+  }, [rows, availEntry, defaultCode, defaultDecimals, currencyDecimalsByCode, ratesToPrimaryQ.data]);
 
   const openInlineLimitEditor = (row: BudgetPeriodRow, targetSliceId?: string | null) => {
     const slices = row.periodLimits ?? [];

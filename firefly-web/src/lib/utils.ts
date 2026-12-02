@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import Decimal from "decimal.js";
+import { isPrivacyMode, PRIVACY_MASK } from "./privacy-mode";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -16,6 +17,7 @@ export function formatMoney(
   symbol?: string | null,
   opts: { signed?: boolean; skipCurrency?: boolean } = {},
 ): string {
+  if (isPrivacyMode()) return PRIVACY_MASK;
   let n: number;
   try {
     n = new Decimal(amount ?? 0).toNumber();

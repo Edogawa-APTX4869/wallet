@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { describe, expect, it } from "vitest";
 import type { Budget, BudgetLimit, Resource, TransactionGroup } from "@/lib/firefly/types";
 import { _setNativeWalletForTests, budgetHref } from "@/lib/native-wallet";
@@ -207,4 +208,93 @@ describe("buildMonthlyBudgetHistory & analyzeAndFilterBudgetTransactions", () =>
     expect(filtered.txCount).toBe(1);
     expect(filtered.totalSpent.toFixed(3)).toBe("46.645");
   });
+
+  it("converts USD transactions ($5.00) into BHD (1.885) instead of summing raw 5.00 as BHD 5.000", () => {
+    const subBudget: Resource<Budget> = {
+      id: "9",
+      type: "budgets",
+      attributes: {
+        name: "Bills & Subscription",
+        active: true,
+        auto_budget_currency_code: "BHD",
+        spent: [{ sum: "-5.00", currency_code: "USD", currency_decimal_places: 2 }],
+      },
+    };
+
+    const subLimits: Array<Resource<BudgetLimit>> = [
+      {
+        id: "209",
+        type: "budget_limits",
+        attributes: {
+          budget_id: "9",
+          start: "2026-12-01",
+          end: "2026-12-31",
+          amount: "15.500",
+          currency_code: "BHD",
+          currency_decimal_places: 3,
+          spent: [{ sum: "-5.00", currency_code: "USD", currency_decimal_places: 2 }],
+        },
+      },
+    ];
+
+    const usdTxs: Array<Resource<TransactionGroup>> = [
+      mockTx("tx-tailscale", [
+        {
+          type: "withdrawal",
+          date: "2026-12-02T16:38:00+03:00",
+          amount: "5.00",
+          currency_code: "USD",
+          description: "Tailsacle Subscription",
+          source_id: "44",
+          source_name: "Ila Bank - USD",
+          destination_name: "Tailsacle Subscription",
+          category_name: "Personal: Subscriptions",
+          budget_id: "9",
+          budget_name: "Bills & Subscription",
+        },
+      ]),
+    ];
+
+    // 1 USD = 0.377 BHD -> $5.00 = BHD 1.885
+    const usdRate = new Decimal("0.377");
+
+    const history = buildMonthlyBudgetHistory({
+      budget: subBudget,
+      limits: subLimits,
+      transactions: usdTxs,
+      anchorDateIso: "2026-12-02",
+      monthCount: 12,
+      defaultCode: "BHD",
+      defaultDecimals: 3,
+      ratesToPrimary: { USD: { rate: usdRate } },
+      primaryCode: "BHD",
+    });
+
+    const dec = history.find((m) => m.monthKey === "2026-12")!;
+    expect(dec.limit.toFixed(3)).toBe("15.500");
+    expect(dec.spent.toFixed(3)).toBe("1.885");
+    expect(dec.remaining.toFixed(3)).toBe("13.615");
+
+    const analysis = analyzeAndFilterBudgetTransactions({
+      groups: usdTxs,
+      budgetId: "9",
+      budgetName: "Bills & Subscription",
+      budgetCurrencyCode: "BHD",
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+      filters: EMPTY_BUDGET_TX_FILTERS,
+      todayIso: "2026-12-02",
+      ratesToPrimary: { USD: { rate: usdRate } },
+      primaryCode: "BHD",
+    });
+
+    expect(analysis.totalSpent.toFixed(3)).toBe("1.885");
+    expect(analysis.avgExpense.toFixed(3)).toBe("1.885");
+    expect(analysis.maxExpense?.amount.toFixed(3)).toBe("1.885");
+    expect(analysis.byCategory[0]?.amount.toFixed(3)).toBe("1.885");
+    expect(analysis.byAccount[0]?.amount.toFixed(3)).toBe("1.885");
+    expect(analysis.byPayee[0]?.amount.toFixed(3)).toBe("1.885");
+    expect(analysis.dailySections[0]?.daySpent.toFixed(3)).toBe("1.885");
+  });
 });
+

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { StatusBar, Style } from "@capacitor/status-bar";
@@ -8,6 +9,80 @@ import { SplashScreen } from "@capacitor/splash-screen";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { useTheme } from "@/components/theme-provider";
 import { globalEscapeStack } from "@/lib/use-escape-dismiss";
+
+const ALLOWED_DEEP_LINK_PREFIXES = [
+  "/",
+  "/new",
+  "/transactions",
+  "/accounts",
+  "/reports",
+  "/budgets",
+  "/categories",
+  "/tags",
+  "/piggy-banks",
+  "/rules",
+  "/settings",
+];
+
+/**
+ * Parses an Android launcher shortcut, custom-scheme URL (`com.alqubaiti.wallet://app/...`),
+ * or share-target URI into a safe internal Wallet route.
+ */
+export function resolveWalletDeepLink(rawUrl?: string | null): string | null {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return null;
+
+  let parsed: URL;
+  try {
+    parsed = trimmed.startsWith("/")
+      ? new URL(trimmed, "https://wallet.local")
+      : new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
+  const isCustomScheme =
+    scheme === "com.alqubaiti.wallet" || scheme === "wallet";
+  const isHttpScheme = scheme === "https" || scheme === "http";
+  if (!isCustomScheme && !isHttpScheme) return null;
+
+  let pathname = parsed.pathname || "/";
+  if (isCustomScheme && parsed.hostname && parsed.hostname !== "app") {
+    pathname = `/${parsed.hostname}${pathname === "/" ? "" : pathname}`;
+  }
+  pathname = pathname.replace(/\/+$/, "") || "/";
+
+  const isAllowed = ALLOWED_DEEP_LINK_PREFIXES.some((prefix) =>
+    prefix === "/" ? pathname === "/" : pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+  if (!isAllowed) return null;
+
+  const params = new URLSearchParams(parsed.search);
+  const sharedText = params.get("sharedText")?.trim();
+  if (sharedText && pathname === "/new") {
+    params.delete("sharedText");
+    if (!params.get("notes")) {
+      params.set("notes", sharedText);
+    }
+    if (!params.get("description")) {
+      const firstLine = sharedText.split(/\r?\n/)[0]?.trim().slice(0, 80) || "";
+      if (firstLine) params.set("description", firstLine);
+    }
+    if (!params.get("amount")) {
+      const amtMatch = sharedText.match(
+        /(?:BHD|USD|EUR|GBP|SAR|AED|KWD|QAR|OMR|\$|€|£)\s*(\d+(?:[.,]\d{1,3})?)|(\d+\.\d{1,3})\s*(?:BHD|USD|EUR|GBP|SAR|AED|KWD|QAR|OMR)?/i,
+      );
+      const rawNum = (amtMatch?.[1] || amtMatch?.[2] || "").replace(/,/g, "");
+      if (rawNum && Number(rawNum) > 0) {
+        params.set("amount", rawNum);
+      }
+    }
+  }
+
+  const qs = params.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
+}
 
 /**
  * Returns true if the given pathname is one of the 5 primary bottom-navigation
@@ -59,7 +134,7 @@ export function isBottomNavVisibleOnScreen(pathname?: string): boolean {
  * Rules:
  * 1. If any overlay layer (modal, sheet, drawer, speed-dial, picker, or nested detail layer)
  *    is open in `globalEscapeStack`, dismiss the topmost layer and stay in the app.
- * 2. If the bottom navigation bar is visible on the screen (main bottom-nav view with no
+ * 2. If the bottom navigation bar is visible on screen (main bottom-nav view with no
  *    overlay open), ANY back swipe in Android quits/minimizes the program (`minimizeApp`)
  *    instead of going to the previously opened page!
  * 3. Otherwise, the user is inside an overlay route / sub-page where the bottom navigation
@@ -125,10 +200,12 @@ declare global {
 
 /**
  * Bridges native Android capabilities (Status Bar theme sync, Hardware Back Button
- * LIFO modal/drawer dismissal, and Splash Screen lifecycle) when running as an APK.
+ * LIFO modal/drawer dismissal, Launcher Shortcuts / Share Target deep-links, and Splash Screen).
  */
 export function CapacitorBridge() {
   const { resolvedTheme } = useTheme();
+  const router = useRouter();
+  const handledLaunchUrlRef = useRef<string | null>(null);
 
   // Always expose window.__walletBack so the native Android WebView host (MainActivity)
   // can query the live React escape stack and navigation bar state on any origin.
@@ -186,6 +263,30 @@ export function CapacitorBridge() {
       listenerPromise.then((handle) => handle.remove()).catch(() => {});
     };
   }, []);
+
+  // 4. Handle Android launcher shortcuts & incoming Share Sheet deep links
+  useEffect(() => {
+    if (typeof window === "undefined" || !Capacitor.isNativePlatform()) return;
+
+    App.getLaunchUrl()
+      .then((launch) => {
+        if (!launch?.url || handledLaunchUrlRef.current === launch.url) return;
+        handledLaunchUrlRef.current = launch.url;
+        const route = resolveWalletDeepLink(launch.url);
+        if (route) router.push(route);
+      })
+      .catch(() => {});
+
+    const openListenerPromise = App.addListener("appUrlOpen", ({ url }) => {
+      handledLaunchUrlRef.current = url;
+      const route = resolveWalletDeepLink(url);
+      if (route) router.push(route);
+    });
+
+    return () => {
+      openListenerPromise.then((handle) => handle.remove()).catch(() => {});
+    };
+  }, [router]);
 
   return null;
 }

@@ -230,6 +230,9 @@ export function TransactionRow({
   compactDate = false,
   onEdit,
   onDelete,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: {
   group: Resource<TransactionGroup>;
   perspectiveAccountId?: string;
@@ -239,6 +242,9 @@ export function TransactionRow({
   compactDate?: boolean;
   onEdit?: (group: Resource<TransactionGroup>) => void;
   onDelete?: (id: string) => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (id: string) => void;
 }) {
   const meta = useResourceMeta();
   const splits = group.attributes.transactions;
@@ -307,7 +313,18 @@ export function TransactionRow({
   const Icon = (iconName && ICON_CATALOG[iconName]) || DefaultIcon;
 
   return (
-    <li className="group flex items-center gap-2 sm:gap-3 py-2 sm:py-2.5 min-w-0">
+    <li className={cn("group flex items-center gap-2 sm:gap-3 py-2 sm:py-2.5 min-w-0", selected && "bg-primary-soft/40")}>
+      {selectable && (
+        <label className="flex min-h-[44px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center">
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onToggleSelect?.(group.id)}
+            aria-label={`Select ${rawFirst.description}`}
+            className="size-5 accent-[var(--color-primary)]"
+          />
+        </label>
+      )}
       <span
         style={iconColor ? { backgroundColor: `${iconColor}22`, color: iconColor } : undefined}
         className={cn(

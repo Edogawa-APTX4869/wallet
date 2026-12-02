@@ -1,6 +1,214 @@
 import Decimal from "decimal.js";
-import type { Budget, BudgetLimit, Resource, SpentEntry, TransactionGroup } from "@/lib/firefly/types";
+import type {
+  Budget,
+  BudgetLimit,
+  Resource,
+  SpentEntry,
+  TransactionGroup,
+  TransactionSplit,
+} from "@/lib/firefly/types";
 import { extractLocalDate, sumDecimal } from "@/lib/utils";
+
+export type CurrencyRateMap = Record<string, { rate: Decimal } | null | undefined>;
+
+/**
+ * Attempts to convert `rawAmount` from `fromCurrency` into `targetCurrency` using `ratesToPrimary`
+ * (where `ratesToPrimary[code].rate` converts `1 <code unit>` -> `rate <primaryCode units>`).
+ * Returns `null` when `fromCurrency !== targetCurrency` and no usable rate is available.
+ */
+export function tryConvertCurrencyAmount(
+  rawAmount: Decimal.Value | null | undefined,
+  fromCurrency?: string | null,
+  targetCurrency?: string | null,
+  ratesToPrimary?: CurrencyRateMap,
+  primaryCode?: string | null,
+): Decimal | null {
+  let raw: Decimal;
+  try {
+    raw = new Decimal(rawAmount || 0).abs();
+  } catch {
+    return new Decimal(0);
+  }
+  const from = (fromCurrency || "").trim().toUpperCase();
+  const target = (targetCurrency || "").trim().toUpperCase();
+  if (!from || !target || from === target) return raw;
+  if (!ratesToPrimary) return null;
+
+  const lookupRate = (code: string): Decimal | null => {
+    const entry =
+      ratesToPrimary[code] ??
+      ratesToPrimary[code.toLowerCase()] ??
+      Object.entries(ratesToPrimary).find(([k]) => k.trim().toUpperCase() === code)?.[1];
+    return entry?.rate && entry.rate.gt(0) ? entry.rate : null;
+  };
+
+  const prim = (primaryCode || target).trim().toUpperCase();
+  if (target === prim) {
+    const rFrom = lookupRate(from);
+    return rFrom ? raw.mul(rFrom) : null;
+  }
+  if (from === prim) {
+    const rTarget = lookupRate(target);
+    return rTarget ? raw.div(rTarget) : null;
+  }
+  const rFrom = lookupRate(from);
+  const rTarget = lookupRate(target);
+  if (rFrom && rTarget) {
+    return raw.mul(rFrom).div(rTarget);
+  }
+  return null;
+}
+
+/**
+ * Converts `rawAmount` from `fromCurrency` into `targetCurrency`, falling back to `abs(rawAmount)`
+ * only when no exchange rate is available.
+ */
+export function convertCurrencyAmount(
+  rawAmount: Decimal.Value | null | undefined,
+  fromCurrency?: string | null,
+  targetCurrency?: string | null,
+  ratesToPrimary?: CurrencyRateMap,
+  primaryCode?: string | null,
+): Decimal {
+  const converted = tryConvertCurrencyAmount(
+    rawAmount,
+    fromCurrency,
+    targetCurrency,
+    ratesToPrimary,
+    primaryCode,
+  );
+  if (converted !== null) return converted;
+  try {
+    return new Decimal(rawAmount || 0).abs();
+  } catch {
+    return new Decimal(0);
+  }
+}
+
+/**
+ * Resolves a transaction split's magnitude in `targetCurrency`:
+ * 1. Native match (`split.currency_code === target`)
+ * 2. Explicit `foreign_amount` when `foreign_currency_code === target`
+ * 3. Server-converted `pc_amount` when `pc_currency_code === target`
+ * 4. Stored Firefly III exchange rate conversion (`ratesToPrimary`)
+ * 5. Fallback to `abs(split.amount)` only when no FX rate exists
+ */
+export function convertSplitAmountToCurrency(
+  split: TransactionSplit,
+  targetCurrency?: string | null,
+  ratesToPrimary?: CurrencyRateMap,
+  primaryCode?: string | null,
+): Decimal {
+  const target = (targetCurrency || "").trim().toUpperCase();
+  const splitCode = (split.currency_code || "").trim().toUpperCase();
+  const foreignCode = (split.foreign_currency_code || "").trim().toUpperCase();
+  const spExt = split as TransactionSplit & {
+    pc_amount?: string | null;
+    pc_currency_code?: string | null;
+  };
+  const pcCode = (spExt.pc_currency_code || "").trim().toUpperCase();
+
+  try {
+    if (!target || !splitCode || splitCode === target) {
+      return new Decimal(split.amount || 0).abs();
+    }
+    if (foreignCode === target && split.foreign_amount) {
+      return new Decimal(split.foreign_amount).abs();
+    }
+    if (pcCode === target && spExt.pc_amount) {
+      return new Decimal(spExt.pc_amount).abs();
+    }
+    const fromNative = tryConvertCurrencyAmount(
+      split.amount,
+      splitCode,
+      target,
+      ratesToPrimary,
+      primaryCode,
+    );
+    if (fromNative !== null) return fromNative;
+
+    if (foreignCode && split.foreign_amount) {
+      const fromForeign = tryConvertCurrencyAmount(
+        split.foreign_amount,
+        foreignCode,
+        target,
+        ratesToPrimary,
+        primaryCode,
+      );
+      if (fromForeign !== null) return fromForeign;
+    }
+    if (pcCode && spExt.pc_amount) {
+      const fromPc = tryConvertCurrencyAmount(
+        spExt.pc_amount,
+        pcCode,
+        target,
+        ratesToPrimary,
+        primaryCode,
+      );
+      if (fromPc !== null) return fromPc;
+    }
+    return new Decimal(split.amount || 0).abs();
+  } catch {
+    return new Decimal(0);
+  }
+}
+
+/**
+ * Sums Firefly III `SpentEntry[]` in `targetCurrency`, converting foreign-currency entries
+ * via `pc_spent` (when available in `targetCurrency`) or `ratesToPrimary`.
+ */
+export function sumSpentEntriesInCurrency(
+  entries: SpentEntry[],
+  targetCurrency?: string | null,
+  rawPcSpent?: SpentEntry[] | null,
+  ratesToPrimary?: CurrencyRateMap,
+  primaryCode?: string | null,
+): Decimal {
+  if (entries.length === 0) return new Decimal(0);
+  const target = (targetCurrency || "").trim().toUpperCase();
+  if (!target) {
+    return sumDecimal(entries.map((s) => new Decimal(s.sum || 0).abs()));
+  }
+
+  const hasForeign = entries.some(
+    (e) => e.currency_code && e.currency_code.trim().toUpperCase() !== target,
+  );
+  if (hasForeign && Array.isArray(rawPcSpent) && rawPcSpent.length > 0) {
+    const pcMatching = rawPcSpent.filter(
+      (e) => e.currency_code && e.currency_code.trim().toUpperCase() === target,
+    );
+    if (pcMatching.length > 0) {
+      return sumDecimal(pcMatching.map((s) => new Decimal(s.sum || 0).abs()));
+    }
+  }
+
+  let total = new Decimal(0);
+  let matchedOrConvertedCount = 0;
+  for (const entry of entries) {
+    const code = (entry.currency_code || "").trim().toUpperCase();
+    if (!code || code === target) {
+      total = total.plus(new Decimal(entry.sum || 0).abs());
+      matchedOrConvertedCount++;
+    } else {
+      const converted = tryConvertCurrencyAmount(
+        entry.sum,
+        code,
+        target,
+        ratesToPrimary,
+        primaryCode,
+      );
+      if (converted !== null) {
+        total = total.plus(converted);
+        matchedOrConvertedCount++;
+      }
+    }
+  }
+
+  if (matchedOrConvertedCount > 0) {
+    return total;
+  }
+  return sumDecimal(entries.map((s) => new Decimal(s.sum || 0).abs()));
+}
 
 interface TemporalPlainDateLike {
   year: number;
@@ -157,7 +365,7 @@ export function formatBudgetAmountInput(
 
 /**
  * Parses Firefly III `BudgetLimit.attributes.spent` (and optional `pc_spent`) across all API shapes:
- * - `SpentEntry[]`: `[]` -> `0`, or sums matching-currency entries (`abs(sum)`)
+ * - `SpentEntry[]`: `[]` -> `0`, or sums entries converted to `preferredCurrency`
  * - `string` / `number`: e.g. `"-18.750000000000"` -> `18.75`
  * - `null` / `""`: Firefly III explicit zero -> `0`
  * - `undefined`: field omitted -> returns `null` so callers can detect missing data
@@ -166,10 +374,18 @@ export function parseBudgetLimitSpent(
   rawSpent: BudgetLimit["spent"],
   preferredCurrency?: string | null,
   rawPcSpent?: SpentEntry[] | null,
+  ratesToPrimary?: CurrencyRateMap,
+  primaryCode?: string | null,
 ): Decimal | null {
   if (rawSpent === undefined) {
     if (Array.isArray(rawPcSpent)) {
-      return sumDecimal(rawPcSpent.map((s) => new Decimal(s.sum || 0).abs()));
+      return sumSpentEntriesInCurrency(
+        rawPcSpent,
+        preferredCurrency,
+        null,
+        ratesToPrimary,
+        primaryCode,
+      );
     }
     return null;
   }
@@ -177,18 +393,13 @@ export function parseBudgetLimitSpent(
     return new Decimal(0);
   }
   if (Array.isArray(rawSpent)) {
-    if (rawSpent.length === 0) return new Decimal(0);
-    if (preferredCurrency) {
-      const sameCurrency = rawSpent.filter(
-        (entry) =>
-          entry.currency_code &&
-          entry.currency_code.toUpperCase() === preferredCurrency.toUpperCase(),
-      );
-      if (sameCurrency.length > 0) {
-        return sumDecimal(sameCurrency.map((s) => new Decimal(s.sum || 0).abs()));
-      }
-    }
-    return sumDecimal(rawSpent.map((s) => new Decimal(s.sum || 0).abs()));
+    return sumSpentEntriesInCurrency(
+      rawSpent,
+      preferredCurrency,
+      rawPcSpent,
+      ratesToPrimary,
+      primaryCode,
+    );
   }
   try {
     return new Decimal(rawSpent).abs();
@@ -223,6 +434,8 @@ export function resolveBudgetPeriodRow(params: {
   defaultDecimals?: number;
   currencyDecimalsByCode?: Record<string, number>;
   transactions?: Resource<TransactionGroup>[];
+  ratesToPrimary?: CurrencyRateMap;
+  primaryCode?: string | null;
 }): BudgetPeriodRow {
   const {
     budget: b,
@@ -234,10 +447,13 @@ export function resolveBudgetPeriodRow(params: {
     defaultDecimals,
     currencyDecimalsByCode,
     transactions,
+    ratesToPrimary,
+    primaryCode,
   } = params;
 
+  const effectivePrimaryCode = primaryCode || defaultCode;
   const spentEntries = b.attributes.spent ?? [];
-  const budgetMonthSpent = sumDecimal(spentEntries.map((s) => new Decimal(s.sum || 0).abs()));
+  const budgetPcSpent = (b.attributes as Budget & { pc_spent?: SpentEntry[] | null }).pc_spent;
 
   const matchingLimits = limits
     .filter((l) => {
@@ -250,13 +466,26 @@ export function resolveBudgetPeriodRow(params: {
 
   const primaryBudgetCode =
     matchingLimits[0]?.attributes.currency_code ||
-    spentEntries[0]?.currency_code ||
     b.attributes.auto_budget_currency_code ||
-    defaultCode;
+    defaultCode ||
+    spentEntries[0]?.currency_code ||
+    "USD";
+
+  const budgetMonthSpent = sumSpentEntriesInCurrency(
+    spentEntries,
+    primaryBudgetCode,
+    budgetPcSpent,
+    ratesToPrimary,
+    effectivePrimaryCode,
+  );
+
+  const matchingSpentDecimals = spentEntries.find(
+    (s) => s.currency_code && s.currency_code.toUpperCase() === primaryBudgetCode.toUpperCase(),
+  )?.currency_decimal_places;
 
   const primaryBudgetDecimals =
     matchingLimits[0]?.attributes.currency_decimal_places ??
-    spentEntries[0]?.currency_decimal_places ??
+    matchingSpentDecimals ??
     (primaryBudgetCode && currencyDecimalsByCode
       ? currencyDecimalsByCode[primaryBudgetCode.toUpperCase()]
       : undefined) ??
@@ -264,9 +493,12 @@ export function resolveBudgetPeriodRow(params: {
 
   const budgetIdStr = String(b.id);
   const budgetNameNorm = b.attributes.name.trim().toLowerCase();
-  const preferredUpper = primaryBudgetCode.toUpperCase();
 
-  const sumBudgetTxInRange = (winStart: string, winEnd: string): Decimal => {
+  const sumBudgetTxInRange = (
+    winStart: string,
+    winEnd: string,
+    targetCurrency: string = primaryBudgetCode,
+  ): Decimal => {
     if (!transactions || transactions.length === 0) return new Decimal(0);
     let total = new Decimal(0);
     for (const grp of transactions) {
@@ -284,28 +516,12 @@ export function resolveBudgetPeriodRow(params: {
           ? rawDate.slice(0, 10)
           : extractLocalDate(rawDate);
         if (spDate < winStart || spDate > winEnd) continue;
-        const spExt = sp as typeof sp & {
-          pc_amount?: string | null;
-          pc_currency_code?: string | null;
-        };
-        let amt = new Decimal(0);
-        if (sp.currency_code && sp.currency_code.toUpperCase() === preferredUpper) {
-          amt = new Decimal(sp.amount || 0).abs();
-        } else if (
-          sp.foreign_currency_code &&
-          sp.foreign_currency_code.toUpperCase() === preferredUpper &&
-          sp.foreign_amount
-        ) {
-          amt = new Decimal(sp.foreign_amount || 0).abs();
-        } else if (
-          spExt.pc_currency_code &&
-          spExt.pc_currency_code.toUpperCase() === preferredUpper &&
-          spExt.pc_amount
-        ) {
-          amt = new Decimal(spExt.pc_amount || 0).abs();
-        } else {
-          amt = new Decimal(sp.amount || 0).abs();
-        }
+        const amt = convertSplitAmountToCurrency(
+          sp,
+          targetCurrency,
+          ratesToPrimary,
+          effectivePrimaryCode,
+        );
         total = total.plus(amt);
       }
     }
@@ -324,11 +540,18 @@ export function resolveBudgetPeriodRow(params: {
     const sliceCode =
       l.attributes.currency_code ||
       b.attributes.auto_budget_currency_code ||
+      defaultCode ||
       spentEntries[0]?.currency_code ||
-      defaultCode;
-    const parsedSpent = parseBudgetLimitSpent(l.attributes.spent, sliceCode, l.attributes.pc_spent);
+      "USD";
+    const parsedSpent = parseBudgetLimitSpent(
+      l.attributes.spent,
+      sliceCode,
+      l.attributes.pc_spent,
+      ratesToPrimary,
+      effectivePrimaryCode,
+    );
     const hasExplicitSpent = parsedSpent !== null;
-    const txWeekSpent = transactions ? sumBudgetTxInRange(start, end) : null;
+    const txWeekSpent = transactions ? sumBudgetTxInRange(start, end, sliceCode) : null;
     let spent: Decimal;
     if (txWeekSpent !== null) {
       if (txMatchesBudgetMonth || parsedSpent === null) {
@@ -342,13 +565,20 @@ export function resolveBudgetPeriodRow(params: {
     const isStraddling = start < rangeStart || end > rangeEnd;
     const inMonthSpent = transactions
       ? isStraddling
-        ? sumBudgetTxInRange(start < rangeStart ? rangeStart : start, end > rangeEnd ? rangeEnd : end)
+        ? sumBudgetTxInRange(
+            start < rangeStart ? rangeStart : start,
+            end > rangeEnd ? rangeEnd : end,
+            sliceCode,
+          )
         : spent
       : undefined;
+    const sliceMatchingSpentDecimals = spentEntries.find(
+      (s) => s.currency_code && s.currency_code.toUpperCase() === sliceCode.toUpperCase(),
+    )?.currency_decimal_places;
     const sliceDecimals =
       l.attributes.currency_decimal_places ??
       (sliceCode && currencyDecimalsByCode ? currencyDecimalsByCode[sliceCode.toUpperCase()] : undefined) ??
-      spentEntries[0]?.currency_decimal_places ??
+      sliceMatchingSpentDecimals ??
       defaultDecimals;
 
     return {
@@ -445,13 +675,18 @@ export function resolveBudgetPeriodRow(params: {
 
   const code =
     activeSlice?.currencyCode ||
-    spentEntries[0]?.currency_code ||
     b.attributes.auto_budget_currency_code ||
-    defaultCode;
+    defaultCode ||
+    spentEntries[0]?.currency_code ||
+    "USD";
+
+  const codeMatchingSpentDecimals = spentEntries.find(
+    (s) => s.currency_code && s.currency_code.toUpperCase() === code.toUpperCase(),
+  )?.currency_decimal_places;
 
   const decimals =
     activeSlice?.decimals ??
-    spentEntries[0]?.currency_decimal_places ??
+    codeMatchingSpentDecimals ??
     (code && currencyDecimalsByCode ? currencyDecimalsByCode[code.toUpperCase()] : undefined) ??
     defaultDecimals;
 

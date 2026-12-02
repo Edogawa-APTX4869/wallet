@@ -4,13 +4,14 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Minus, Plus, Sparkles, Trash2 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { PiggyBank, Resource } from "@/lib/firefly/types";
 import { useAccounts } from "@/lib/hooks";
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
 import { pushRecentAccountId, resolveDefaultAccountForList } from "@/lib/recent-selections";
-import { formatDate, parseAmount } from "@/lib/utils";
+import { computePiggyMilestones, computePiggyQuickPresets } from "@/lib/insights";
+import { cn, formatDate, isoDate, parseAmount } from "@/lib/utils";
 import { AccountPicker } from "@/components/account-picker";
 import { ResourceIconBadge } from "@/components/resource-icon";
 import {
@@ -95,8 +96,16 @@ export function PiggyBanksClient() {
   });
 
   const adjustMut = useMutation({
-    mutationFn: async ({ p, sign }: { p: Resource<PiggyBank>; sign: 1 | -1 }) => {
-      const raw = parseAmount(adjustDelta[p.id] || "");
+    mutationFn: async ({
+      p,
+      sign,
+      explicitAmount,
+    }: {
+      p: Resource<PiggyBank>;
+      sign: 1 | -1;
+      explicitAmount?: string;
+    }) => {
+      const raw = parseAmount(explicitAmount ?? adjustDelta[p.id] ?? "");
       if (!raw || new Decimal(raw).lte(0)) throw new Error("Enter an amount to add or remove.");
       const next = Decimal.max(
         0,
@@ -111,9 +120,11 @@ export function PiggyBanksClient() {
         notes: p.attributes.notes,
       });
     },
-    onSuccess: (_res, { p }) => {
+    onSuccess: (_res, { p, explicitAmount }) => {
       toast(`Updated ${p.attributes.name}`);
-      setAdjustDelta((d) => ({ ...d, [p.id]: "" }));
+      if (!explicitAmount) {
+        setAdjustDelta((d) => ({ ...d, [p.id]: "" }));
+      }
       qc.invalidateQueries({ queryKey: ["piggy-banks"] });
     },
     onError: (e) => toast((e as Error).message, "error"),
@@ -208,27 +219,46 @@ export function PiggyBanksClient() {
       ) : items.length === 0 ? (
         <Card>
           <EmptyState title="No piggy banks yet">
-            Create a piggy bank to set aside savings inside your asset accounts.
+            <p>Create a piggy bank to set aside savings inside your asset accounts.</p>
+            <div className="mt-3">
+              <Button size="sm" onClick={() => setShowNew(true)}>
+                <Plus className="size-4" aria-hidden /> Create your first piggy bank
+              </Button>
+            </div>
           </EmptyState>
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {items.map((p) => {
             const a = p.attributes;
-            const cur = Number(a.current_amount || 0);
-            const target = Number(a.target_amount || 0);
-            const pct = target > 0 ? Math.min(100, Math.round((cur / target) * 100)) : Number(a.percentage ?? 0);
+            const decimals = a.currency_decimal_places ?? 2;
+            const summary = computePiggyMilestones(
+              a.current_amount,
+              a.target_amount,
+              a.target_date,
+              isoDate(),
+            );
+            const pct = Number(a.target_amount || 0) > 0 ? summary.pct : Number(a.percentage ?? 0);
+            const presets = computePiggyQuickPresets(a.current_amount, a.target_amount, decimals);
             return (
               <Card key={p.id} className="flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <ResourceIconBadge entityType="piggy" entityId={p.id} defaultIcon="PiggyBank" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="font-semibold">{a.name}</h2>
-                        <Badge tone={pct >= 100 ? "success" : "primary"}>{pct}%</Badge>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h2 className="truncate font-semibold">{a.name}</h2>
+                        <Badge tone={summary.isComplete || pct >= 100 ? "success" : "primary"}>
+                          {summary.isComplete ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Sparkles className="size-3" aria-hidden /> 100%
+                            </span>
+                          ) : (
+                            `${pct}%`
+                          )}
+                        </Badge>
                       </div>
-                      <p className="text-xs text-muted">
+                      <p className="truncate text-xs text-muted">
                         {a.account_name ?? "Account"}
                         {a.target_date && ` · Target ${formatDate(a.target_date)}`}
                       </p>
@@ -244,7 +274,7 @@ export function PiggyBanksClient() {
                   </Button>
                 </div>
 
-                <div className="flex items-baseline justify-between text-sm">
+                <div className="flex items-baseline justify-between gap-2 text-sm">
                   <span className="font-bold">
                     <Money
                       amount={a.current_amount}
@@ -266,7 +296,77 @@ export function PiggyBanksClient() {
                   )}
                 </div>
 
-                <Progress value={pct} tone={pct >= 100 ? "success" : "primary"} />
+                <Progress value={pct} tone={summary.isComplete || pct >= 100 ? "success" : "primary"} />
+
+                {/* Progress Milestones Strip (25% / 50% / 75% / 100%) */}
+                {Number(a.target_amount || 0) > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <div className="grid grid-cols-4 gap-1" aria-label="Savings milestones">
+                      {summary.milestones.map((m) => (
+                        <span
+                          key={m.threshold}
+                          className={cn(
+                            "inline-flex items-center justify-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-medium",
+                            m.reached
+                              ? "border-success/30 bg-success-soft text-success"
+                              : "border-border bg-surface-2/60 text-muted",
+                          )}
+                        >
+                          {m.reached && <CheckCircle2 className="size-2.5 shrink-0" aria-hidden />}
+                          {m.threshold}%
+                        </span>
+                      ))}
+                    </div>
+                    {!summary.isComplete && summary.remaining.gt(0) && (
+                      <p className="text-[11px] text-muted">
+                        <Money
+                          amount={summary.remaining.toFixed(decimals)}
+                          code={a.currency_code}
+                          decimals={decimals}
+                          symbol={a.currency_symbol}
+                        />{" "}
+                        left
+                        {summary.monthlyNeeded && (
+                          <>
+                            {" "}
+                            · ~
+                            <Money
+                              amount={summary.monthlyNeeded.toFixed(decimals)}
+                              code={a.currency_code}
+                              decimals={decimals}
+                              symbol={a.currency_symbol}
+                            />
+                            /mo to hit target
+                          </>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 1-Tap Quick Top-Up Presets */}
+                <div className="flex flex-wrap items-center gap-1.5" aria-label={`Quick top-up for ${a.name}`}>
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      data-compact-control="true"
+                      disabled={adjustMut.isPending}
+                      onClick={() =>
+                        adjustMut.mutate({ p, sign: 1, explicitAmount: preset.amount })
+                      }
+                      className={cn(
+                        "rounded-lg border px-2 py-1 text-[11px] font-mono font-semibold transition active:scale-95 disabled:opacity-50",
+                        preset.isFillGoal
+                          ? "border-success/40 bg-success-soft text-success hover:opacity-90"
+                          : "border-border bg-surface-2 text-fg hover:border-primary/40 hover:bg-primary-soft hover:text-primary",
+                      )}
+                      title={`Add ${preset.amount} ${a.currency_code || ""} to ${a.name}`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Input

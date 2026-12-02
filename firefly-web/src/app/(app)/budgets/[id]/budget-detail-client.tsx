@@ -44,9 +44,11 @@ import type {
   TransactionSplit,
 } from "@/lib/firefly/types";
 import {
+  convertSplitAmountToCurrency,
   paddedBudgetLimitRange,
   resolveBudgetPeriodRow,
   type BudgetPeriodRow,
+  type CurrencyRateMap,
 } from "@/lib/budget-periods";
 import {
   categoriesForBudget,
@@ -62,7 +64,7 @@ import {
   stepPeriod,
   type PeriodPreset,
 } from "@/lib/filter-presets";
-import { useAccounts, useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
+import { useAccounts, useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { companionFetch, useOfflineSync } from "@/lib/offline-sync";
 import { BudgetAdjustModal } from "@/components/budget-adjust-modal";
@@ -153,30 +155,10 @@ export interface BudgetFilteredAnalysis {
 export function resolveSplitAmountInBudgetCurrency(
   split: TransactionSplit,
   budgetCurrencyCode: string,
+  ratesToPrimary?: CurrencyRateMap,
+  primaryCode?: string | null,
 ): Decimal {
-  const target = (budgetCurrencyCode || "").trim().toUpperCase();
-  const splitCode = (split.currency_code || "").trim().toUpperCase();
-  const foreignCode = (split.foreign_currency_code || "").trim().toUpperCase();
-  const spExt = split as TransactionSplit & {
-    pc_amount?: string | null;
-    pc_currency_code?: string | null;
-  };
-  const pcCode = (spExt.pc_currency_code || "").trim().toUpperCase();
-
-  try {
-    if (!target || splitCode === target) {
-      return new Decimal(split.amount || 0).abs();
-    }
-    if (foreignCode === target && split.foreign_amount) {
-      return new Decimal(split.foreign_amount).abs();
-    }
-    if (pcCode === target && spExt.pc_amount) {
-      return new Decimal(spExt.pc_amount).abs();
-    }
-    return new Decimal(split.amount || 0).abs();
-  } catch {
-    return new Decimal(0);
-  }
+  return convertSplitAmountToCurrency(split, budgetCurrencyCode, ratesToPrimary, primaryCode);
 }
 
 export function splitBelongsToBudget(
@@ -212,6 +194,8 @@ export function buildMonthlyBudgetHistory(params: {
   defaultCode: string;
   defaultDecimals?: number;
   currencyDecimalsByCode?: Record<string, number>;
+  ratesToPrimary?: CurrencyRateMap;
+  primaryCode?: string | null;
 }): BudgetMonthPoint[] {
   const {
     budget,
@@ -222,6 +206,8 @@ export function buildMonthlyBudgetHistory(params: {
     defaultCode,
     defaultDecimals,
     currencyDecimalsByCode,
+    ratesToPrimary,
+    primaryCode,
   } = params;
 
   const anchor = parseDate(anchorDateIso);
@@ -261,6 +247,8 @@ export function buildMonthlyBudgetHistory(params: {
       defaultDecimals,
       currencyDecimalsByCode,
       transactions,
+      ratesToPrimary,
+      primaryCode: primaryCode ?? defaultCode,
     });
 
     // Compute exact in-month spend & count from transactions directly so months without explicit limits still show exact spend!
@@ -274,7 +262,9 @@ export function buildMonthlyBudgetHistory(params: {
           ? s.date.slice(0, 10)
           : extractLocalDate(s.date);
         if (ymd < start || ymd > end) continue;
-        directSpent = directSpent.plus(resolveSplitAmountInBudgetCurrency(s, row.code));
+        directSpent = directSpent.plus(
+          resolveSplitAmountInBudgetCurrency(s, row.code, ratesToPrimary, primaryCode ?? defaultCode),
+        );
         groupMatched = true;
       }
       if (groupMatched) txCount++;
@@ -353,6 +343,8 @@ export function analyzeAndFilterBudgetTransactions(params: {
   endDate?: string;
   filters: BudgetTxFilters;
   todayIso?: string;
+  ratesToPrimary?: CurrencyRateMap;
+  primaryCode?: string | null;
 }): BudgetFilteredAnalysis {
   const {
     groups,
@@ -363,6 +355,8 @@ export function analyzeAndFilterBudgetTransactions(params: {
     endDate,
     filters,
     todayIso = isoDate(),
+    ratesToPrimary,
+    primaryCode,
   } = params;
 
   const qLower = filters.text.trim().toLowerCase();
@@ -420,7 +414,12 @@ export function analyzeAndFilterBudgetTransactions(params: {
         }
       }
 
-      const amt = resolveSplitAmountInBudgetCurrency(s, budgetCurrencyCode);
+      const amt = resolveSplitAmountInBudgetCurrency(
+        s,
+        budgetCurrencyCode,
+        ratesToPrimary,
+        primaryCode,
+      );
       if (minDec && amt.lt(minDec)) return false;
       if (maxDec && amt.gt(maxDec)) return false;
 
@@ -448,7 +447,12 @@ export function analyzeAndFilterBudgetTransactions(params: {
 
     let groupBudgetSum = new Decimal(0);
     for (const s of matchingSplits) {
-      const amt = resolveSplitAmountInBudgetCurrency(s, budgetCurrencyCode);
+      const amt = resolveSplitAmountInBudgetCurrency(
+        s,
+        budgetCurrencyCode,
+        ratesToPrimary,
+        primaryCode,
+      );
       totalSpent = totalSpent.plus(amt);
       groupBudgetSum = groupBudgetSum.plus(amt);
 
@@ -734,6 +738,32 @@ export function BudgetDetailClient({ id }: { id: string }) {
     );
   }, [allBudgetTxQ.data, offlineSync.queue, id, bAttr?.name]);
 
+  const budgetCurrencyCodes = useMemo(() => {
+    const set = new Set<string>();
+    if (defaultCode) set.add(defaultCode);
+    if (bAttr?.auto_budget_currency_code) set.add(bAttr.auto_budget_currency_code);
+    for (const se of bAttr?.spent ?? []) {
+      if (se.currency_code) set.add(se.currency_code);
+    }
+    for (const l of limitsQ.data ?? []) {
+      if (l.attributes.currency_code) set.add(l.attributes.currency_code);
+      if (Array.isArray(l.attributes.spent)) {
+        for (const se of l.attributes.spent) {
+          if (se.currency_code) set.add(se.currency_code);
+        }
+      }
+    }
+    for (const g of allBudgetGroups) {
+      for (const s of g.attributes.transactions) {
+        if (s.currency_code) set.add(s.currency_code);
+        if (s.foreign_currency_code) set.add(s.foreign_currency_code);
+      }
+    }
+    return [...set];
+  }, [defaultCode, bAttr, limitsQ.data, allBudgetGroups]);
+
+  const ratesToPrimaryQ = useRatesToPrimary(budgetCurrencyCodes, endDate || todayIso);
+
   // Period row for the currently selected range (when not "all")
   const selectedPeriodRow: BudgetPeriodRow | null = useMemo(() => {
     if (!budgetRes) return null;
@@ -753,6 +783,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
       defaultDecimals,
       currencyDecimalsByCode,
       transactions: allBudgetGroups,
+      ratesToPrimary: ratesToPrimaryQ.data,
+      primaryCode: defaultCode,
     });
   }, [
     budgetRes,
@@ -767,6 +799,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
     defaultDecimals,
     currencyDecimalsByCode,
     allBudgetGroups,
+    ratesToPrimaryQ.data,
   ]);
 
   const budgetCode =
@@ -789,6 +822,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
       defaultCode: budgetCode,
       defaultDecimals: budgetDecimals,
       currencyDecimalsByCode,
+      ratesToPrimary: ratesToPrimaryQ.data,
+      primaryCode: defaultCode,
     });
   }, [
     budgetRes,
@@ -798,6 +833,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
     budgetCode,
     budgetDecimals,
     currencyDecimalsByCode,
+    ratesToPrimaryQ.data,
+    defaultCode,
   ]);
 
   const historyStats = useMemo(() => {
@@ -843,8 +880,21 @@ export function BudgetDetailClient({ id }: { id: string }) {
         endDate: period === "all" ? undefined : endDate,
         filters: EMPTY_BUDGET_TX_FILTERS,
         todayIso,
+        ratesToPrimary: ratesToPrimaryQ.data,
+        primaryCode: defaultCode,
       }),
-    [allBudgetGroups, id, bAttr?.name, budgetCode, period, startDate, endDate, todayIso],
+    [
+      allBudgetGroups,
+      id,
+      bAttr?.name,
+      budgetCode,
+      period,
+      startDate,
+      endDate,
+      todayIso,
+      ratesToPrimaryQ.data,
+      defaultCode,
+    ],
   );
 
   // Filtered analysis for the ledger + filtered sum strip
@@ -860,6 +910,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
             endDate: period === "all" ? undefined : endDate,
             filters: txFilters,
             todayIso,
+            ratesToPrimary: ratesToPrimaryQ.data,
+            primaryCode: defaultCode,
           })
         : periodAnalysis,
     [
@@ -873,6 +925,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
       txFilters,
       todayIso,
       periodAnalysis,
+      ratesToPrimaryQ.data,
+      defaultCode,
     ],
   );
 

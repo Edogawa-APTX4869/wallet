@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_expense"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_expense_short"
+        android:shortcutLongLabel="@string/shortcut_expense_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.alqubaiti.wallet"
+            android:targetClass="com.alqubaiti.wallet.MainActivity"
+            android:data="com.alqubaiti.wallet://app/new?type=withdrawal" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="new_income"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_income_short"
+        android:shortcutLongLabel="@string/shortcut_income_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.alqubaiti.wallet"
+            android:targetClass="com.alqubaiti.wallet.MainActivity"
+            android:data="com.alqubaiti.wallet://app/new?type=deposit" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="new_transfer"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_transfer_short"
+        android:shortcutLongLabel="@string/shortcut_transfer_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.alqubaiti.wallet"
+            android:targetClass="com.alqubaiti.wallet.MainActivity"
+            android:data="com.alqubaiti.wallet://app/new?type=transfer" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="view_transactions"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_records_short"
+        android:shortcutLongLabel="@string/shortcut_records_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.alqubaiti.wallet"
+            android:targetClass="com.alqubaiti.wallet.MainActivity"
+            android:data="com.alqubaiti.wallet://app/transactions" />
+    </shortcut>
+</shortcuts>

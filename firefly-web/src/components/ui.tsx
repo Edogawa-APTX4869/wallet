@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useId, useState, useSyncExternalStore } from "re
 import { createPortal } from "react-dom";
 import { ChevronDown, Loader2, X } from "lucide-react";
 import { cn, formatMoney } from "@/lib/utils";
+import { isPrivacyMode, subscribePrivacyMode } from "@/lib/privacy-mode";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -236,7 +237,8 @@ export function Money({
   className?: string;
   animated?: boolean;
 }) {
-  if (animated) {
+  const privacyOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyMode, () => false);
+  if (animated && !privacyOn) {
     return (
       <AnimatedMoney
         amount={amount}
