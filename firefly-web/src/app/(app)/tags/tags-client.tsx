@@ -996,6 +996,7 @@ export function TagsClient() {
             </span>
             {detailStats.byAccount.slice(0, 4).map((acc) => (
               <button
+                data-compact-control="true"
                 key={`acc-${acc.name}`}
                 type="button"
                 aria-pressed={inner.account === acc.name}
@@ -1026,6 +1027,7 @@ export function TagsClient() {
             ))}
             {detailStats.byCategory.slice(0, 4).map((cat) => (
               <button
+                data-compact-control="true"
                 key={`cat-${cat.name}`}
                 type="button"
                 aria-pressed={inner.category === cat.name}
@@ -1056,6 +1058,7 @@ export function TagsClient() {
             ))}
             {detailStats.byBudget.slice(0, 3).map((bud) => (
               <button
+                data-compact-control="true"
                 key={`bud-${bud.name}`}
                 type="button"
                 aria-pressed={inner.budget === bud.name}
@@ -1102,12 +1105,13 @@ export function TagsClient() {
               }
               placeholder={`Search inside #${targetTag}…`}
               aria-label={`Search transactions in tag ${targetTag}`}
-              className="h-9 pl-8 text-xs sm:text-sm"
+              className="h-9 pl-8 text-base md:text-xs sm:text-sm"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => setGroupByDate((v) => !v)}
               aria-pressed={!groupByDate}
@@ -1509,6 +1513,7 @@ export function TagsClient() {
                   ) : (
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <button
+                        data-compact-control="true"
                         type="button"
                         onClick={() => toggleExpand(parentKey)}
                         aria-expanded={isExpanded}
@@ -1620,6 +1625,7 @@ export function TagsClient() {
                     <div className="flex flex-wrap items-center gap-1 shrink-0">
                       {!stats.sumExcludingTransfers.isZero() && (
                         <button
+                          data-compact-control="true"
                           type="button"
                           onClick={() => toggleExpand(parentKey)}
                           className={cn(

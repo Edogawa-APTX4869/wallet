@@ -193,6 +193,7 @@ function CreateAccountModalContent({
               ] as const
             ).map((item) => (
               <button
+                data-compact-control="true"
                 key={item.type}
                 type="button"
                 role="radio"
@@ -363,7 +364,7 @@ function CreateAccountModalContent({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Additional notes about this account…"
-              className="w-full rounded-xl border border-border bg-surface p-3 text-sm outline-none transition-colors placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="w-full rounded-xl border border-border bg-surface p-3 text-base md:text-sm outline-none transition-colors placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           )}
         </Field>

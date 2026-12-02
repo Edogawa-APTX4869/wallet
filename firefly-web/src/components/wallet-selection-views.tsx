@@ -127,6 +127,7 @@ export function FullScreenAccountSelectView({
         <div className="flex items-center gap-1">
           {allowEmpty && selectedId && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => onSelect("")}
               className="!min-h-0 !min-w-0 rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary hover:bg-primary-soft/80 transition"
@@ -163,7 +164,7 @@ export function FullScreenAccountSelectView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search accounts by name or currency…"
-            className="flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-muted"
+            className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
           />
           {query && (
@@ -191,6 +192,7 @@ export function FullScreenAccountSelectView({
                 const isSelected = acc.id === selectedId;
                 return (
                   <button
+                    data-compact-control="true"
                     key={acc.id}
                     type="button"
                     onClick={() => onSelect(acc.id)}
@@ -417,6 +419,7 @@ export function FullScreenCategorySelectView({
         <div className="flex items-center gap-1">
           {selectedCategory && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => onSelect("")}
               className="!min-h-0 !min-w-0 rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary hover:bg-primary-soft/80 transition"
@@ -453,7 +456,7 @@ export function FullScreenCategorySelectView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search categories or subcategories…"
-            className="flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-muted"
+            className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
           />
           {query && (
@@ -646,6 +649,7 @@ export function FullScreenCategorySelectView({
                         selectedCategory.toLowerCase() === fullName.toLowerCase();
                       return (
                         <button
+                          data-compact-control="true"
                           key={fullName}
                           type="button"
                           onClick={() => onSelect(fullName)}
@@ -837,6 +841,7 @@ export function FullScreenCounterpartySelectView({
         <div className="flex items-center gap-1">
           {(selectedName || selectedLiabilityId) && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => onSelect({ name: "", liabilityAccount: null })}
               className="!min-h-0 !min-w-0 rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary hover:bg-primary-soft/80 transition"
@@ -877,7 +882,7 @@ export function FullScreenCounterpartySelectView({
               ? "Search or type a new payee / merchant / liability…"
               : "Search or type a new payer / liability…"
           }
-          className="flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-muted"
+          className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
           autoFocus
         />
         {query && (
@@ -1102,6 +1107,7 @@ export function FullScreenBudgetSelectView({
         <div className="flex items-center gap-1">
           {selectedBudgetId && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => onSelect("")}
               className="!min-h-0 !min-w-0 rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary hover:bg-primary-soft/80 transition"
@@ -1138,7 +1144,7 @@ export function FullScreenBudgetSelectView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search budgets…"
-            className="flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-muted"
+            className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
           />
           {query && (

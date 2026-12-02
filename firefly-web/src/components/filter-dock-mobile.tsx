@@ -129,6 +129,7 @@ export function MobileFilterDock({
           {/* Stepper */}
           <div className="flex flex-1 items-center justify-between rounded-xl border border-border bg-surface-2 p-1">
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => stepPeriod(-1)}
               aria-label="Previous period"
@@ -138,6 +139,7 @@ export function MobileFilterDock({
             </button>
 
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => setExpanded((v) => !v)}
               aria-expanded={expanded}
@@ -154,6 +156,7 @@ export function MobileFilterDock({
             </button>
 
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => stepPeriod(1)}
               aria-label="Next period"
@@ -203,6 +206,7 @@ export function MobileFilterDock({
                 const active = preset === p.key;
                 return (
                   <button
+                    data-compact-control="true"
                     key={p.key}
                     type="button"
                     onClick={() => {
@@ -284,7 +288,7 @@ export function MobileFilterDock({
               type="date"
               value={draftStart}
               onChange={(e) => setDraftStart(e.target.value)}
-              className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-base md:text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           </div>
 
@@ -297,7 +301,7 @@ export function MobileFilterDock({
               type="date"
               value={draftEnd}
               onChange={(e) => setDraftEnd(e.target.value)}
-              className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-base md:text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           </div>
 

@@ -1,5 +1,7 @@
 import Decimal from "decimal.js";
-import type { Account, Category, Resource } from "@/lib/firefly/types";
+import type { Account, Category, NewSplit, Resource } from "@/lib/firefly/types";
+
+export type AccountStatusFilter = "active" | "inactive" | "all";
 
 export interface LiabilityCategoryPrefs {
   owedToMeCategory: string;
@@ -20,6 +22,186 @@ export function isLiabilityAccount(acc: Resource<Account> | null | undefined): b
   if (!acc) return false;
   const t = String(acc.attributes.type || "").toLowerCase().trim();
   return LIABILITY_ACCOUNT_TYPES.has(t) || Boolean(acc.attributes.liability_type);
+}
+
+/**
+ * Filters accounts by active/inactive status.
+ * Firefly III treats `active === false` as inactive; `active === true` or `undefined` is active.
+ */
+export function filterAccountsByStatus<T extends { attributes: { active?: boolean } }>(
+  accounts: T[],
+  status: AccountStatusFilter,
+): T[] {
+  if (status === "all") return accounts;
+  if (status === "inactive") return accounts.filter((a) => a.attributes.active === false);
+  return accounts.filter((a) => a.attributes.active !== false);
+}
+
+export function countAccountsByStatus<T extends { attributes: { active?: boolean } }>(
+  accounts: T[],
+): { active: number; inactive: number; all: number } {
+  let active = 0;
+  let inactive = 0;
+  for (const a of accounts) {
+    if (a.attributes.active === false) inactive += 1;
+    else active += 1;
+  }
+  return { active, inactive, all: accounts.length };
+}
+
+/**
+ * Returns the remaining unsettled principal on a liability account as a non-negative Decimal.
+ * - "Owed to me" (`credit`): positive balance is owed to the user (<= 0 means settled/overpaid -> 0).
+ * - "I owe" (`debit`): negative balance is owed by the user (>= 0 means settled/overpaid -> 0).
+ */
+export function getLiabilityRemainingAmount(account: Resource<Account> | null | undefined): Decimal {
+  if (!account) return new Decimal(0);
+  try {
+    const bal = new Decimal(account.attributes.current_balance ?? 0);
+    const isCredit = account.attributes.liability_direction === "credit";
+    if (isCredit) {
+      return bal.gt(0) ? bal : new Decimal(0);
+    }
+    return bal.lt(0) ? bal.abs() : new Decimal(0);
+  } catch {
+    return new Decimal(0);
+  }
+}
+
+export function getCurrencySettlementEpsilon(decimalPlaces?: number | null): Decimal {
+  const dp = typeof decimalPlaces === "number" && decimalPlaces >= 0 && decimalPlaces <= 8 ? decimalPlaces : 2;
+  return new Decimal(10).pow(-dp).div(2);
+}
+
+/**
+ * Evaluates whether a liability transaction settles the remaining balance and should
+ * automatically close (deactivate) the liability account.
+ */
+export function evaluateLiabilityPayoff(params: {
+  account: Resource<Account> | null | undefined;
+  txType: "deposit" | "withdrawal" | "transfer";
+  isSource: boolean;
+  isDestination: boolean;
+  amount: string | number | Decimal;
+}): {
+  isRepayment: boolean;
+  previousRemaining: Decimal;
+  remainingAfter: Decimal;
+  shouldAutoClose: boolean;
+} {
+  const { account, txType, isSource, isDestination } = params;
+  if (!account || !isLiabilityAccount(account)) {
+    return {
+      isRepayment: false,
+      previousRemaining: new Decimal(0),
+      remainingAfter: new Decimal(0),
+      shouldAutoClose: false,
+    };
+  }
+
+  let absAmount = new Decimal(0);
+  try {
+    absAmount = new Decimal(params.amount || 0).abs();
+  } catch {
+    absAmount = new Decimal(0);
+  }
+
+  const isCredit = account.attributes.liability_direction === "credit";
+  // "Owed to me" repayment = deposit from liability -> asset
+  // "I owe" repayment = withdrawal from asset -> liability
+  const isRepayment = isCredit
+    ? txType === "deposit" && isSource
+    : txType === "withdrawal" && isDestination;
+
+  const previousRemaining = getLiabilityRemainingAmount(account);
+  const remainingAfter = isRepayment ? previousRemaining.minus(absAmount) : previousRemaining;
+  const epsilon = getCurrencySettlementEpsilon(account.attributes.currency_decimal_places);
+
+  const shouldAutoClose =
+    isRepayment &&
+    account.attributes.active !== false &&
+    absAmount.gt(0) &&
+    previousRemaining.gt(epsilon) &&
+    remainingAfter.lte(epsilon);
+
+  return {
+    isRepayment,
+    previousRemaining,
+    remainingAfter: remainingAfter.gt(0) ? remainingAfter : new Decimal(0),
+    shouldAutoClose,
+  };
+}
+
+/**
+ * Builds a complete Firefly III PUT `/accounts/{id}` payload for a liability account,
+ * preserving required metadata so Firefly III does not wipe fields on update.
+ */
+export function buildLiabilityUpdatePayload(
+  account: Resource<Account>,
+  overrides: Partial<Account>,
+): Partial<Account> {
+  const a = account.attributes;
+  const liabType =
+    a.liability_type ||
+    (a.type === "debt" ? "debt" : a.type === "mortgage" ? "mortgage" : "loan");
+
+  return {
+    name: a.name,
+    liability_type: liabType,
+    liability_direction: a.liability_direction || "debit",
+    active: a.active ?? true,
+    include_net_worth: a.include_net_worth ?? true,
+    ...(a.iban ? { iban: a.iban } : {}),
+    ...(a.account_number ? { account_number: a.account_number } : {}),
+    ...(a.notes ? { notes: a.notes } : {}),
+    ...overrides,
+  };
+}
+
+export function appendAccountNote(existingNotes: string | null | undefined, noteLine: string): string {
+  const trimmedNew = noteLine.trim();
+  const trimmedExisting = (existingNotes ?? "").trim();
+  if (!trimmedNew) return trimmedExisting;
+  if (!trimmedExisting) return trimmedNew;
+  return `${trimmedExisting}\n${trimmedNew}`;
+}
+
+/**
+ * Builds the official Firefly III transaction split to forgive (write off) a lent loan
+ * ("Owed to me" / credit liability) without touching any of the user's asset/bank accounts.
+ *
+ * Per Firefly III documentation:
+ * "I am forgiving part of the loan. I do not expect the money back.
+ *  Create a withdrawal from the liability into a (new) expense account (e.g. 'Loan Forgiveness')."
+ */
+export function buildForgiveLoanSplit(params: {
+  account: Resource<Account>;
+  amount: string | number | Decimal;
+  date: string;
+  expenseAccountName?: string;
+  description?: string;
+  categoryName?: string;
+  notes?: string;
+}): NewSplit {
+  const a = params.account.attributes;
+  const dp = typeof a.currency_decimal_places === "number" ? a.currency_decimal_places : 2;
+  const cleanAmount = new Decimal(params.amount).abs().toFixed(dp);
+  const destName = params.expenseAccountName?.trim() || "Loan Forgiveness";
+  const desc = params.description?.trim() || `Loan Forgiven - ${a.name}`;
+  const dateIso = params.date.includes("T") ? params.date : `${params.date}T12:00:00`;
+
+  return {
+    type: "withdrawal",
+    date: dateIso,
+    amount: cleanAmount,
+    description: desc,
+    source_id: String(params.account.id),
+    destination_name: destName,
+    ...(a.currency_code ? { currency_code: a.currency_code } : {}),
+    ...(params.categoryName?.trim() ? { category_name: params.categoryName.trim() } : {}),
+    tags: ["loan-forgiven"],
+    ...(params.notes?.trim() ? { notes: params.notes.trim() } : {}),
+  };
 }
 
 export function loadLocalLiabilityCategoryPrefs(): LiabilityCategoryPrefs | null {

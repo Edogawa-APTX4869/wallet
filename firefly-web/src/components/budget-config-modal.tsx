@@ -493,6 +493,7 @@ function BudgetConfigModalContent({
                         <span className="max-w-44 truncate">{att.name}</span>
                         <button
                           type="button"
+                          data-compact-control="true"
                           onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
                           aria-label={`Remove ${att.name}`}
                           className="text-muted hover:text-danger cursor-pointer"
@@ -548,6 +549,7 @@ function BudgetConfigModalContent({
 
                 return (
                   <button
+                    data-compact-control="true"
                     key={cat.id}
                     type="button"
                     aria-pressed={isSelected}

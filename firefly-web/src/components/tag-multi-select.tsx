@@ -379,6 +379,7 @@ export function TagMultiSelect({
           >
             <span className="truncate">#{tag}</span>
             <button
+              data-compact-control="true"
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
@@ -426,6 +427,7 @@ export function TagMultiSelect({
         />
 
         <button
+          data-compact-control="true"
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
@@ -468,6 +470,7 @@ export function TagMultiSelect({
             <div className="flex items-center gap-1.5">
               {selected.length > 0 && (
                 <button
+                  data-compact-control="true"
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={handleClearAll}
@@ -477,6 +480,7 @@ export function TagMultiSelect({
                 </button>
               )}
               <button
+                data-compact-control="true"
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
@@ -515,6 +519,7 @@ export function TagMultiSelect({
                 const isHighlighted = safeHighlight === navIdx;
                 return (
                   <button
+                    data-compact-control="true"
                     key={item.tag.toLowerCase()}
                     type="button"
                     role="option"

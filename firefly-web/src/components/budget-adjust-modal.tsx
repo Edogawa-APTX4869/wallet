@@ -352,6 +352,7 @@ function BudgetAdjustModalContent({
           {mode !== "set" &&
             QUICK_DELTA_AMOUNTS.map((chip) => (
               <button
+                data-compact-control="true"
                 key={chip}
                 type="button"
                 onClick={() => {
@@ -368,6 +369,7 @@ function BudgetAdjustModalContent({
 
           {overspentAmount.gt(0) && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => {
                 setMode("add");
@@ -381,6 +383,7 @@ function BudgetAdjustModalContent({
 
           {mode === "set" && activeSliceSpent.gt(0) && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => setAmount(formatBudgetAmountInput(activeSliceSpent, activeDecimals))}
               className="rounded-full border border-primary/30 bg-primary-soft/40 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary-soft/70 transition"

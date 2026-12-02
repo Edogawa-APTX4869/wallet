@@ -878,6 +878,7 @@ export function MagicChatPanel({
               <div className="flex items-center gap-1">
                 {messages.length > 0 && (
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => setMessages([])}
                     className="rounded-md px-2 py-0.5 text-[11px] font-medium text-muted hover:bg-surface hover:text-fg"
@@ -886,6 +887,7 @@ export function MagicChatPanel({
                   </button>
                 )}
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => {
                     setExpanded(false);
@@ -914,6 +916,7 @@ export function MagicChatPanel({
               </div>
               {messages.length > 0 && (
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => setMessages([])}
                   className="rounded-md px-2 py-0.5 text-[11px] font-medium text-muted hover:bg-surface hover:text-fg"
@@ -937,6 +940,7 @@ export function MagicChatPanel({
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_PROMPTS.map((sample, i) => (
                     <button
+                      data-compact-control="true"
                       key={i}
                       type="button"
                       onClick={() => handleSend(undefined, sample)}
@@ -1038,7 +1042,7 @@ export function MagicChatPanel({
                                         type: e.target.value as ChatDraftItem["type"],
                                       })
                                     }
-                                    className="h-7 w-24 px-1.5 text-xs font-semibold"
+                                    className="h-7 w-24 px-1.5 text-base md:text-xs font-semibold"
                                     aria-label="Transaction type"
                                   >
                                     <option value="withdrawal">Expense</option>
@@ -1061,7 +1065,7 @@ export function MagicChatPanel({
                                         onChange={(e) =>
                                           updateDraftField(m.id, d.id, { amount: e.target.value })
                                         }
-                                        className="h-7 w-20 px-1.5 text-right font-mono text-xs font-bold"
+                                        className="h-7 w-20 px-1.5 text-right font-mono text-base md:text-xs font-bold"
                                         aria-label="Amount"
                                       />
                                       <Input
@@ -1082,6 +1086,7 @@ export function MagicChatPanel({
                                   ) : (
                                     <>
                                       <button
+                                        data-compact-control="true"
                                         type="button"
                                         onClick={() => removeDraft(m.id, d.id)}
                                         aria-label="Remove draft"
@@ -1113,7 +1118,7 @@ export function MagicChatPanel({
                                     updateDraftField(m.id, d.id, { description: e.target.value })
                                   }
                                   placeholder="Description"
-                                  className="h-7 flex-1 px-2 text-xs"
+                                  className="h-7 flex-1 px-2 text-base md:text-xs"
                                   aria-label="Description"
                                 />
                                 {isTx && (
@@ -1124,7 +1129,7 @@ export function MagicChatPanel({
                                     onChange={(e) =>
                                       updateDraftField(m.id, d.id, { date: e.target.value })
                                     }
-                                    className="h-7 w-32 px-1.5 text-xs"
+                                    className="h-7 w-32 px-1.5 text-base md:text-xs"
                                     aria-label="Date"
                                   />
                                 )}
@@ -1134,6 +1139,7 @@ export function MagicChatPanel({
                               {isTx && (
                                 <div className="grid grid-cols-2 gap-1.5">
                                   <button
+                                    data-compact-control="true"
                                     type="button"
                                     disabled={d.saved}
                                     onClick={() => {
@@ -1159,6 +1165,7 @@ export function MagicChatPanel({
 
                                   {d.type === "transfer" ? (
                                     <button
+                                      data-compact-control="true"
                                       type="button"
                                       disabled={d.saved}
                                       onClick={() => {
@@ -1183,6 +1190,7 @@ export function MagicChatPanel({
                                     </button>
                                   ) : (
                                     <button
+                                      data-compact-control="true"
                                       type="button"
                                       disabled={d.saved}
                                       onClick={() =>
@@ -1213,7 +1221,7 @@ export function MagicChatPanel({
                                         updateDraftField(m.id, d.id, { budget_name: e.target.value })
                                       }
                                       aria-label="Budget"
-                                      className="col-span-2 h-7 rounded-lg px-2 text-xs font-normal"
+                                      className="col-span-2 h-7 rounded-lg px-2 text-base md:text-xs font-normal"
                                     >
                                       <option value="">No budget</option>
                                       {budgetsQ.data
@@ -1259,6 +1267,7 @@ export function MagicChatPanel({
               <span className="max-w-28 truncate">{att.name}</span>
               <button
                 type="button"
+                data-compact-control="true"
                 onClick={() => setAttachments((list) => list.filter((_, i) => i !== idx))}
                 aria-label={`Remove ${att.name}`}
                 className="text-muted hover:text-danger"
@@ -1279,6 +1288,7 @@ export function MagicChatPanel({
       >
         {mode === "dock" && (
           <button
+            data-compact-control="true"
             type="button"
             onClick={() => setExpanded((e) => !e)}
             aria-label={expanded ? "Collapse AI chat history" : "Expand AI chat history"}
@@ -1302,6 +1312,7 @@ export function MagicChatPanel({
           className="hidden"
         />
         <button
+          data-compact-control="true"
           type="button"
           onClick={() => fileInputRef.current?.click()}
           aria-label="Attach receipt image or PDF"
@@ -1320,6 +1331,7 @@ export function MagicChatPanel({
             <span className="animate-voice-ripple absolute inset-0 rounded-xl bg-danger" aria-hidden />
           )}
           <button
+            data-compact-control="true"
             type="button"
             onClick={toggleVoiceDictation}
             aria-label={listening ? "Stop voice dictation" : "Start voice dictation"}
@@ -1344,7 +1356,7 @@ export function MagicChatPanel({
           onChange={(e) => setInput(e.target.value)}
           placeholder={listening ? "Listening…" : "Ask or command AI…"}
           aria-label="AI Magic Assistant chat input"
-          className="h-9 min-w-0 flex-1 truncate rounded-xl border border-border bg-surface-2/60 px-2.5 text-xs text-fg placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none sm:text-sm"
+          className="h-9 min-w-0 flex-1 truncate rounded-xl border border-border bg-surface-2/60 px-2.5 text-base text-fg placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none md:text-sm"
         />
 
         <Button
@@ -1360,6 +1372,7 @@ export function MagicChatPanel({
 
         {mode === "dock" && messages.length > 0 && !expanded && (
           <button
+            data-compact-control="true"
             type="button"
             onClick={() => setExpanded(true)}
             className="flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-primary-soft px-2 text-xs font-semibold text-primary"
@@ -1625,6 +1638,7 @@ export function MagicChatbar({
         )}
       >
         <button
+          data-compact-control="true"
           type="button"
           onClick={handleTriggerClick}
           aria-label="Ask AI Assistant"
@@ -1702,6 +1716,7 @@ export function MagicChatbar({
           </div>
 
           <button
+            data-compact-control="true"
             type="button"
             onClick={() => setMinimized(true)}
             aria-label="Minimize AI chatbar to pill"

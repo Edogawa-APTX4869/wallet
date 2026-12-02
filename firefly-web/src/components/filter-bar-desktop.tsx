@@ -246,6 +246,7 @@ export function DesktopStickyFilterBar({
           {/* Stepper: < [ Period Label ▾ ] > */}
           <div className="flex items-center rounded-xl border border-border bg-surface-2 p-0.5 shadow-2xs">
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => stepPeriod(-1)}
               title="Previous period (Hotkey: [ )"
@@ -258,6 +259,7 @@ export function DesktopStickyFilterBar({
             {/* Period Dropdown Button */}
             <div className="relative" ref={periodMenuRef}>
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={() => setPeriodDropdownOpen((v) => !v)}
                 aria-expanded={periodDropdownOpen}
@@ -282,6 +284,7 @@ export function DesktopStickyFilterBar({
                     const isSelected = preset === p.key;
                     return (
                       <button
+                        data-compact-control="true"
                         key={p.key}
                         type="button"
                         role="menuitem"
@@ -309,6 +312,7 @@ export function DesktopStickyFilterBar({
             </div>
 
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => stepPeriod(1)}
               title="Next period (Hotkey: ] )"
@@ -325,6 +329,7 @@ export function DesktopStickyFilterBar({
               const active = preset === p.key;
               return (
                 <button
+                  data-compact-control="true"
                   key={p.key}
                   type="button"
                   role="tab"
@@ -352,6 +357,7 @@ export function DesktopStickyFilterBar({
           {/* Custom Date Range Popover Button */}
           <div className="relative" ref={datePopoverRef}>
             <button
+              data-compact-control="true"
               type="button"
               onClick={toggleDatePopover}
               aria-expanded={datePopoverOpen}
@@ -383,6 +389,7 @@ export function DesktopStickyFilterBar({
                     Custom Date Range
                   </h4>
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => setDatePopoverOpen(false)}
                     className="rounded-lg p-1 text-muted hover:bg-surface-2 hover:text-fg"
@@ -401,7 +408,7 @@ export function DesktopStickyFilterBar({
                       type="date"
                       value={customStart}
                       onChange={(e) => setCustomStart(e.target.value)}
-                      className="h-9 w-full rounded-xl border border-border bg-surface px-2.5 text-xs outline-none focus:border-primary focus:ring-1 focus:ring-primary/25"
+                      className="h-9 w-full rounded-xl border border-border bg-surface px-2.5 text-base md:text-xs outline-none focus:border-primary focus:ring-1 focus:ring-primary/25"
                     />
                   </div>
 
@@ -414,12 +421,13 @@ export function DesktopStickyFilterBar({
                       type="date"
                       value={customEnd}
                       onChange={(e) => setCustomEnd(e.target.value)}
-                      className="h-9 w-full rounded-xl border border-border bg-surface px-2.5 text-xs outline-none focus:border-primary focus:ring-1 focus:ring-primary/25"
+                      className="h-9 w-full rounded-xl border border-border bg-surface px-2.5 text-base md:text-xs outline-none focus:border-primary focus:ring-1 focus:ring-primary/25"
                     />
                   </div>
 
                   <div className="mt-1 flex items-center justify-end gap-2">
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setDatePopoverOpen(false)}
                       className="rounded-xl px-3 py-1.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-fg"
@@ -450,6 +458,7 @@ export function DesktopStickyFilterBar({
           {showAccountFilter && (
             <div className="relative" ref={accountMenuRef}>
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={() => setAccountDropdownOpen((v) => !v)}
                 aria-expanded={accountDropdownOpen}
@@ -479,6 +488,7 @@ export function DesktopStickyFilterBar({
                       Filter Accounts
                     </div>
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setAccountDropdownOpen(false)}
                       className="rounded-lg p-1 text-muted hover:bg-surface-2 hover:text-fg"
@@ -490,6 +500,7 @@ export function DesktopStickyFilterBar({
                   {/* Mode Selector */}
                   <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1 text-xs">
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setAccountFilter("all_stats", [])}
                       className={cn(
@@ -502,6 +513,7 @@ export function DesktopStickyFilterBar({
                       Stats Default
                     </button>
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setAccountFilter("all", [])}
                       className={cn(
@@ -598,6 +610,7 @@ export function DesktopStickyFilterBar({
           {/* Reset Filters Button */}
           {hasActiveFilters && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={resetFilters}
               title="Reset all filters to defaults"
@@ -644,6 +657,7 @@ export function DesktopStickyFilterBar({
 
           <button
             type="button"
+            data-compact-control="true"
             onClick={resetFilters}
             className="text-[11px] text-muted hover:text-danger hover:underline ml-1"
           >

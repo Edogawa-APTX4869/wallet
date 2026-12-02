@@ -29,6 +29,9 @@ import type { Account, NewSplit, Resource } from "@/lib/firefly/types";
 import type { TransactionTemplateRow } from "@/lib/server/db";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import {
+  appendAccountNote,
+  buildLiabilityUpdatePayload,
+  evaluateLiabilityPayoff,
   isLiabilityAccount,
   resolveLiabilityCategory,
 } from "@/lib/liability-actions";
@@ -678,12 +681,62 @@ function WalletCalculatorForm({
           toast(`Transaction saved, but the rate could not be stored: ${(e as Error).message}`, "error");
         }
       }
-      return res;
+
+      // Auto-close liability account when a repayment settles the remaining balance
+      let autoClosedLiabilityName: string | null = null;
+      let autoClosedLiabilityId: string | null = null;
+      const queuedOffline = Boolean((res as unknown as { __offlineQueued?: boolean })?.__offlineQueued);
+      const targetLiability: Resource<Account> | null =
+        linkedLiability ??
+        (isLiabilityAccount(asset) ? asset : null) ??
+        (isLiabilityAccount(dest) ? dest : null);
+
+      if (!queuedOffline && targetLiability && (split.type === "deposit" || split.type === "withdrawal")) {
+        const liabCode = targetLiability.attributes.currency_code?.toUpperCase();
+        const effectivePayoffAmount =
+          split.foreign_amount &&
+          split.foreign_currency_code &&
+          liabCode &&
+          split.foreign_currency_code.toUpperCase() === liabCode
+            ? split.foreign_amount
+            : split.amount;
+
+        const payoff = evaluateLiabilityPayoff({
+          account: targetLiability,
+          txType: split.type,
+          isSource: String(split.source_id ?? "") === String(targetLiability.id),
+          isDestination: String(split.destination_id ?? "") === String(targetLiability.id),
+          amount: effectivePayoffAmount,
+        });
+
+        if (payoff.shouldAutoClose) {
+          try {
+            await api.updateAccount(
+              targetLiability.id,
+              buildLiabilityUpdatePayload(targetLiability, {
+                active: false,
+                notes: appendAccountNote(
+                  targetLiability.attributes.notes,
+                  `[${date}] Loan paid in full — automatically closed`,
+                ),
+              }),
+            );
+            autoClosedLiabilityName = targetLiability.attributes.name;
+            autoClosedLiabilityId = targetLiability.id;
+          } catch {
+            // Do not fail the already-saved repayment transaction if auto-close fails
+          }
+        }
+      }
+
+      return { res, autoClosedLiabilityName, autoClosedLiabilityId };
     },
-    onSuccess: (res) => {
+    onSuccess: ({ res, autoClosedLiabilityName, autoClosedLiabilityId }) => {
       const queuedOffline = Boolean((res as unknown as { __offlineQueued?: boolean })?.__offlineQueued);
       if (queuedOffline) {
         toast("Saved offline — will sync & verify auth when online", "info");
+      } else if (autoClosedLiabilityName) {
+        toast(`Loan fully paid — ${autoClosedLiabilityName} automatically closed`, "success");
       } else {
         toast(`${TABS.find((t) => t.type === type)?.label} saved`);
       }
@@ -709,6 +762,9 @@ function WalletCalculatorForm({
       setBudgetAutoFilled(false);
       setError(null);
       qc.invalidateQueries({ queryKey: ["accounts"] });
+      if (autoClosedLiabilityId) {
+        qc.invalidateQueries({ queryKey: ["account", autoClosedLiabilityId] });
+      }
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["budgets"] });
@@ -983,6 +1039,7 @@ function WalletCalculatorForm({
                     <span className="truncate">Paying Bill: <strong>{billName || "Linked Bill"}</strong></span>
                   </div>
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => { setBillId(null); setBillName(null); }}
                     className="rounded p-0.5 hover:bg-primary/20"
@@ -1010,6 +1067,7 @@ function WalletCalculatorForm({
                     </span>
                   </div>
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => {
                       setLiabilityId(null);
@@ -1042,6 +1100,7 @@ function WalletCalculatorForm({
                   <Badge className="mt-2">{category.replace(/\s*:\s*/g, " › ")}</Badge>
                 )}
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => goToDetails(true)}
                   aria-label="More details"
@@ -1057,6 +1116,7 @@ function WalletCalculatorForm({
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="text-xs text-muted">{type === "deposit" ? "To account" : "From account"}</span>
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => setActiveSubView("source-account")}
                     aria-label="Select primary account"
@@ -1097,6 +1157,7 @@ function WalletCalculatorForm({
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-xs text-muted">To account</span>
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setActiveSubView("dest-account")}
                       aria-label="Select destination account"
@@ -1122,6 +1183,7 @@ function WalletCalculatorForm({
                   <div className="flex min-w-0 flex-col gap-1">
                     <span className="text-xs text-muted">Category</span>
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setActiveSubView("category")}
                       aria-label="Select category"
@@ -1152,6 +1214,7 @@ function WalletCalculatorForm({
               {/* Fast-access Payee / Merchant (or Payer) row directly beneath Account → Category */}
               {type !== "transfer" && (
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => setActiveSubView("counterparty")}
                   aria-label={type === "withdrawal" ? "Select payee or merchant" : "Select payer"}
@@ -1244,7 +1307,7 @@ function WalletCalculatorForm({
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   aria-label="Transaction date"
-                  className="rounded-lg border border-border bg-surface px-2 py-1 text-xs font-medium text-fg outline-none focus:border-primary"
+                  className="rounded-lg border border-border bg-surface px-2 py-1 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
                 />
                 <TimeInput24h
                   compact
@@ -1255,6 +1318,7 @@ function WalletCalculatorForm({
               </div>
               {type === "withdrawal" && activeBudgets.length > 0 && (
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => setActiveSubView("budget")}
                   aria-label="Select budget"
@@ -1341,6 +1405,7 @@ function WalletCalculatorForm({
                   <span className="truncate">Paying Bill / Subscription: <strong>{billName || "Linked Bill"}</strong></span>
                 </div>
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => { setBillId(null); setBillName(null); }}
                   className="rounded p-0.5 hover:bg-primary/20"
@@ -1368,6 +1433,7 @@ function WalletCalculatorForm({
                   </span>
                 </div>
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => {
                     setLiabilityId(null);
@@ -1446,6 +1512,7 @@ function WalletCalculatorForm({
                 <span className="text-xs font-medium text-muted">Quick add:</span>
                 {[10, 25, 50, 100, 500].map((delta) => (
                   <button
+                    data-compact-control="true"
                     key={delta}
                     type="button"
                     onClick={() => {
@@ -1460,6 +1527,7 @@ function WalletCalculatorForm({
                 ))}
                 {expr && (
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => {
                       setExpr("");
@@ -1535,7 +1603,7 @@ function WalletCalculatorForm({
                       inputMode="decimal"
                       value={linked.controls.rateOverride ?? (state.rate ? formatRate(state.rate) : "")}
                       onChange={(e) => linked.controls.setRateOverride(e.target.value || null)}
-                      className="h-7 w-24 text-center font-bold text-xs"
+                      className="h-7 w-24 text-center font-bold text-base md:text-xs"
                     />
                     <span className="font-semibold">{otherCur.code}</span>
                   </div>
@@ -1576,6 +1644,7 @@ function WalletCalculatorForm({
                   <span className="text-[11px] font-semibold text-muted">How should this exchange rate apply?</span>
                   <div className="grid grid-cols-2 gap-2">
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setRateMode("save")}
                       className={cn(
@@ -1588,6 +1657,7 @@ function WalletCalculatorForm({
                       Save new rate
                     </button>
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={() => setRateMode("once")}
                       className={cn(
@@ -1613,6 +1683,7 @@ function WalletCalculatorForm({
                   .filter((x) => x.s && x.d)
                   .map(({ p, s, d }) => (
                     <button
+                      data-compact-control="true"
                       key={`${p.s}-${p.d}`}
                       type="button"
                       onClick={() => {
@@ -1941,7 +2012,7 @@ function WalletCalculatorForm({
                 onChange={(e) => setNotes(e.target.value)}
                 rows={2}
                 placeholder="Optional notes or memos…"
-                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-base md:text-sm outline-none focus:border-primary"
               />
             )}
           </Field>
@@ -1994,6 +2065,7 @@ function WalletCalculatorForm({
                         <span className="max-w-44 truncate">{att.name}</span>
                         <button
                           type="button"
+                          data-compact-control="true"
                           onClick={() => setAttachments((list) => list.filter((_, i) => i !== idx))}
                           aria-label={`Remove ${att.name}`}
                           className="text-muted hover:text-danger"

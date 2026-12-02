@@ -1820,6 +1820,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                   {accountsQ.data?.find((a) => a.id === txFilters.accountId)?.attributes.name ??
                     txFilters.accountId}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear account filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, accountId: "" }))}
@@ -1833,6 +1834,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Category: {txFilters.category.replace(/\s*:\s*/g, " › ")}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear category filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, category: "" }))}
@@ -1846,6 +1848,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Payee: {txFilters.payee}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear payee filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, payee: "" }))}
@@ -1859,6 +1862,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Tag: {txFilters.tag === "__none__" ? "No tags" : `#${txFilters.tag}`}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear tag filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, tag: "" }))}
@@ -1872,6 +1876,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Amount: {txFilters.amountMore.trim() || "0"} – {txFilters.amountLess.trim() || "∞"}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear amount filter"
                     onClick={() =>
@@ -1887,6 +1892,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Search: &ldquo;{txFilters.text.trim()}&rdquo;
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear search text"
                     onClick={() => updateTxFilters((f) => ({ ...f, text: "" }))}

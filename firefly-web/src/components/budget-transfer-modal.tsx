@@ -407,6 +407,7 @@ function BudgetTransferModalContent({
         <div className="flex flex-wrap items-center gap-1.5">
           {sourceRemaining.gt(0) && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() =>
                 setAmount(
@@ -422,6 +423,7 @@ function BudgetTransferModalContent({
           )}
           {coverableDeficit.gt(0) && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() =>
                 setAmount(

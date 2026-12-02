@@ -158,13 +158,14 @@ export function DirectPeriodControl({
         "absolute z-50 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-border bg-surface p-3.5 shadow-2xl popover-in",
         placement === "top"
           ? "bottom-full left-1/2 mb-2.5 -translate-x-1/2"
-          : "top-full right-0 mt-2",
+          : "top-full left-1/2 mt-2 -translate-x-1/2 sm:left-auto sm:right-0 sm:translate-x-0",
       )}
     >
       {/* Year & Month Direct Selector */}
       <div className="flex items-center justify-between gap-2 pb-2.5">
         <button
           type="button"
+          data-compact-control="true"
           onClick={() => setPickerYear((y) => y - 1)}
           aria-label="Previous year"
           className="!min-h-0 !min-w-0 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-surface-2 text-fg hover:bg-surface-3 transition cursor-pointer"
@@ -174,6 +175,7 @@ export function DirectPeriodControl({
 
         <button
           type="button"
+          data-compact-control="true"
           onClick={selectFullYear}
           className={cn(
             "!min-h-0 rounded-lg px-3 py-1 text-sm font-bold transition cursor-pointer",
@@ -187,6 +189,7 @@ export function DirectPeriodControl({
 
         <button
           type="button"
+          data-compact-control="true"
           onClick={() => setPickerYear((y) => y + 1)}
           aria-label="Next year"
           className="!min-h-0 !min-w-0 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-surface-2 text-fg hover:bg-surface-3 transition cursor-pointer"
@@ -202,6 +205,7 @@ export function DirectPeriodControl({
             <button
               key={mLabel}
               type="button"
+              data-compact-control="true"
               onClick={() => selectMonth(idx)}
               aria-pressed={selected}
               className={cn(
@@ -222,6 +226,7 @@ export function DirectPeriodControl({
         {allowAllTime && onSelectAllTime && (
           <button
             type="button"
+            data-compact-control="true"
             onClick={() => {
               onSelectAllTime();
               setOpen(false);
@@ -244,6 +249,7 @@ export function DirectPeriodControl({
             <button
               key={sp.key}
               type="button"
+              data-compact-control="true"
               aria-pressed={active}
               onClick={() => {
                 if (onSelectPreset) {
@@ -268,8 +274,8 @@ export function DirectPeriodControl({
 
       {/* Direct Custom Date Inputs */}
       <div className="pt-2.5 flex flex-col gap-2">
-        <div className="grid grid-cols-2 gap-2">
-          <div className="flex flex-col gap-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="flex flex-col gap-1 min-w-0">
             <label htmlFor={`${domId}-from`} className="text-[11px] font-semibold text-muted">
               From
             </label>
@@ -278,10 +284,10 @@ export function DirectPeriodControl({
               type="date"
               value={draftStart}
               onChange={(e) => setDraftStart(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-surface px-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="h-9 w-full min-w-0 rounded-xl border border-border bg-surface px-2.5 text-base md:text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 min-w-0">
             <label htmlFor={`${domId}-to`} className="text-[11px] font-semibold text-muted">
               To
             </label>
@@ -290,7 +296,7 @@ export function DirectPeriodControl({
               type="date"
               value={draftEnd}
               onChange={(e) => setDraftEnd(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-surface px-2.5 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="h-9 w-full min-w-0 rounded-xl border border-border bg-surface px-2.5 text-base md:text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           </div>
         </div>
@@ -323,20 +329,22 @@ export function DirectPeriodControl({
       >
         <button
           type="button"
+          data-compact-control="true"
           onClick={() => onStep(-1)}
           disabled={isAllTime}
           aria-label="Previous period"
-          className="inline-flex size-10 sm:size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
+          className="inline-flex size-10 sm:size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
         </button>
 
         <button
           type="button"
+          data-compact-control="true"
           onClick={togglePopover}
           aria-expanded={open}
           aria-label={`Selected period: ${activeLabel}. Click to choose period`}
-          className="!min-h-0 inline-flex h-10 sm:h-9 min-w-[180px] sm:min-w-[220px] items-center justify-center gap-2 rounded-xl border border-border bg-surface-2 px-4 text-xs sm:text-sm font-bold text-fg hover:bg-surface-3 transition active:scale-98 cursor-pointer"
+          className="!min-h-0 inline-flex h-10 sm:h-9 min-w-0 flex-1 sm:flex-none sm:min-w-[220px] items-center justify-center gap-2 rounded-xl border border-border bg-surface-2 px-3 sm:px-4 text-xs sm:text-sm font-bold text-fg hover:bg-surface-3 transition active:scale-98 cursor-pointer"
         >
           <Calendar className="size-3.5 text-primary shrink-0" aria-hidden />
           <span className="truncate">{activeLabel}</span>
@@ -351,10 +359,11 @@ export function DirectPeriodControl({
 
         <button
           type="button"
+          data-compact-control="true"
           onClick={() => onStep(1)}
           disabled={isAllTime}
           aria-label="Next period"
-          className="inline-flex size-10 sm:size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
+          className="inline-flex size-10 sm:size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
         >
           <ChevronRight className="size-4" aria-hidden="true" />
         </button>
@@ -365,13 +374,14 @@ export function DirectPeriodControl({
   }
 
   return (
-    <div ref={rootRef} className={cn("relative inline-flex items-center gap-1", className)}>
+    <div ref={rootRef} className={cn("relative inline-flex items-center gap-1 max-w-full", className)}>
       {!isAllTime && (
         <button
           type="button"
+          data-compact-control="true"
           onClick={() => onStep(-1)}
           aria-label="Previous period"
-          className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
         </button>
@@ -379,13 +389,14 @@ export function DirectPeriodControl({
 
       <button
         type="button"
+        data-compact-control="true"
         onClick={togglePopover}
         aria-expanded={open}
         aria-label={`Selected period: ${activeLabel}. Click to choose period`}
-        className="!min-h-0 inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-3 text-xs sm:text-sm font-semibold text-fg hover:bg-surface-3 transition active:scale-98 cursor-pointer"
+        className="!min-h-0 inline-flex h-9 min-w-0 items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-3 text-xs sm:text-sm font-semibold text-fg hover:bg-surface-3 transition active:scale-98 cursor-pointer"
       >
         <Calendar className="size-3.5 text-primary shrink-0" aria-hidden />
-        <span className="truncate max-w-[180px]">{activeLabel}</span>
+        <span className="truncate max-w-[160px] sm:max-w-[180px]">{activeLabel}</span>
         <ChevronDown
           className={cn(
             "size-3.5 text-muted shrink-0 transition-transform duration-150",
@@ -398,9 +409,10 @@ export function DirectPeriodControl({
       {!isAllTime && (
         <button
           type="button"
+          data-compact-control="true"
           onClick={() => onStep(1)}
           aria-label="Next period"
-          className="inline-flex size-9 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer"
         >
           <ChevronRight className="size-4" aria-hidden="true" />
         </button>

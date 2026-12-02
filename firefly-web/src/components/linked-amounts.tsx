@@ -196,7 +196,7 @@ export function LinkedAmountFields({
             <Input
               aria-label={`Exchange rate ${from?.code} to ${to?.code}`}
               inputMode="decimal"
-              className="h-8 w-28 text-sm"
+              className="h-8 w-28 text-base md:text-sm"
               autoFocus
               defaultValue={controls.rateOverride ?? (controls.stored ? controls.stored.rate.toString() : "")}
               onChange={(e) => controls.setRateOverride(e.target.value || null)}
@@ -226,6 +226,7 @@ export function LinkedAmountFields({
         <span className="ml-auto flex items-center gap-1">
           {(controls.linked || state.noStoredRate) && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => setEditingRate(true)}
               className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg"
@@ -237,6 +238,7 @@ export function LinkedAmountFields({
           )}
           {controls.rateOverride && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => controls.setRateOverride(null)}
               className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg"
@@ -248,6 +250,7 @@ export function LinkedAmountFields({
           )}
           {controls.canLink && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={controls.toggleLinked}
               aria-pressed={controls.linked}

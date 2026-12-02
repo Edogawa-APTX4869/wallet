@@ -208,6 +208,7 @@ export function OfflineStatusBanner({ serverUrl }: { serverUrl: string }) {
                     {item.lastError && <p className="mt-1 text-xs text-danger">{item.lastError}</p>}
                   </div>
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => void removeOfflineQueueItem(item.id)}
                     aria-label={`Discard ${item.label}`}

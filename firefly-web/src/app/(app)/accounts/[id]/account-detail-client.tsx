@@ -20,6 +20,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Filter,
+  HandHeart,
   Pencil,
   Plus,
   Receipt,
@@ -41,10 +42,15 @@ import {
 } from "@/lib/filter-presets";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { useOfflineSync } from "@/lib/offline-sync";
-import { buildLiabilityActionHref, isLiabilityAccount } from "@/lib/liability-actions";
+import {
+  buildLiabilityActionHref,
+  buildLiabilityUpdatePayload,
+  isLiabilityAccount,
+} from "@/lib/liability-actions";
 import { buildContextualNewTxHref } from "@/lib/recent-selections";
 import { CategoryCascadeSelect } from "@/components/category-cascade";
 import { DirectPeriodControl } from "@/components/direct-period-picker";
+import { ForgiveLoanModal } from "@/components/forgive-loan-modal";
 import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import {
@@ -707,6 +713,7 @@ export function AccountDetailClient({ id }: { id: string }) {
   const offlineSync = useOfflineSync();
   const filterDomId = useId();
   const [editing, setEditing] = useState(false);
+  const [forgiveOpen, setForgiveOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Resource<TransactionGroup> | null>(null);
   const [txFilters, setTxFilters] = useState<AccountTxFilters>(EMPTY_ACCOUNT_TX_FILTERS);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
@@ -1155,6 +1162,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                   />
                 </p>
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => setEditing(true)}
                   aria-label="Edit account balance and details"
@@ -1166,41 +1174,71 @@ export function AccountDetailClient({ id }: { id: string }) {
               </div>
               {accQ.data && isLiabilityAccount(accQ.data) && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <Link
-                    href={buildLiabilityActionHref({
-                      account: accQ.data,
-                      action: "repay",
-                    })}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
-                      a.liability_direction === "credit"
-                        ? "border-success/35 bg-success-soft/70 text-success hover:bg-success-soft"
-                        : "border-primary/35 bg-primary-soft/70 text-primary hover:bg-primary-soft",
-                    )}
-                  >
-                    {a.liability_direction === "credit" ? (
-                      <>
-                        <ArrowDownLeft className="size-3.5" aria-hidden />
-                        <span>They paid me</span>
-                      </>
-                    ) : (
-                      <>
-                        <ArrowUpRight className="size-3.5" aria-hidden />
-                        <span>I&apos;m paying</span>
-                      </>
-                    )}
-                  </Link>
-                  <Link
-                    href={buildLiabilityActionHref({
-                      account: accQ.data,
-                      action: "advance",
-                      prefillAmount: false,
-                    })}
-                    className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface-2 px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-3 transition active:scale-95"
-                  >
-                    <Plus className="size-3.5" aria-hidden />
-                    <span>{a.liability_direction === "credit" ? "Lend more" : "Borrow more"}</span>
-                  </Link>
+                  {a.active === false ? (
+                    <button
+                      type="button"
+                      data-compact-control="true"
+                      disabled={updateMut.isPending}
+                      onClick={() =>
+                        updateMut.mutate(buildLiabilityUpdatePayload(accQ.data!, { active: true }))
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-3 transition active:scale-95 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="size-3.5" aria-hidden />
+                      <span>{updateMut.isPending ? "Reopening…" : "Reopen loan"}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <Link
+                        href={buildLiabilityActionHref({
+                          account: accQ.data,
+                          action: "repay",
+                        })}
+                        data-compact-control="true"
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
+                          a.liability_direction === "credit"
+                            ? "border-success/35 bg-success-soft/70 text-success hover:bg-success-soft"
+                            : "border-primary/35 bg-primary-soft/70 text-primary hover:bg-primary-soft",
+                        )}
+                      >
+                        {a.liability_direction === "credit" ? (
+                          <>
+                            <ArrowDownLeft className="size-3.5" aria-hidden />
+                            <span>They paid me</span>
+                          </>
+                        ) : (
+                          <>
+                            <ArrowUpRight className="size-3.5" aria-hidden />
+                            <span>I&apos;m paying</span>
+                          </>
+                        )}
+                      </Link>
+                      <Link
+                        href={buildLiabilityActionHref({
+                          account: accQ.data,
+                          action: "advance",
+                          prefillAmount: false,
+                        })}
+                        data-compact-control="true"
+                        className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface-2 px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-3 transition active:scale-95"
+                      >
+                        <Plus className="size-3.5" aria-hidden />
+                        <span>{a.liability_direction === "credit" ? "Lend more" : "Borrow more"}</span>
+                      </Link>
+                      {a.liability_direction === "credit" && (
+                        <button
+                          type="button"
+                          data-compact-control="true"
+                          onClick={() => setForgiveOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-warning/35 bg-warning-soft/70 px-3 py-1.5 text-xs font-semibold text-warning hover:bg-warning-soft transition active:scale-95 cursor-pointer"
+                        >
+                          <HandHeart className="size-3.5" aria-hidden />
+                          <span>Forgive loan</span>
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1650,6 +1688,7 @@ export function AccountDetailClient({ id }: { id: string }) {
             </span>
             {accountSummary.topCategory && (
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={() =>
                   updateTxFilters((f) => ({
@@ -1678,6 +1717,7 @@ export function AccountDetailClient({ id }: { id: string }) {
             )}
             {accountSummary.topPayee && (
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={() =>
                   updateTxFilters((f) => ({
@@ -1751,6 +1791,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Period: {formatDirectPeriodLabel(txFilters.dateAfter, txFilters.dateBefore)}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear period filter"
                     onClick={() => applyAccountPeriod("all")}
@@ -1773,6 +1814,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                           ? "All inflows (+)"
                           : "All outflows (-)"}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear flow filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, flow: "" }))}
@@ -1786,6 +1828,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Category: {txFilters.category.replace(/\s*:\s*/g, " › ")}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear category filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, category: "" }))}
@@ -1799,6 +1842,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Payee: {txFilters.counterparty}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear payee filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, counterparty: "" }))}
@@ -1812,6 +1856,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Budget: {txFilters.budget === "__none__" ? "No budget" : txFilters.budget}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear budget filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, budget: "" }))}
@@ -1825,6 +1870,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Tag: {txFilters.tag === "__none__" ? "No tags" : `#${txFilters.tag}`}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear tag filter"
                     onClick={() => updateTxFilters((f) => ({ ...f, tag: "" }))}
@@ -1838,6 +1884,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Amount: {txFilters.amountMore.trim() || "0"} – {txFilters.amountLess.trim() || "∞"}
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear amount filter"
                     onClick={() =>
@@ -1853,6 +1900,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 <Badge tone="primary" className="gap-1 pr-1">
                   Search: &ldquo;{txFilters.text.trim()}&rdquo;
                   <button
+                    data-compact-control="true"
                     type="button"
                     aria-label="Clear search text"
                     onClick={() => updateTxFilters((f) => ({ ...f, text: "" }))}
@@ -2109,6 +2157,12 @@ export function AccountDetailClient({ id }: { id: string }) {
         />
       )}
 
+      <ForgiveLoanModal
+        open={forgiveOpen}
+        account={accQ.data ?? null}
+        onClose={() => setForgiveOpen(false)}
+      />
+
       {editingTx && (
         <EditTransactionModal
           key={editingTx.id}
@@ -2330,7 +2384,7 @@ function EditAccountModalContent({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Additional information about this account…"
-              className="w-full rounded-xl border border-border bg-surface p-3 text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/25"
+              className="w-full rounded-xl border border-border bg-surface p-3 text-base md:text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           )}
         </Field>

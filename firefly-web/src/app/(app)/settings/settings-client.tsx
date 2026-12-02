@@ -787,6 +787,7 @@ export function SettingsClient() {
                 <button
                   key={c.id}
                   type="button"
+                  data-compact-control="true"
                   onClick={() => {
                     setOwedToMeCatDraft(name);
                     setIOweCatDraft(name);
@@ -806,12 +807,12 @@ export function SettingsClient() {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-          <div className="flex flex-1 items-center gap-2 min-w-[220px]">
+          <div className="flex flex-wrap sm:flex-nowrap flex-1 items-center gap-2 min-w-0 w-full sm:min-w-[220px]">
             <Input
               value={newLoanCatName}
               onChange={(e) => setNewLoanCatName(e.target.value)}
               placeholder="Or create new category in Firefly III…"
-              className="h-9 text-xs"
+              className="h-9 min-w-[140px] flex-1 text-base md:text-xs"
             />
             <Button
               type="button"
@@ -948,6 +949,7 @@ export function SettingsClient() {
                     </div>
                     <button
                       type="button"
+                      data-compact-control="true"
                       aria-label={`Unlink ${catName}`}
                       onClick={() => {
                         const nextMap = { ...effectiveCategoryBudgetMap };

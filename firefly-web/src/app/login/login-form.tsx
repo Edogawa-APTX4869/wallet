@@ -314,6 +314,7 @@ export function LoginForm() {
                   />
                   {normalizedTokenLen > 0 && (
                     <button
+                      data-compact-control="true"
                       type="button"
                       onClick={handleClearToken}
                       aria-label="Clear token"
@@ -324,6 +325,7 @@ export function LoginForm() {
                     </button>
                   )}
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => setShowToken((v) => !v)}
                     aria-label={showToken ? "Hide token" : "Show token"}
@@ -337,6 +339,7 @@ export function LoginForm() {
                     )}
                   </button>
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={handlePasteToken}
                     aria-label="Paste token from clipboard"

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
-import { Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { Category, SpentEntry } from "@/lib/firefly/types";
 import { buildCategoryTree, formatCategoryName } from "@/components/category-cascade";
@@ -285,7 +285,7 @@ export function CategoriesClient() {
         </Card>
       ) : (
         <div className="flex flex-col gap-4">
-          {tree.map((group) => {
+          {tree.map((group, groupIndex) => {
             const parentRes = group.parentResource;
             const allSpent = mergeTotals([
               parentRes?.attributes.spent ?? [],
@@ -358,9 +358,10 @@ export function CategoriesClient() {
                     </form>
                   ) : (
                     <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
-                      {/* Drag handle */}
+                      {/* Desktop drag handle */}
                       <button
                         type="button"
+                        data-compact-control="true"
                         draggable
                         onDragStart={(e) => {
                           e.dataTransfer.effectAllowed = "move";
@@ -373,14 +374,49 @@ export function CategoriesClient() {
                         }}
                         aria-label={`Drag to reorder ${group.parent}`}
                         title="Drag to reorder category"
-                        className="flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted/70 hover:bg-surface-2 hover:text-fg active:cursor-grabbing"
+                        className="hidden sm:flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted/70 hover:bg-surface-2 hover:text-fg active:cursor-grabbing"
                       >
                         <GripVertical className="size-4" />
                       </button>
 
+                      {/* Touch-friendly reorder buttons (mobile / coarse pointer) */}
+                      {tree.length > 1 && (
+                        <div className="flex sm:hidden flex-col gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            disabled={groupIndex === 0}
+                            onClick={() => {
+                              if (groupIndex > 0) {
+                                moveCategory(group.parent, tree[groupIndex - 1].parent);
+                              }
+                            }}
+                            aria-label={`Move ${group.parent} up`}
+                            className="flex size-5 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30"
+                          >
+                            <ArrowUp className="size-3" aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            disabled={groupIndex === tree.length - 1}
+                            onClick={() => {
+                              if (groupIndex < tree.length - 1) {
+                                moveCategory(group.parent, tree[groupIndex + 1].parent);
+                              }
+                            }}
+                            aria-label={`Move ${group.parent} down`}
+                            className="flex size-5 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30"
+                          >
+                            <ArrowDown className="size-3" aria-hidden />
+                          </button>
+                        </div>
+                      )}
+
                       {/* Collapse / Expand toggle */}
                       <button
                         type="button"
+                        data-compact-control="true"
                         onClick={() => toggleCollapse(group.parent)}
                         aria-label={isCollapsed ? `Expand ${group.parent}` : `Collapse ${group.parent}`}
                         aria-expanded={!isCollapsed}

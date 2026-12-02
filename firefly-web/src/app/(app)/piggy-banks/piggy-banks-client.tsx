@@ -268,13 +268,13 @@ export function PiggyBanksClient() {
 
                 <Progress value={pct} tone={pct >= 100 ? "success" : "primary"} />
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Input
                     inputMode="decimal"
                     value={adjustDelta[p.id] ?? ""}
                     onChange={(e) => setAdjustDelta((d) => ({ ...d, [p.id]: e.target.value }))}
                     placeholder={`Amount (${a.currency_code})`}
-                    className="h-9 flex-1 text-xs"
+                    className="h-9 min-w-[120px] flex-1 text-base md:text-xs"
                   />
                   <Button
                     size="sm"

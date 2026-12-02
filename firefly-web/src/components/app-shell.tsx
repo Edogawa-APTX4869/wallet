@@ -741,6 +741,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
                 Wallet
               </Link>
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={toggleDesktopSidebar}
                 aria-label="Collapse side menu"

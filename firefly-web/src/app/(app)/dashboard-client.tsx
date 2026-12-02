@@ -200,6 +200,7 @@ export function AccountsSectionHeader({
       <div className="flex items-center gap-1.5">
         {selectedCount > 0 && onSelectAll && (
           <button
+            data-compact-control="true"
             type="button"
             onClick={onSelectAll}
             className="rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-primary-soft/40 transition-colors"
@@ -2754,7 +2755,7 @@ function DashboardCardShell({
                   <Select
                     value={String(card.periodDays)}
                     onChange={(e) => onUpdate({ periodDays: Number(e.target.value) as 7 | 30 | 90 })}
-                    className="h-9 min-w-[125px] w-auto pl-2.5 pr-7 text-xs font-medium"
+                    className="h-9 min-w-[125px] w-auto pl-2.5 pr-7 text-base md:text-xs font-medium"
                   >
                     <option value="7">Last 7 days</option>
                     <option value="30">Last 30 days</option>
@@ -2769,7 +2770,7 @@ function DashboardCardShell({
                   <Select
                     value={String(card.recordLimit)}
                     onChange={(e) => onUpdate({ recordLimit: Number(e.target.value) })}
-                    className="h-9 min-w-[72px] w-auto pl-2.5 pr-6 text-xs font-medium"
+                    className="h-9 min-w-[72px] w-auto pl-2.5 pr-6 text-base md:text-xs font-medium"
                   >
                     <option value="5">5</option>
                     <option value="8">8</option>
@@ -2783,7 +2784,7 @@ function DashboardCardShell({
                 <Select
                   value={String(card.span ?? entry?.defaultSpan ?? 1)}
                   onChange={(e) => onUpdate({ span: Number(e.target.value) as 1 | 2 })}
-                  className="h-9 min-w-[145px] w-auto pl-2.5 pr-7 text-xs font-medium"
+                  className="h-9 min-w-[145px] w-auto pl-2.5 pr-7 text-base md:text-xs font-medium"
                 >
                   <option value="1">1 col (Half)</option>
                   <option value="2">2 cols (Full)</option>

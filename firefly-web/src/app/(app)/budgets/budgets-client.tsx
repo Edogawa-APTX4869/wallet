@@ -457,7 +457,7 @@ export function BudgetsClient() {
                   value={availAmount}
                   onChange={(e) => setAvailAmount(e.target.value)}
                   placeholder={`Pool in ${summary.code}`}
-                  className="h-8 text-xs"
+                  className="h-9 sm:h-8 text-base md:text-xs"
                   autoFocus
                 />
                 <Button type="submit" size="sm" loading={availMut.isPending} className="h-8 px-2.5 text-xs">
@@ -547,6 +547,7 @@ export function BudgetsClient() {
               {summary.overspentRow && rows.length >= 2 && (
                 <button
                   type="button"
+                  data-compact-control="true"
                   onClick={() =>
                     setTransferState({
                       open: true,
@@ -603,7 +604,7 @@ export function BudgetsClient() {
                       >
                         <span className="truncate">{r.name}</span>
                         <ChevronRight
-                          className="size-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="size-3.5 shrink-0 text-muted opacity-60 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                           aria-hidden
                         />
                       </Link>
@@ -781,6 +782,7 @@ export function BudgetsClient() {
                             <button
                               key={slice.id}
                               type="button"
+                              data-compact-control="true"
                               onClick={() => openInlineLimitEditor(r, slice.id)}
                               className={cn(
                                 "!min-h-0 !min-w-0 flex items-center justify-between gap-2 rounded-md px-1.5 py-1.5 text-left transition hover:bg-surface-2",

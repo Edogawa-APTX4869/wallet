@@ -1049,6 +1049,7 @@ export function TransactionsClient() {
           </span>
           {overview.topCategory && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() =>
                 setFilters((f) => ({
@@ -1073,6 +1074,7 @@ export function TransactionsClient() {
           )}
           {overview.topPayee && (
             <button
+              data-compact-control="true"
               type="button"
               onClick={() =>
                 setFilters((f) => ({
@@ -1127,6 +1129,7 @@ export function TransactionsClient() {
         {assetAccounts.length > 0 && (
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
             <button
+              data-compact-control="true"
               type="button"
               onClick={() => {
                 setFilters((f) => ({ ...f, accountId: "" }));
@@ -1146,6 +1149,7 @@ export function TransactionsClient() {
 
             {assetAccounts.some((a) => a.attributes.include_net_worth === false) && (
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={() => {
                   setFilters((f) => ({ ...f, accountId: "" }));
@@ -1167,6 +1171,7 @@ export function TransactionsClient() {
               const selected = perspectiveAccountId === acc.id;
               return (
                 <button
+                  data-compact-control="true"
                   key={acc.id}
                   type="button"
                   onClick={() => {
@@ -1203,6 +1208,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Type: {filters.type === "withdrawal" ? "Expenses" : filters.type === "deposit" ? "Income" : "Transfers"}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear type filter"
                   onClick={() => setFilters((f) => ({ ...f, type: "" }))}
@@ -1216,6 +1222,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Account: {activeAccountObj.attributes.name}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear account filter"
                   onClick={() => {
@@ -1234,6 +1241,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Payee: {filters.payee.trim()}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear payee filter"
                   onClick={() => setFilters((f) => ({ ...f, payee: "" }))}
@@ -1247,6 +1255,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Category: {filters.category === "__none__" ? "Uncategorized" : filters.category.replace(/\s*:\s*/g, " › ")}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear category filter"
                   onClick={() => setFilters((f) => ({ ...f, category: "" }))}
@@ -1260,6 +1269,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Budget: {filters.budget === "__none__" ? "Unbudgeted" : filters.budget}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear budget filter"
                   onClick={() => setFilters((f) => ({ ...f, budget: "" }))}
@@ -1273,6 +1283,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Tag: {filters.tag === "__none__" ? "No tags" : filters.tag === "__any__" ? "Any tagged" : `#${filters.tag}`}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear tag filter"
                   onClick={() => setFilters((f) => ({ ...f, tag: "" }))}
@@ -1286,6 +1297,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Dates: {filters.dateAfter || "…"} → {filters.dateBefore || "…"}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear date range filter"
                   onClick={() => setFilters((f) => ({ ...f, dateAfter: "", dateBefore: "" }))}
@@ -1299,6 +1311,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Amount: {filters.amountMore.trim() || "0"} – {filters.amountLess.trim() || "∞"}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear amount filter"
                   onClick={() => setFilters((f) => ({ ...f, amountMore: "", amountLess: "" }))}
@@ -1312,6 +1325,7 @@ export function TransactionsClient() {
               <Badge tone="primary" className="gap-1 pr-1">
                 Search: &ldquo;{filters.text.trim()}&rdquo;
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Clear search text"
                   onClick={() => setFilters((f) => ({ ...f, text: "" }))}
@@ -1330,6 +1344,7 @@ export function TransactionsClient() {
                     ? "Highest amount"
                     : "Lowest amount"}
                 <button
+                  data-compact-control="true"
                   type="button"
                   aria-label="Reset sort order"
                   onClick={() => setSortBy("date_desc")}
@@ -1361,6 +1376,7 @@ export function TransactionsClient() {
             <div className="flex items-center gap-1.5">
               {(hasLocalFilters || sortBy !== "date_desc") && (
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => {
                     setFilters(EMPTY_FILTERS);
@@ -1373,6 +1389,7 @@ export function TransactionsClient() {
                 </button>
               )}
               <button
+                data-compact-control="true"
                 type="button"
                 aria-label="Close filters"
                 onClick={() => setShowFilters(false)}
@@ -1428,6 +1445,7 @@ export function TransactionsClient() {
                   },
                 ].map((preset) => (
                   <button
+                    data-compact-control="true"
                     key={preset.label}
                     type="button"
                     aria-pressed={preset.active}
@@ -1452,7 +1470,7 @@ export function TransactionsClient() {
                   id={`${filterId}-sort`}
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as TransactionSortOption)}
-                  className="h-9 w-40 text-xs"
+                  className="h-9 w-40 text-base md:text-xs"
                 >
                   <option value="date_desc">Newest first</option>
                   <option value="date_asc">Oldest first</option>

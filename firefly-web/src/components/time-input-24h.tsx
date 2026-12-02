@@ -329,6 +329,7 @@ export function TimeInput24h({
                     const active = h === selectedHour;
                     return (
                       <button
+                        data-compact-control="true"
                         key={h}
                         type="button"
                         data-active={active ? "true" : undefined}
@@ -359,6 +360,7 @@ export function TimeInput24h({
                     const active = m === selectedMinute;
                     return (
                       <button
+                        data-compact-control="true"
                         key={m}
                         type="button"
                         data-active={active ? "true" : undefined}
@@ -380,6 +382,7 @@ export function TimeInput24h({
 
             <div className="mt-2 flex items-center justify-between gap-2 border-t border-border pt-2">
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={() => {
                   commitTime(isoTime(new Date()));
@@ -390,6 +393,7 @@ export function TimeInput24h({
                 Now
               </button>
               <button
+                data-compact-control="true"
                 type="button"
                 onClick={() => setOpen(false)}
                 className="!min-h-0 !min-w-0 rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-primary-fg hover:opacity-90 transition-opacity"
@@ -443,6 +447,7 @@ export function TimeInput24h({
         )}
       />
       <button
+        data-compact-control="true"
         type="button"
         disabled={disabled}
         onClick={togglePicker}

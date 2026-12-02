@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
   ArrowDownLeft,
@@ -13,8 +13,10 @@ import {
   ChevronDown,
   ChevronUp,
   CreditCard,
+  HandHeart,
   Landmark,
   Plus,
+  RotateCcw,
   Search,
   Store,
   Wallet,
@@ -25,7 +27,11 @@ import type { Account, Category, Resource } from "@/lib/firefly/types";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import {
   buildLiabilityActionHref,
+  buildLiabilityUpdatePayload,
+  countAccountsByStatus,
+  filterAccountsByStatus,
   isLiabilityAccount,
+  type AccountStatusFilter,
   type LiabilityCategoryPrefs,
 } from "@/lib/liability-actions";
 import { companionFetch } from "@/lib/offline-sync";
@@ -33,6 +39,8 @@ import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks"
 import { cn, formatDate, isoDate } from "@/lib/utils";
 import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { CreateAccountModal } from "@/components/create-account-modal";
+import { ForgiveLoanModal } from "@/components/forgive-loan-modal";
+import { useToast } from "@/components/providers";
 import { accountHref } from "@/lib/native-wallet";
 import { formatAccountRole } from "./[id]/account-detail-client";
 import { AnimatedTabs, Badge, Button, Card, EmptyState, ErrorBox, Input, Money, PageHeader, Skeleton } from "@/components/ui";
@@ -71,19 +79,38 @@ export function AccountsClient() {
     },
     staleTime: 60_000,
   });
+  const qc = useQueryClient();
+  const toast = useToast();
   const searchParams = useSearchParams();
   const router = useRouter();
   const rawTab = searchParams.get("tab") as GroupKey | null;
   const tab: GroupKey = GROUPS.some((g) => g.key === rawTab) ? (rawTab as GroupKey) : "asset";
   const setTab = (next: GroupKey) => router.replace(`/accounts?tab=${next}`, { scroll: false });
+  const rawStatus = searchParams.get("status") as AccountStatusFilter | null;
+  const [statusFilter, setStatusFilter] = useState<AccountStatusFilter>(
+    rawStatus === "inactive" || rawStatus === "all" ? rawStatus : "active",
+  );
   const [search, setSearch] = useState("");
   const createFromQuery = searchParams.get("create") === "1" || searchParams.get("create") === "true";
   const [createOpen, setCreateOpen] = useState(false);
   const [createTypeOverride, setCreateTypeOverride] = useState<string | null>(null);
   const [createRoleOverride, setCreateRoleOverride] = useState<string | undefined>(undefined);
+  const [forgiveAccount, setForgiveAccount] = useState<Resource<Account> | null>(null);
   const [assetViewMode, setAssetViewMode] = useState<"grouped" | "grid">("grouped");
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({
     archived: true,
+  });
+
+  const reopenMut = useMutation({
+    mutationFn: (acc: Resource<Account>) =>
+      api.updateAccount(acc.id, buildLiabilityUpdatePayload(acc, { active: true })),
+    onSuccess: (_res, acc) => {
+      toast(`Reopened ${acc.attributes.name}`, "success");
+      qc.invalidateQueries({ queryKey: ["accounts"] });
+      qc.invalidateQueries({ queryKey: ["account", acc.id] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => toast((err as Error).message || "Could not reopen account", "error"),
   });
 
   const isCreateOpen = createOpen || createFromQuery;
@@ -114,7 +141,7 @@ export function AccountsClient() {
   }, []);
 
   const currentGroup = GROUPS.find((g) => g.key === tab) ?? GROUPS[0];
-  const filtered = useMemo(() => {
+  const groupAccounts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (accountsQ.data ?? [])
       .filter((a) => currentGroup.types.has(a.attributes.type))
@@ -127,6 +154,13 @@ export function AccountsClient() {
       );
   }, [accountsQ.data, currentGroup, search]);
 
+  const statusCounts = useMemo(() => countAccountsByStatus(groupAccounts), [groupAccounts]);
+
+  const filtered = useMemo(
+    () => filterAccountsByStatus(groupAccounts, statusFilter),
+    [groupAccounts, statusFilter],
+  );
+
   const codes = useMemo(
     () => filtered.map((a) => a.attributes.currency_code || "").filter(Boolean),
     [filtered],
@@ -138,7 +172,7 @@ export function AccountsClient() {
   const totalsByCurrency = useMemo(() => {
     const m = new Map<string, { code: string; decimals: number; symbol?: string | null; sum: Decimal }>();
     for (const a of filtered) {
-      if (a.attributes.active === false) continue;
+      if (statusFilter !== "inactive" && a.attributes.active === false) continue;
       const code = a.attributes.currency_code || "";
       if (!code) continue;
       const cur = m.get(code) ?? {
@@ -151,7 +185,7 @@ export function AccountsClient() {
       m.set(code, cur);
     }
     return [...m.values()];
-  }, [filtered]);
+  }, [filtered, statusFilter]);
 
   // Categorize asset accounts into Wallet-style collapsible accordion groups
   const assetCategories = useMemo(() => {
@@ -253,33 +287,67 @@ export function AccountsClient() {
           ariaLabel="Account groups"
         />
 
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search accounts…"
-            aria-label="Search accounts"
-            className={cn("pl-9", search && "pr-9")}
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-              className="absolute top-1/2 right-2.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted transition-all hover:bg-surface-2 hover:text-fg active:scale-90"
-            >
-              <X className="size-3.5" aria-hidden />
-            </button>
-          )}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div
+            role="group"
+            aria-label="Filter accounts by status"
+            className="flex items-center gap-0.5 rounded-xl border border-border bg-surface-2 p-0.5 text-xs"
+          >
+            {(
+              [
+                { key: "active", label: "Active", count: statusCounts.active },
+                { key: "inactive", label: "Inactive", count: statusCounts.inactive },
+                { key: "all", label: "All", count: statusCounts.all },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                data-compact-control="true"
+                aria-pressed={statusFilter === opt.key}
+                onClick={() => setStatusFilter(opt.key)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer",
+                  statusFilter === opt.key ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
+                )}
+              >
+                <span>{opt.label}</span>
+                <span className="text-[11px] font-mono opacity-75">{opt.count}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
+            <Input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search accounts…"
+              aria-label="Search accounts"
+              className={cn("pl-9 text-base md:text-sm", search && "pr-9")}
+            />
+            {search && (
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted transition-all hover:bg-surface-2 hover:text-fg active:scale-90"
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {totalsByCurrency.length > 0 && (tab === "asset" || tab === "liabilities") && (
-        <div key={`totals-${tab}`} className="animate-tab-enter flex flex-wrap items-center justify-between gap-2">
+        <div key={`totals-${tab}-${statusFilter}`} className="animate-tab-enter flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-muted">Active totals:</span>
+            <span className="text-xs font-medium text-muted">
+              {statusFilter === "inactive" ? "Inactive totals:" : "Active totals:"}
+            </span>
             {totalsByCurrency.map((t) => (
               <Badge key={t.code} tone="primary" className="px-2.5 py-1 text-xs transition-transform hover:scale-105 select-none">
                 <Money animated amount={t.sum.toString()} code={t.code} decimals={t.decimals} symbol={t.symbol} />
@@ -287,10 +355,11 @@ export function AccountsClient() {
             ))}
           </div>
 
-          {tab === "asset" && (
+          {tab === "asset" && statusFilter !== "inactive" && (
             <div className="flex items-center gap-1 rounded-xl border border-border bg-surface-2 p-0.5 text-xs">
               <button
                 type="button"
+                data-compact-control="true"
                 onClick={() => setAssetViewMode("grouped")}
                 className={cn(
                   "rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer",
@@ -301,6 +370,7 @@ export function AccountsClient() {
               </button>
               <button
                 type="button"
+                data-compact-control="true"
                 onClick={() => setAssetViewMode("grid")}
                 className={cn(
                   "rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer",
@@ -323,14 +393,37 @@ export function AccountsClient() {
           <Skeleton className="h-32" />
         </div>
       ) : filtered.length === 0 ? (
-        <div key={`empty-${tab}`} className="animate-tab-enter">
-          <EmptyState title={`No ${currentGroup.label.toLowerCase()} found`}>
-            <Button size="sm" onClick={() => openCreateWithRole(tab)} className="mt-2">
-              <Plus className="size-4" aria-hidden /> New account
-            </Button>
+        <div key={`empty-${tab}-${statusFilter}`} className="animate-tab-enter">
+          <EmptyState
+            title={
+              statusFilter === "inactive"
+                ? `No inactive ${currentGroup.label.toLowerCase()} found`
+                : statusFilter === "active"
+                  ? `No active ${currentGroup.label.toLowerCase()} found`
+                  : `No ${currentGroup.label.toLowerCase()} found`
+            }
+          >
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+              {statusFilter === "inactive" ? (
+                <Button size="sm" variant="secondary" onClick={() => setStatusFilter("active")}>
+                  Show active accounts
+                </Button>
+              ) : (
+                <>
+                  <Button size="sm" onClick={() => openCreateWithRole(tab)}>
+                    <Plus className="size-4" aria-hidden /> New account
+                  </Button>
+                  {statusFilter === "active" && statusCounts.inactive > 0 && (
+                    <Button size="sm" variant="secondary" onClick={() => setStatusFilter("inactive")}>
+                      View {statusCounts.inactive} inactive
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
           </EmptyState>
         </div>
-      ) : tab === "asset" && assetViewMode === "grouped" ? (
+      ) : tab === "asset" && assetViewMode === "grouped" && statusFilter !== "inactive" ? (
         <div key="asset-accordions" className="animate-tab-enter flex flex-col gap-4">
           {assetCategories.map((cat) => {
             const isCollapsed = Boolean(collapsedCategories[cat.key]);
@@ -393,6 +486,7 @@ export function AccountsClient() {
                     {!cat.isArchived && (
                       <div className="px-4 py-2.5 bg-surface-2/30">
                         <button
+                          data-compact-control="true"
                           type="button"
                           onClick={() => openCreateWithRole("asset", cat.defaultRole)}
                           className="flex w-full items-center justify-between text-xs sm:text-sm font-semibold text-primary hover: opacity-90 transition cursor-pointer py-0.5"
@@ -427,7 +521,7 @@ export function AccountsClient() {
           </div>
         </div>
       ) : (
-        <div key={`grid-${tab}`} className="animate-tab-enter grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
+        <div key={`grid-${tab}-${statusFilter}`} className="animate-tab-enter grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
           {filtered.map((acc) => (
             <AccountCard
               key={acc.id}
@@ -439,6 +533,9 @@ export function AccountsClient() {
               }
               liabilityPrefs={dashboardPrefsQ.data?.liabilityCategories}
               categories={categoriesQ.data}
+              onForgive={setForgiveAccount}
+              onReopen={(item) => reopenMut.mutate(item)}
+              isReopening={reopenMut.isPending && reopenMut.variables?.id === acc.id}
             />
           ))}
         </div>
@@ -449,6 +546,14 @@ export function AccountsClient() {
         onClose={handleCloseCreate}
         initialType={createTypeOverride ?? tab}
         initialRole={createRoleOverride}
+      />
+
+      <ForgiveLoanModal
+        open={Boolean(forgiveAccount)}
+        account={forgiveAccount}
+        onClose={() => setForgiveAccount(null)}
+        liabilityPrefs={dashboardPrefsQ.data?.liabilityCategories}
+        categories={categoriesQ.data}
       />
     </div>
   );
@@ -461,6 +566,9 @@ function AccountCard({
   rateToPrimary,
   liabilityPrefs,
   categories,
+  onForgive,
+  onReopen,
+  isReopening,
 }: {
   acc: Resource<Account>;
   primaryCode?: string;
@@ -468,6 +576,9 @@ function AccountCard({
   rateToPrimary?: string;
   liabilityPrefs?: Partial<LiabilityCategoryPrefs> | null;
   categories?: Array<Resource<Category>>;
+  onForgive?: (acc: Resource<Account>) => void;
+  onReopen?: (acc: Resource<Account>) => void;
+  isReopening?: boolean;
 }) {
   const router = useRouter();
   const a = acc.attributes;
@@ -478,6 +589,7 @@ function AccountCard({
     isForeign && rateToPrimary ? new Decimal(bal).mul(rateToPrimary).toFixed(primaryDecimals) : null;
   const isLiab = isLiabilityAccount(acc);
   const isCredit = a.liability_direction === "credit";
+  const isInactive = a.active === false;
 
   return (
     <Card
@@ -490,7 +602,10 @@ function AccountCard({
           router.push(accountHref(acc.id));
         }
       }}
-      className="group card-hover-spring flex h-full flex-col justify-between gap-3 cursor-pointer hover:border-primary/50 hover:shadow-md"
+      className={cn(
+        "group card-hover-spring flex h-full flex-col justify-between gap-3 cursor-pointer hover:border-primary/50 hover:shadow-md",
+        isInactive && "opacity-85",
+      )}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -516,7 +631,7 @@ function AccountCard({
               {isCredit ? "Owed to me" : "I owe"}
             </Badge>
           )}
-          {a.active === false && <Badge tone="warning">Inactive</Badge>}
+          {isInactive && <Badge tone="warning">Inactive</Badge>}
           {a.currency_code && <Badge tone="neutral">{a.currency_code}</Badge>}
         </div>
       </div>
@@ -554,58 +669,93 @@ function AccountCard({
           <div
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-1.5 border-t border-border/60 pt-2.5"
+            className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5"
           >
-            <Link
-              href={buildLiabilityActionHref({
-                account: acc,
-                action: "repay",
-                prefs: liabilityPrefs,
-                categories,
-              })}
-              className={cn(
-                "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95",
-                isCredit
-                  ? "border-success/35 bg-success-soft/60 text-success hover:bg-success-soft"
-                  : "border-primary/35 bg-primary-soft/60 text-primary hover:bg-primary-soft",
-              )}
-              title={
-                isCredit
-                  ? `Record repayment from ${a.name} into your account (Income)`
-                  : `Record payment from your account towards ${a.name} (Expense)`
-              }
-            >
-              {isCredit ? (
-                <>
-                  <ArrowDownLeft className="size-3.5 shrink-0" aria-hidden />
-                  <span>They paid me</span>
-                </>
-              ) : (
-                <>
-                  <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-                  <span>I&apos;m paying</span>
-                </>
-              )}
-            </Link>
+            {isInactive ? (
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted">Closed loan</span>
+                {onReopen && (
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    disabled={isReopening}
+                    onClick={() => onReopen(acc)}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-border bg-surface-2/80 px-2.5 py-1.5 text-xs font-semibold text-fg hover:bg-surface-2 transition active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="size-3.5 shrink-0" aria-hidden />
+                    <span>{isReopening ? "Reopening…" : "Reopen"}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <Link
+                  href={buildLiabilityActionHref({
+                    account: acc,
+                    action: "repay",
+                    prefs: liabilityPrefs,
+                    categories,
+                  })}
+                  data-compact-control="true"
+                  className={cn(
+                    "inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95",
+                    isCredit
+                      ? "border-success/35 bg-success-soft/60 text-success hover:bg-success-soft"
+                      : "border-primary/35 bg-primary-soft/60 text-primary hover:bg-primary-soft",
+                  )}
+                  title={
+                    isCredit
+                      ? `Record repayment from ${a.name} into your account (Income)`
+                      : `Record payment from your account towards ${a.name} (Expense)`
+                  }
+                >
+                  {isCredit ? (
+                    <>
+                      <ArrowDownLeft className="size-3.5 shrink-0" aria-hidden />
+                      <span>They paid me</span>
+                    </>
+                  ) : (
+                    <>
+                      <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+                      <span>I&apos;m paying</span>
+                    </>
+                  )}
+                </Link>
 
-            <Link
-              href={buildLiabilityActionHref({
-                account: acc,
-                action: "advance",
-                prefs: liabilityPrefs,
-                categories,
-                prefillAmount: false,
-              })}
-              className="inline-flex items-center justify-center gap-1 rounded-xl border border-border bg-surface-2/70 px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-2 transition active:scale-95"
-              title={
-                isCredit
-                  ? `Lend more money to ${a.name} (Expense)`
-                  : `Record borrowing more from ${a.name} (Income)`
-              }
-            >
-              <Plus className="size-3 shrink-0" aria-hidden />
-              <span>{isCredit ? "Lend" : "Borrow"}</span>
-            </Link>
+                <Link
+                  href={buildLiabilityActionHref({
+                    account: acc,
+                    action: "advance",
+                    prefs: liabilityPrefs,
+                    categories,
+                    prefillAmount: false,
+                  })}
+                  data-compact-control="true"
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-border bg-surface-2/70 px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-2 transition active:scale-95"
+                  title={
+                    isCredit
+                      ? `Lend more money to ${a.name} (Expense)`
+                      : `Record borrowing more from ${a.name} (Income)`
+                  }
+                >
+                  <Plus className="size-3 shrink-0" aria-hidden />
+                  <span>{isCredit ? "Lend" : "Borrow"}</span>
+                </Link>
+
+                {isCredit && onForgive && (
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => onForgive(acc)}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-warning/35 bg-warning-soft/60 px-2.5 py-1.5 text-xs font-semibold text-warning hover:bg-warning-soft transition active:scale-95 cursor-pointer"
+                    title={`Forgive (write off) lent loan to ${a.name}`}
+                  >
+                    <HandHeart className="size-3.5 shrink-0" aria-hidden />
+                    <span>Forgive</span>
+                  </button>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>

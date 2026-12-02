@@ -662,6 +662,7 @@ export function EditTransactionModal({
                       <div className="flex flex-wrap gap-1.5">
                         {splits.map((sp, idx) => (
                           <button
+                            data-compact-control="true"
                             key={sp.transaction_journal_id ?? idx}
                             type="button"
                             onClick={() => switchSplit(idx)}
@@ -755,6 +756,7 @@ export function EditTransactionModal({
                       <span className="text-xs font-medium text-muted">Quick add:</span>
                       {[10, 25, 50, 100, 500].map((delta) => (
                         <button
+                          data-compact-control="true"
                           key={delta}
                           type="button"
                           onClick={() =>
@@ -1156,7 +1158,7 @@ export function EditTransactionModal({
                         value={draft.notes}
                         onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
                         placeholder="Optional notes or memos…"
-                        className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+                        className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-base md:text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
                       />
                     )}
                   </Field>

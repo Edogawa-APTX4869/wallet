@@ -315,10 +315,10 @@ function RulesSection() {
       <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-surface p-3 text-xs shadow-2xs">
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Test / Run From">
-            {(id) => <Input id={id} type="date" value={execStart} onChange={(e) => setExecStart(e.target.value)} className="h-9 text-xs" />}
+            {(id) => <Input id={id} type="date" value={execStart} onChange={(e) => setExecStart(e.target.value)} className="h-9 text-base md:text-xs" />}
           </Field>
           <Field label="To">
-            {(id) => <Input id={id} type="date" value={execEnd} onChange={(e) => setExecEnd(e.target.value)} className="h-9 text-xs" />}
+            {(id) => <Input id={id} type="date" value={execEnd} onChange={(e) => setExecEnd(e.target.value)} className="h-9 text-base md:text-xs" />}
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1370,6 +1370,7 @@ function QuickPayModal({
                 <span className="text-muted">Presets:</span>
                 {minAmt && (
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => setAmount(minAmt)}
                     className="rounded-md bg-surface-2 px-2 py-0.5 font-medium hover:bg-surface-3 transition cursor-pointer"
@@ -1379,6 +1380,7 @@ function QuickPayModal({
                 )}
                 {hasRange && maxAmt && (
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={() => setAmount(maxAmt)}
                     className="rounded-md bg-surface-2 px-2 py-0.5 font-medium hover:bg-surface-3 transition cursor-pointer"
@@ -1387,6 +1389,7 @@ function QuickPayModal({
                   </button>
                 )}
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => handleAdjustAmount(1)}
                   className="rounded-md bg-surface-2 px-2 py-0.5 font-medium hover:bg-surface-3 transition cursor-pointer"
@@ -1394,6 +1397,7 @@ function QuickPayModal({
                   +1
                 </button>
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => handleAdjustAmount(5)}
                   className="rounded-md bg-surface-2 px-2 py-0.5 font-medium hover:bg-surface-3 transition cursor-pointer"
@@ -1401,6 +1405,7 @@ function QuickPayModal({
                   +5
                 </button>
                 <button
+                  data-compact-control="true"
                   type="button"
                   onClick={() => handleAdjustAmount(10)}
                   className="rounded-md bg-surface-2 px-2 py-0.5 font-medium hover:bg-surface-3 transition cursor-pointer"
@@ -1454,6 +1459,7 @@ function QuickPayModal({
 
         <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-2">
           <button
+            data-compact-control="true"
             type="button"
             onClick={handleOpenFullForm}
             className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline py-1 cursor-pointer"
