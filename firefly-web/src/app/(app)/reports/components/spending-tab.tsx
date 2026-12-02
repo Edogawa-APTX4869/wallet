@@ -235,7 +235,7 @@ export function SpendingTab({
             ) : spendingData.categories.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted">No expenses in this period.</div>
             ) : (
-              <div className="relative size-64">
+              <div data-no-swipe="true" className="relative size-60 sm:size-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Tooltip content={<DonutTooltip primaryCode={primaryCode} />} />
@@ -326,24 +326,25 @@ export function SpendingTab({
                     defaultIcon="Store"
                     defaultColor={cat.color}
                     size="sm"
+                    editable={false}
                   />
-                  <div className="truncate">
+                  <div className="min-w-0 truncate">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-fg group-hover:text-primary transition-colors">
+                      <span className="truncate text-sm font-semibold text-fg group-hover:text-primary transition-colors">
                         {cat.name}
                       </span>
-                      <Badge tone="neutral" className="text-[10px] font-mono">
+                      <Badge tone="neutral" className="shrink-0 text-[10px] font-mono">
                         {cat.percentage}%
                       </Badge>
                     </div>
-                    <span className="text-[11px] text-muted">
+                    <span className="block truncate text-[11px] text-muted">
                       Daily average: {formatMoney(cat.dailyAvg.toFixed(primaryDecimals), primaryCode, primaryDecimals)}/day
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
-                  <span className="font-mono text-sm font-bold text-fg">
+                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                  <span className="font-mono text-xs sm:text-sm font-bold text-fg">
                     {formatMoney(cat.amount.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
                   </span>
                   <ChevronRight className="size-4 text-muted group-hover:text-primary transition-colors" />
@@ -366,7 +367,7 @@ export function SpendingTab({
         {topPayees.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted">No merchant records available in this range.</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div data-no-swipe="true" className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border text-muted">
                 <tr>

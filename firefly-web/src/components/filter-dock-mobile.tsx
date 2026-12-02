@@ -109,7 +109,8 @@ export function MobileFilterDock({
         {/* Floating Dock Handle '—' */}
         <div
           onClick={() => setExpanded((v) => !v)}
-          className="flex cursor-pointer items-center justify-center pb-2 pt-0.5"
+          data-compact-control="true"
+          className="flex cursor-pointer items-center justify-center py-2 -mt-1"
           role="button"
           tabIndex={0}
           aria-label={expanded ? "Collapse filter dock" : "Expand filter dock"}

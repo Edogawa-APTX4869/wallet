@@ -100,6 +100,46 @@ export function evaluateSwipeSnap(
   return "bounce";
 }
 
+/**
+ * Returns true when a touch starts inside the left or right Android/iOS system
+ * edge-back gesture zone so horizontal widget swipes never fight OS navigation.
+ */
+export function isEdgeSwipeZone(
+  clientX: number,
+  viewportWidth: number,
+  edgeThresholdPx = 24,
+): boolean {
+  if (!Number.isFinite(clientX) || !Number.isFinite(viewportWidth) || viewportWidth <= 0) {
+    return false;
+  }
+  return clientX <= edgeThresholdPx || clientX >= viewportWidth - edgeThresholdPx;
+}
+
+/**
+ * Walks ancestors up to `stopAt` to detect horizontally scrollable containers
+ * (e.g. wide tables or scrollable pill strips) so native horizontal scrolling
+ * is never hijacked by SwipeableWidget.
+ */
+export function hasHorizontalScrollableAncestor(
+  el: HTMLElement | null,
+  stopAt: HTMLElement | null,
+): boolean {
+  if (typeof window === "undefined") return false;
+  let curr: HTMLElement | null = el;
+  while (curr && curr !== stopAt && curr !== document.body) {
+    const style = window.getComputedStyle(curr);
+    const overflowX = style.overflowX;
+    if (
+      (overflowX === "auto" || overflowX === "scroll") &&
+      curr.scrollWidth > curr.clientWidth + 2
+    ) {
+      return true;
+    }
+    curr = curr.parentElement;
+  }
+  return false;
+}
+
 export interface SwipePaginationDotsProps {
   total: number;
   activeIndex: number;
@@ -111,7 +151,7 @@ export interface SwipePaginationDotsProps {
 
 /**
  * Ultra-compact native widget pagination dots (inspired by iOS/OneUI Smart Stack widgets).
- * Appears subtly on touch/swipe/hover and fades out when idle.
+ * Remains subtly visible at rest so touch users discover swipeable views, and brightens on interaction.
  */
 export function SwipePaginationDots({
   total,
@@ -128,7 +168,7 @@ export function SwipePaginationDots({
       aria-label="View pagination"
       className={cn(
         "flex items-center justify-center gap-1 py-0.5 select-none transition-all duration-300 ease-out",
-        visible ? "opacity-90 translate-y-0" : "opacity-0 translate-y-0.5 pointer-events-none",
+        visible ? "opacity-95 translate-y-0" : "opacity-45 translate-y-0",
         className,
       )}
     >
@@ -153,10 +193,10 @@ export function SwipePaginationDots({
               minHeight: 0,
               width: "auto",
               height: "auto",
-              padding: "2px",
+              padding: "4px 3px",
               background: "transparent",
             }}
-            className="group/dot flex items-center justify-center p-0.5 !min-h-0 !min-w-0 focus:outline-none"
+            className="group/dot flex items-center justify-center !min-h-0 !min-w-0 focus:outline-none"
           >
             <span
               style={{
@@ -169,7 +209,7 @@ export function SwipePaginationDots({
                 "block h-1.5 rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
                 isActive
                   ? "w-3.5 bg-primary/90 shadow-[0_0_6px_rgba(99,102,241,0.45)]"
-                  : "w-1.5 bg-muted/35 group-hover/dot:bg-muted/65",
+                  : "w-1.5 bg-muted/45 group-hover/dot:bg-muted/75",
               )}
             />
           </button>
@@ -207,6 +247,7 @@ export function SwipeableWidget({
   disabled = false,
 }: SwipeableWidgetProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [dragState, setDragState] = useState<{
     isDragging: boolean;
     isRubberBanding: boolean;
@@ -231,6 +272,16 @@ export function SwipeableWidget({
       setTransitionState((prev) => ({ dir, gen: prev.gen + 1 }));
     }
   }, [activeIndex]);
+
+  // Replay lightweight directional slide animation without remounting the child tree
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !transitionState.dir || transitionState.gen === 0) return;
+    const cls = transitionState.dir === "next" ? "animate-swipe-next" : "animate-swipe-prev";
+    stage.classList.remove("animate-swipe-next", "animate-swipe-prev");
+    void stage.offsetWidth;
+    stage.classList.add(cls);
+  }, [transitionState]);
 
   const [dotsVisible, setDotsVisible] = useState(false);
   const dotsVisibleRef = useRef(false);
@@ -287,9 +338,14 @@ export function SwipeableWidget({
   const isIgnoredTarget = (target: EventTarget | null): boolean => {
     const el = target as HTMLElement | null;
     if (!el || typeof el.closest !== "function") return false;
-    return Boolean(
-      el.closest('input, select, textarea, [data-no-swipe], [data-pagination-dot], [aria-label="View pagination"]'),
-    );
+    if (
+      el.closest(
+        'input, select, textarea, [data-no-swipe], [data-pagination-dot], [aria-label="View pagination"], .recharts-wrapper, .recharts-surface',
+      )
+    ) {
+      return true;
+    }
+    return hasHorizontalScrollableAncestor(el, containerRef.current);
   };
 
   const clearContainerDragVars = useCallback(() => {
@@ -307,6 +363,9 @@ export function SwipeableWidget({
   const beginGesture = useCallback(
     (clientX: number, clientY: number, source: "touch" | "pointer", target: EventTarget | null) => {
       if (disabled || totalViews <= 1) return;
+      if (source === "touch" && typeof window !== "undefined" && isEdgeSwipeZone(clientX, window.innerWidth)) {
+        return;
+      }
       revealDotsBriefly();
       if (isIgnoredTarget(target)) return;
 
@@ -575,12 +634,8 @@ export function SwipeableWidget({
           </div>
         )}
         <div
-          key={`swipe-stage-${activeIndex}-${transitionState.gen}`}
-          className={cn(
-            "flex-1 flex flex-col min-h-0",
-            transitionState.dir === "next" && "animate-swipe-next",
-            transitionState.dir === "prev" && "animate-swipe-prev",
-          )}
+          ref={stageRef}
+          className="flex-1 flex flex-col min-h-0"
         >
           {children}
         </div>

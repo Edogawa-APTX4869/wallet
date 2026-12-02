@@ -324,6 +324,7 @@ export function TransactionRow({
           {onEdit ? (
             <button
               type="button"
+              data-compact-control="true"
               onClick={() => onEdit(group)}
               title="Edit transaction"
               className="max-w-full cursor-pointer truncate text-left hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded"
@@ -447,8 +448,9 @@ export function TransactionRow({
         {onEdit && (
           <button
             type="button"
+            data-compact-control="true"
             onClick={() => onEdit(group)}
-            className="rounded-lg p-1 text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className="flex size-8 sm:size-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
             title="Edit transaction"
             aria-label={`Edit ${first.description}`}
           >
@@ -457,7 +459,7 @@ export function TransactionRow({
         )}
         <Link
           href={buildDuplicateHref(first)}
-          className="rounded-lg p-1 text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          className="flex size-8 sm:size-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
           title="Duplicate transaction"
           aria-label={`Duplicate ${first.description}`}
         >
@@ -466,8 +468,9 @@ export function TransactionRow({
         {onDelete && (
           <button
             type="button"
+            data-compact-control="true"
             onClick={() => onDelete(group.id)}
-            className="rounded-lg p-1 text-muted hover:bg-danger-soft hover:text-danger active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className="flex size-8 sm:size-7 items-center justify-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
             title="Delete transaction"
             aria-label={`Delete ${first.description}`}
           >

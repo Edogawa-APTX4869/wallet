@@ -246,7 +246,7 @@ export function BalanceTab({
         </div>
 
         {/* Recharts spline Area Chart with smooth gradient fill and crosshair tooltip */}
-        <div className="h-72 w-full">
+        <div data-no-swipe="true" className="h-72 w-full">
           {isLoading ? (
             <Skeleton className="h-full w-full" />
           ) : chartPoints.length === 0 ? (
@@ -255,7 +255,7 @@ export function BalanceTab({
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartPoints} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <AreaChart data={chartPoints} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="balanceTrendGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.45} />
@@ -265,15 +265,24 @@ export function BalanceTab({
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="displayDate"
+                  minTickGap={24}
                   tick={{ fontSize: 11, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
+                  width={48}
                   tick={{ fontSize: 11, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(val) => formatMoney(val, primaryCode, 0)}
+                  tickFormatter={(val) => {
+                    const n = Number(val);
+                    if (!Number.isFinite(n)) return "";
+                    const abs = Math.abs(n);
+                    if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+                    if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+                    return String(Math.round(n));
+                  }}
                 />
                 <Tooltip
                   content={<BalanceTooltip primaryCode={primaryCode} />}

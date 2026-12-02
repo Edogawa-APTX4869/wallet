@@ -60,11 +60,11 @@ public class MainActivity extends BridgeActivity {
     "'@keyframes wallet-swipe-enter-prev{0%{opacity:0.15;transform:translate3d(-44px,0,0) scale(0.985);}100%{opacity:1;transform:translate3d(0,0,0) scale(1);}}'+" +
     "'.swipeable-card.wallet-anim-next>*,.animate-swipe-next{animation:wallet-swipe-enter-next 220ms cubic-bezier(0.22,1,0.36,1) both!important;will-change:transform,opacity!important;}'+" +
     "'.swipeable-card.wallet-anim-prev>*,.animate-swipe-prev{animation:wallet-swipe-enter-prev 220ms cubic-bezier(0.22,1,0.36,1) both!important;will-change:transform,opacity!important;}'+" +
-    "'[aria-label=\"View pagination\"]{display:flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;padding:2px 0!important;margin:2px 0 0 0!important;min-height:0!important;height:10px!important;opacity:0!important;pointer-events:none!important;transition:opacity 0.25s ease!important;}'+" +
-    "'[aria-label=\"View pagination\"].wallet-dots-visible{opacity:0.9!important;}'+" +
+    "'[aria-label=\"View pagination\"]{display:flex!important;align-items:center!important;justify-content:center!important;gap:4px!important;padding:2px 0!important;margin:2px 0 0 0!important;min-height:0!important;height:auto!important;opacity:0.45!important;pointer-events:auto!important;transition:opacity 0.25s ease!important;}'+" +
+    "'[aria-label=\"View pagination\"].wallet-dots-visible{opacity:0.95!important;pointer-events:auto!important;}'+" +
     "'[aria-label=\"View pagination\"] button,[aria-label=\"View pagination\"] [role=\"tab\"]{min-width:0!important;min-height:0!important;width:5px!important;height:5px!important;padding:0!important;margin:0!important;border-radius:9999px!important;flex:0 0 auto!important;}'+" +
     "'[aria-label=\"View pagination\"] button[aria-selected=\"true\"],[aria-label=\"View pagination\"] [role=\"tab\"][aria-selected=\"true\"]{width:14px!important;height:5px!important;}'+" +
-    "'[aria-label=\"View pagination\"] button[data-pagination-dot=\"true\"]{width:auto!important;height:auto!important;padding:2px!important;background:transparent!important;box-shadow:none!important;}'+" +
+    "'[aria-label=\"View pagination\"] button[data-pagination-dot=\"true\"]{width:auto!important;height:auto!important;padding:4px 3px!important;background:transparent!important;box-shadow:none!important;}'+" +
     "'[aria-label=\"View pagination\"] button[data-pagination-dot=\"true\"]>span{min-width:0!important;min-height:0!important;width:5px!important;height:5px!important;border-radius:9999px!important;display:block!important;}'+" +
     "'[aria-label=\"View pagination\"] button[data-pagination-dot=\"true\"][aria-selected=\"true\"]>span{width:14px!important;height:5px!important;}'+" +
     "'body[data-wallet-overlay=\"true\"] nav[aria-label=\"Main\"].fixed,body[data-wallet-overlay=\"true\"] [data-mobile-bottom-nav=\"true\"]{display:none!important;}'+" +

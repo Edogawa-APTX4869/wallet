@@ -126,6 +126,16 @@ function PrimaryMoney({
   );
 }
 
+/** Formats large axis numbers compactly (e.g. 12500 -> 12.5k) so mobile chart axes never clip. */
+export function formatCompactAxisTick(value: number): string {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "";
+  const abs = Math.abs(num);
+  if (abs >= 1_000_000) return `${(num / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`;
+  if (abs >= 1_000) return `${(num / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+  return String(Math.round(num * 100) / 100);
+}
+
 function RankedBars({
   ctx,
   rows,
@@ -159,6 +169,7 @@ function RankedBars({
                     entityId={r.id}
                     defaultIcon={entityType === "category" ? "FolderTree" : "Landmark"}
                     size="sm"
+                    editable={false}
                   />
                 )}
                 <span className="truncate">{r.name.replace(/\s*:\s*/g, " › ")}</span>
@@ -251,13 +262,14 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
               <li key={`${g.id}-${i}`} className="group flex items-center gap-1.5">
                 <button
                   type="button"
+                  data-compact-control="true"
                   onClick={() => setEditingTx(g)}
                   title="Edit transaction"
-                  className="interactive-row flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-1.5 py-2 text-left text-sm transition-all duration-150 hover:bg-surface-2 active:scale-[0.98]"
+                  className="interactive-row flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-1.5 py-2 text-left text-sm transition-all duration-150 hover:bg-surface-2 active:scale-[0.98]"
                 >
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{s.description}</span>
-                    <span className="text-xs text-muted">
+                    <span className="block truncate text-xs text-muted">
                       {(s.category_name || "Uncategorised").replace(/\s*:\s*/g, " › ")} · {formatDate(s.date)}
                     </span>
                   </span>
@@ -273,10 +285,11 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
                 </button>
                 <button
                   type="button"
+                  data-compact-control="true"
                   onClick={() => setEditingTx(g)}
                   aria-label={`Edit ${s.description}`}
                   title="Edit transaction"
-                  className="rounded-lg p-1.5 text-muted opacity-100 md:opacity-70 md:group-hover:opacity-100 hover:bg-surface-2 hover:text-fg transition"
+                  className="hidden sm:inline-flex rounded-lg p-1.5 text-muted opacity-70 group-hover:opacity-100 hover:bg-surface-2 hover:text-fg transition"
                 >
                   <Pencil className="size-3.5" aria-hidden />
                 </button>
@@ -345,12 +358,12 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
       return (
         <ul className="flex-1 divide-y divide-border">
           {ctx.balancesByCurrency.map((b) => (
-            <li key={b.code} className="flex items-center justify-between gap-2 py-2.5 text-sm">
-              <div className="flex items-center gap-2">
-                <Badge tone="primary">{b.code}</Badge>
-                <span className="text-xs text-muted">{b.decimals} decimals</span>
+            <li key={b.code} className="flex items-center justify-between gap-2 py-2.5 text-sm min-w-0">
+              <div className="flex min-w-0 items-center gap-2">
+                <Badge tone="primary" className="shrink-0">{b.code}</Badge>
+                <span className="truncate text-xs text-muted">{b.decimals} decimals</span>
               </div>
-              <span className="text-right">
+              <span className="shrink-0 text-right">
                 <span className="tabular block font-semibold">
                   <Money amount={b.total.toFixed(b.decimals)} code={b.code} decimals={b.decimals} symbol={b.symbol} />
                 </span>
@@ -368,12 +381,24 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
 
     case "balance_trend":
       return (
-        <div className="h-56 flex-1 w-full">
+        <div data-no-swipe="true" className="h-56 flex-1 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={ctx.trendData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+            <AreaChart data={ctx.trendData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+              <XAxis
+                dataKey="date"
+                minTickGap={24}
+                tick={{ fontSize: 11, fill: "var(--muted)" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                width={44}
+                tickFormatter={formatCompactAxisTick}
+                tick={{ fontSize: 11, fill: "var(--muted)" }}
+                axisLine={false}
+                tickLine={false}
+              />
               <Tooltip
                 contentStyle={{
                   background: "var(--surface)",
@@ -390,12 +415,24 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
 
     case "income_expense_bars":
       return (
-        <div className="h-56 flex-1 w-full">
+        <div data-no-swipe="true" className="h-56 flex-1 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={ctx.barData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+            <BarChart data={ctx.barData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+              <XAxis
+                dataKey="name"
+                minTickGap={16}
+                tick={{ fontSize: 11, fill: "var(--muted)" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                width={44}
+                tickFormatter={formatCompactAxisTick}
+                tick={{ fontSize: 11, fill: "var(--muted)" }}
+                axisLine={false}
+                tickLine={false}
+              />
               <Tooltip
                 contentStyle={{
                   background: "var(--surface)",
@@ -428,9 +465,9 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
                   href="/rules?tab=bills"
                   className="interactive-row flex items-center justify-between gap-2 rounded-lg px-1.5 py-2 text-sm transition-all duration-150 hover:bg-surface-2 active:scale-[0.98]"
                 >
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{a.name}</span>
-                    <span className="text-xs text-muted">
+                    <span className="block truncate text-xs text-muted">
                       {a.repeat_freq}
                       {a.next_expected_match ? ` · due ${formatDate(a.next_expected_match)}` : ""}
                     </span>
@@ -463,13 +500,13 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
             const pct = target > 0 ? Math.min(100, Math.round((cur / target) * 100)) : 0;
             return (
               <Link key={p.id} href="/piggy-banks" className="interactive-row flex flex-col gap-1.5 rounded-xl p-1.5 transition-all duration-150 hover:bg-surface-2 active:scale-[0.98]">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-2 font-medium">
-                    <ResourceIconBadge entityType="piggy" entityId={p.id} defaultIcon="PiggyBank" size="sm" />
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="flex min-w-0 items-center gap-2 font-medium">
+                    <ResourceIconBadge entityType="piggy" entityId={p.id} defaultIcon="PiggyBank" size="sm" editable={false} />
                     <span className="truncate">{a.name}</span>
                   </span>
-                  <span className="tabular text-xs text-muted">
-                    <Money amount={cur} code={a.currency_code} decimals={a.currency_decimal_places} />
+                  <span className="tabular shrink-0 text-xs text-muted">
+                    <Money amount={cur} code={a.currency_code} decimals={a.currency_decimal_places} skipCurrency={target > 0} />
                     {target > 0 && (
                       <>
                         {" / "}
@@ -650,25 +687,27 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
       const totalRemainingPrimary = items.reduce((s, x) => s + x.remainingPrimary, 0);
       const totalExpectedPrimary = items.reduce((s, x) => s + x.expectedPrimary, 0);
 
+      const chartHeightPx = Math.max(152, items.length * 40 + 36);
+
       return (
         <div className="flex flex-1 flex-col gap-4">
           {/* Global Debt KPI Summary Row */}
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-            <div className="rounded-xl border border-success/30 bg-success-soft/30 p-2 sm:p-2.5 min-w-0">
-              <p className="text-[10px] sm:text-xs text-muted truncate">Paid / Collected</p>
-              <p className="tabular mt-0.5 font-mono text-[11px] sm:text-sm font-bold text-success truncate">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="rounded-xl border border-success/30 bg-success-soft/30 p-2.5 min-w-0">
+              <p className="text-[11px] sm:text-xs text-muted truncate">Paid / Collected</p>
+              <p className="tabular mt-0.5 font-mono text-xs sm:text-sm font-bold text-success truncate">
                 <PrimaryMoney ctx={ctx} value={totalPaidPrimary} animated />
               </p>
             </div>
-            <div className="rounded-xl border border-danger/30 bg-danger-soft/30 p-2 sm:p-2.5 min-w-0">
-              <p className="text-[10px] sm:text-xs text-muted truncate">Remaining</p>
-              <p className="tabular mt-0.5 font-mono text-[11px] sm:text-sm font-bold text-danger truncate">
+            <div className="rounded-xl border border-danger/30 bg-danger-soft/30 p-2.5 min-w-0">
+              <p className="text-[11px] sm:text-xs text-muted truncate">Remaining</p>
+              <p className="tabular mt-0.5 font-mono text-xs sm:text-sm font-bold text-danger truncate">
                 <PrimaryMoney ctx={ctx} value={totalRemainingPrimary} animated />
               </p>
             </div>
-            <div className="rounded-xl border border-warning/30 bg-warning-soft/30 p-2 sm:p-2.5 min-w-0">
-              <p className="text-[10px] sm:text-xs text-muted truncate">Expected / inst.</p>
-              <p className="tabular mt-0.5 font-mono text-[11px] sm:text-sm font-bold text-warning truncate">
+            <div className="col-span-2 sm:col-span-1 rounded-xl border border-warning/30 bg-warning-soft/30 p-2.5 min-w-0">
+              <p className="text-[11px] sm:text-xs text-muted truncate">Expected / inst.</p>
+              <p className="tabular mt-0.5 font-mono text-xs sm:text-sm font-bold text-warning truncate">
                 {totalExpectedPrimary > 0 ? (
                   <PrimaryMoney ctx={ctx} value={totalExpectedPrimary} animated />
                 ) : (
@@ -679,15 +718,23 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
           </div>
 
           {/* Stacked Bar Chart: Paid vs Remaining per Liability */}
-          <div className="h-44 w-full rounded-xl border border-border bg-surface-2/40 p-2">
+          <div
+            data-no-swipe="true"
+            style={{ height: `${chartHeightPx}px` }}
+            className="w-full rounded-xl border border-border bg-surface-2/40 p-2"
+          >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={items} layout="vertical" margin={{ top: 4, right: 12, left: 4, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11, fill: "var(--muted)" }} />
+                <XAxis
+                  type="number"
+                  tickFormatter={formatCompactAxisTick}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                />
                 <YAxis
                   type="category"
                   dataKey="shortName"
-                  width={90}
+                  width={76}
                   tick={{ fontSize: 11, fill: "var(--fg)" }}
                 />
                 <Tooltip
@@ -710,7 +757,7 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
               <Link
                 key={item.acc.id}
                 href={accountHref(item.acc.id)}
-                className="card-hover-spring flex flex-col justify-between gap-2 rounded-xl border border-border bg-surface-2/40 p-3 hover:border-primary/50 hover:bg-surface-2 hover:shadow-xs"
+                className="card-hover-spring flex flex-col justify-between gap-2 rounded-xl border border-border bg-surface-2/40 p-3 hover:border-primary/50 hover:bg-surface-2 hover:shadow-xs min-w-0"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -720,6 +767,7 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
                       defaultIcon="CreditCard"
                       defaultColor="#f97316"
                       size="sm"
+                      editable={false}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -751,24 +799,24 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
 
                 <Progress value={item.paidPct} tone="success" />
 
-                <div className="grid grid-cols-3 gap-1 border-t border-border/60 pt-1.5 text-xs">
-                  <div>
-                    <p className="text-muted">{item.isCredit ? "Collected" : "Paid"}</p>
-                    <p className="tabular font-mono font-semibold text-success">
-                      <Money amount={item.paidRaw.toString()} code={item.code} decimals={item.decimals} symbol={item.symbol} />
+                <div className="grid grid-cols-3 gap-1.5 border-t border-border/60 pt-1.5 text-[11px] sm:text-xs">
+                  <div className="min-w-0">
+                    <p className="truncate text-muted">{item.isCredit ? "Collected" : "Paid"}</p>
+                    <p className="tabular truncate font-mono font-semibold text-success">
+                      <Money amount={item.paidRaw.toString()} code={item.code} decimals={item.decimals} symbol={item.symbol} skipCurrency />
                     </p>
                   </div>
-                  <div>
-                    <p className="text-muted">Remaining</p>
-                    <p className="tabular font-mono font-semibold text-danger">
-                      <Money amount={item.remainingRaw.toString()} code={item.code} decimals={item.decimals} symbol={item.symbol} />
+                  <div className="min-w-0">
+                    <p className="truncate text-muted">Remaining</p>
+                    <p className="tabular truncate font-mono font-semibold text-danger">
+                      <Money amount={item.remainingRaw.toString()} code={item.code} decimals={item.decimals} symbol={item.symbol} skipCurrency />
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="text-muted">Expected</p>
-                    <p className="tabular font-mono font-semibold text-warning">
+                  <div className="min-w-0 text-right">
+                    <p className="truncate text-muted">Expected</p>
+                    <p className="tabular truncate font-mono font-semibold text-warning">
                       {item.expectedRaw.gt(0) ? (
-                        <Money amount={item.expectedRaw.toString()} code={item.code} decimals={item.decimals} symbol={item.symbol} />
+                        <Money amount={item.expectedRaw.toString()} code={item.code} decimals={item.decimals} symbol={item.symbol} skipCurrency />
                       ) : (
                         "—"
                       )}
@@ -778,7 +826,7 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
 
                 {item.estMonthsLeft && (
                   <p className="text-xs text-muted">
-                    Est. payoff: ~{item.estMonthsLeft} payment{item.estMonthsLeft === 1 ? "" : "s"} remaining
+                    Est. payoff: ~{item.estMonthsLeft} payment{item.estMonthsLeft === 1 ? "" : "s"} remaining ({item.code})
                   </p>
                 )}
               </Link>

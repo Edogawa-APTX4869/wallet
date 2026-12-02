@@ -570,6 +570,7 @@ export function ResourceIconBadge({
       {editable ? (
         <button
           type="button"
+          data-compact-control="true"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -626,11 +627,12 @@ export function ResourceIconBadge({
               <span className="text-sm font-semibold text-fg">Choose Icon &amp; Color</span>
               <button
                 type="button"
+                data-compact-control="true"
                 onClick={(e) => {
                   e.stopPropagation();
                   setOpen(false);
                 }}
-                className="cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg active:scale-95"
+                className="cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-fg active:scale-95"
               >
                 Done
               </button>
@@ -642,13 +644,14 @@ export function ResourceIconBadge({
                 <button
                   key={c}
                   type="button"
+                  data-compact-control="true"
                   onClick={(e) => {
                     e.stopPropagation();
                     updateMut.mutate({ entity_type: entityType, entity_id: entityId, color: c });
                   }}
                   style={{ backgroundColor: c }}
                   className={cn(
-                    "size-6 cursor-pointer rounded-full border-2 transition-transform active:scale-90",
+                    "size-7 sm:size-6 cursor-pointer rounded-full border-2 transition-transform active:scale-90",
                     color === c ? "border-fg scale-110 shadow-xs ring-2 ring-primary/40" : "border-transparent hover:scale-105",
                   )}
                   aria-label={`Color ${c}`}
@@ -671,9 +674,9 @@ export function ResourceIconBadge({
             </div>
 
             {/* Icon grid */}
-            <div className="grid max-h-60 grid-cols-7 gap-1.5 overflow-y-auto overscroll-contain touch-pan-y p-1.5 rounded-xl bg-surface-2/40 border border-border/50">
+            <div className="grid max-h-60 grid-cols-6 sm:grid-cols-7 gap-1.5 overflow-y-auto overscroll-contain touch-pan-y p-1.5 rounded-xl bg-surface-2/40 border border-border/50">
               {filteredIcons.length === 0 ? (
-                <p className="col-span-7 py-6 text-center text-xs text-muted">
+                <p className="col-span-6 sm:col-span-7 py-6 text-center text-xs text-muted">
                   No icons match &ldquo;{iconQuery}&rdquo;
                 </p>
               ) : (
@@ -681,6 +684,7 @@ export function ResourceIconBadge({
                   <button
                     key={name}
                     type="button"
+                    data-compact-control="true"
                     onClick={(e) => {
                       e.stopPropagation();
                       updateMut.mutate({ entity_type: entityType, entity_id: entityId, icon: name });

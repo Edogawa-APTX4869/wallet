@@ -230,58 +230,58 @@ export function CashFlowTab({
   return (
     <div className="flex flex-col gap-5">
       {/* 4 KPI Cards: Inflow, Outflow, Net Saved, Savings Rate % */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         {/* Total Inflow */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-success">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Total Inflow</span>
-            <ArrowDownRight className="size-4 text-success" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-success">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Total Inflow</span>
+            <ArrowDownRight className="size-4 shrink-0 text-success" />
           </div>
-          <div className="font-mono text-2xl font-bold text-success">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
             +{formatMoney(kpis.inflow.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
           </div>
-          <span className="text-[11px] text-muted">Income &amp; deposits</span>
+          <span className="text-[11px] text-muted truncate">Income &amp; deposits</span>
         </Card>
 
         {/* Total Outflow */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-danger">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Total Outflow</span>
-            <ArrowUpRight className="size-4 text-danger" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-danger">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Total Outflow</span>
+            <ArrowUpRight className="size-4 shrink-0 text-danger" />
           </div>
-          <div className="font-mono text-2xl font-bold text-danger">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-danger truncate">
             -{formatMoney(kpis.outflow.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
           </div>
-          <span className="text-[11px] text-muted">Expenses &amp; withdrawals</span>
+          <span className="text-[11px] text-muted truncate">Expenses &amp; withdrawals</span>
         </Card>
 
         {/* Net Saved */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-primary">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Net Saved</span>
-            <Scale className="size-4 text-primary" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-primary">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Net Saved</span>
+            <Scale className="size-4 shrink-0 text-primary" />
           </div>
           <div
             className={
               kpis.netSaved.gte(0)
-                ? "font-mono text-2xl font-bold text-primary"
-                : "font-mono text-2xl font-bold text-danger"
+                ? "font-mono text-base sm:text-xl lg:text-2xl font-bold text-primary truncate"
+                : "font-mono text-base sm:text-xl lg:text-2xl font-bold text-danger truncate"
             }
           >
             {kpis.netSaved.gte(0) ? "+" : ""}
             {formatMoney(kpis.netSaved.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
           </div>
-          <span className="text-[11px] text-muted">Inflow minus outflow</span>
+          <span className="text-[11px] text-muted truncate">Inflow minus outflow</span>
         </Card>
 
         {/* Savings Rate % */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-warning">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Savings Rate</span>
-            <PiggyBank className="size-4 text-warning" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-warning">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Savings Rate</span>
+            <PiggyBank className="size-4 shrink-0 text-warning" />
           </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-fg">
+          <div className="flex flex-wrap items-baseline gap-1.5 sm:gap-2">
+            <span className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-fg">
               {kpis.savingsRatePercent}%
             </span>
             <Badge
@@ -301,7 +301,7 @@ export function CashFlowTab({
                   : "Deficit"}
             </Badge>
           </div>
-          <span className="text-[11px] text-muted">Percentage of inflow retained</span>
+          <span className="text-[11px] text-muted truncate">Percentage of inflow retained</span>
         </Card>
       </div>
 
@@ -326,24 +326,33 @@ export function CashFlowTab({
           </div>
         </div>
 
-        <div className="h-72 w-full">
+        <div data-no-swipe="true" className="h-72 w-full">
           {isLoading ? (
             <Skeleton className="h-full w-full" />
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyBarData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <BarChart data={monthlyBarData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="name"
+                  minTickGap={16}
                   tick={{ fontSize: 11, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
+                  width={48}
                   tick={{ fontSize: 11, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(val) => formatMoney(val, primaryCode, 0)}
+                  tickFormatter={(val) => {
+                    const n = Number(val);
+                    if (!Number.isFinite(n)) return "";
+                    const abs = Math.abs(n);
+                    if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+                    if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+                    return String(Math.round(n));
+                  }}
                 />
                 <Tooltip content={<CashFlowTooltip primaryCode={primaryCode} />} />
                 <Legend

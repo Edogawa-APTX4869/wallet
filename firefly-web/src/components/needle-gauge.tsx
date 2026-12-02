@@ -37,7 +37,7 @@ export function NeedleGauge({
       <div
         className={cn(
           "relative flex items-center justify-center",
-          isLg ? "w-32 h-18 sm:w-36 sm:h-20" : "w-18 h-11 sm:w-20 sm:h-12",
+          isLg ? "w-24 h-14 sm:w-36 sm:h-20" : "w-18 h-11 sm:w-20 sm:h-12",
         )}
       >
         <svg
@@ -135,8 +135,8 @@ export function NeedleGauge({
       {/* Label & Value */}
       <span
         className={cn(
-          "mt-1 font-bold uppercase tracking-wider text-muted whitespace-nowrap max-w-full",
-          isLg ? "text-[11px] sm:text-xs" : "text-[10px]",
+          "mt-1 font-bold uppercase tracking-wider text-muted truncate max-w-full",
+          isLg ? "text-[10px] sm:text-xs" : "text-[10px]",
         )}
       >
         {label}
@@ -144,7 +144,7 @@ export function NeedleGauge({
       {value !== undefined && (
         <span
           className={cn(
-            "tabular font-mono font-bold tracking-tight text-fg whitespace-nowrap max-w-full",
+            "tabular font-mono font-bold tracking-tight text-fg truncate max-w-full",
             isLg ? "mt-0.5 text-sm sm:text-base" : "text-[11px] sm:text-xs",
           )}
         >

@@ -130,13 +130,14 @@ export function ReportsClient() {
       <DesktopStickyFilterBar />
 
       {/* Navigation Animated Tabs */}
-      <div className="overflow-x-auto py-1">
+      <div className="overflow-x-auto no-scrollbar py-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
         <AnimatedTabs<ReportTabKey>
           tabs={REPORT_TABS}
           activeTab={currentTab}
           onChange={handleTabChange}
           ariaLabel="Report hub tabs"
-          className="w-full sm:w-auto"
+          className="flex-nowrap w-max min-w-full sm:w-auto"
+          tabClassName="whitespace-nowrap px-3 text-xs sm:text-sm"
         />
       </div>
 

@@ -255,18 +255,18 @@ export function OutlookTab({
   return (
     <div className="flex flex-col gap-5">
       {/* 30-Day Outlook KPI Summary Grid */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         {/* Expected Minimum Balance */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-amber-500">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Expected Min Balance</span>
-            <AlertTriangle className="size-4 text-amber-500" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-amber-500">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Expected Min Balance</span>
+            <AlertTriangle className="size-4 shrink-0 text-amber-500" />
           </div>
           <div
             className={
               isDeficitRisk
-                ? "font-mono text-2xl font-bold text-danger"
-                : "font-mono text-2xl font-bold text-fg"
+                ? "font-mono text-base sm:text-xl lg:text-2xl font-bold text-danger truncate"
+                : "font-mono text-base sm:text-xl lg:text-2xl font-bold text-fg truncate"
             }
           >
             {formatMoney(
@@ -275,34 +275,34 @@ export function OutlookTab({
               primaryDecimals,
             )}
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-muted">
-            <Clock className="size-3" />
-            <span>Expected on {projection.minBalanceDate}</span>
+          <div className="flex items-center gap-1.5 text-[11px] text-muted truncate">
+            <Clock className="size-3 shrink-0" />
+            <span className="truncate">Expected on {projection.minBalanceDate}</span>
           </div>
         </Card>
 
         {/* Projected 30-Day Ending Balance */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-primary">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Projected Day 30</span>
-            <Compass className="size-4 text-primary" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-primary">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Projected Day 30</span>
+            <Compass className="size-4 shrink-0 text-primary" />
           </div>
-          <div className="font-mono text-2xl font-bold text-primary">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-primary truncate">
             {formatMoney(
               projection.endingBalance.toFixed(primaryDecimals),
               primaryCode,
               primaryDecimals,
             )}
           </div>
-          <div className="flex items-center gap-1 text-[11px]">
+          <div className="flex items-center gap-1 text-[11px] truncate">
             {projection.endingBalance.gte(startingBalance) ? (
-              <span className="text-success flex items-center gap-0.5">
-                <TrendingUp className="size-3" />
+              <span className="text-success flex items-center gap-0.5 truncate">
+                <TrendingUp className="size-3 shrink-0" />
                 Net runway expanding
               </span>
             ) : (
-              <span className="text-danger flex items-center gap-0.5">
-                <TrendingDown className="size-3" />
+              <span className="text-danger flex items-center gap-0.5 truncate">
+                <TrendingDown className="size-3 shrink-0" />
                 Net balance dipping
               </span>
             )}
@@ -310,27 +310,27 @@ export function OutlookTab({
         </Card>
 
         {/* Anticipated Inflows */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-success">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Upcoming Inflows</span>
-            <TrendingUp className="size-4 text-success" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-success">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Upcoming Inflows</span>
+            <TrendingUp className="size-4 shrink-0 text-success" />
           </div>
-          <div className="font-mono text-2xl font-bold text-success">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
             +{formatMoney(totalExpectedIncome.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
           </div>
-          <span className="text-[11px] text-muted">Scheduled recurring deposits</span>
+          <span className="text-[11px] text-muted truncate">Scheduled recurring deposits</span>
         </Card>
 
         {/* Upcoming Obligations */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-danger">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Upcoming Bills &amp; Outflows</span>
-            <TrendingDown className="size-4 text-danger" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-danger">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Upcoming Bills &amp; Outflows</span>
+            <TrendingDown className="size-4 shrink-0 text-danger" />
           </div>
-          <div className="font-mono text-2xl font-bold text-danger">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-danger truncate">
             -{formatMoney(totalExpectedBills.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
           </div>
-          <span className="text-[11px] text-muted">Unpaid bills and scheduled expenses</span>
+          <span className="text-[11px] text-muted truncate">Unpaid bills and scheduled expenses</span>
         </Card>
       </div>
 
@@ -364,12 +364,12 @@ export function OutlookTab({
           </div>
         </div>
 
-        <div className="h-72 w-full">
+        <div data-no-swipe="true" className="h-72 w-full">
           {isLoading ? (
             <Skeleton className="h-full w-full" />
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartPoints} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <AreaChart data={chartPoints} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="outlookGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.45} />
@@ -379,15 +379,24 @@ export function OutlookTab({
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="displayDate"
+                  minTickGap={24}
                   tick={{ fontSize: 11, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
+                  width={48}
                   tick={{ fontSize: 11, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(v) => formatMoney(v, primaryCode, 0)}
+                  tickFormatter={(v) => {
+                    const n = Number(v);
+                    if (!Number.isFinite(n)) return "";
+                    const abs = Math.abs(n);
+                    if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+                    if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+                    return String(Math.round(n));
+                  }}
                 />
                 <Tooltip content={<OutlookTooltip primaryCode={primaryCode} />} />
                 <ReferenceLine

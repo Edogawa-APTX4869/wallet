@@ -56,7 +56,9 @@ import {
   DashboardDropPlaceholder,
 } from "@/components/dashboard-dnd";
 import { SwipeableWidget } from "@/components/swipeable-widget";
-import { ExtraCard, inPeriod, isSystemContraAccount, type ExtraCardContext } from "./dashboard-extra-cards";
+import { triggerNativeHaptic } from "@/components/capacitor-bridge";
+import { ImpactStyle } from "@capacitor/haptics";
+import { ExtraCard, formatCompactAxisTick, inPeriod, isSystemContraAccount, type ExtraCardContext } from "./dashboard-extra-cards";
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { companionFetch, useOfflineSync } from "@/lib/offline-sync";
@@ -378,6 +380,7 @@ export function TwoColumnAccountGrid({
                 pressTimerRef.current = null;
                 longPressTriggeredRef.current = true;
                 pointerStartRef.current = null;
+                triggerNativeHaptic(ImpactStyle.Light).catch(() => {});
                 if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
                   try {
                     navigator.vibrate(15);
@@ -1544,26 +1547,60 @@ export function DashboardClient() {
     savePrefsMut.mutate({ cards: list });
   }
 
-  function handleTouchDragMove(e: React.TouchEvent, containerAttr: string) {
-    if (e.cancelable) {
-      e.preventDefault();
+  function handleModalDragPointerDown(e: React.PointerEvent<HTMLElement>, key: DashboardCardKey) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
     }
-    const touch = e.touches[0];
-    if (!touch) return;
-    const el = document.elementFromPoint(touch.clientX, touch.clientY);
-    const target = el?.closest(`[${containerAttr}]`) as HTMLElement | null;
-    const targetKey = target?.getAttribute(containerAttr) as DashboardCardKey | null;
-    if (targetKey && targetKey !== dragOverKey) {
-      setDragOverKey(targetKey);
-    }
-  }
+    setDragKey(key);
+    let currentOver: DashboardCardKey | null = null;
 
-  function handleTouchDragEnd() {
-    if (dragKey && dragOverKey && dragKey !== dragOverKey) {
-      moveCard(dragKey, dragOverKey);
-    }
-    setDragKey(null);
-    setDragOverKey(null);
+    const onMove = (ev: PointerEvent) => {
+      if (ev.cancelable) ev.preventDefault();
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const target = el?.closest("[data-modal-card-key]") as HTMLElement | null;
+      const targetKey = target?.getAttribute("data-modal-card-key") as DashboardCardKey | null;
+      if (targetKey && targetKey !== currentOver) {
+        currentOver = targetKey;
+        setDragOverKey(targetKey);
+      }
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      try {
+        if (handle.hasPointerCapture?.(e.pointerId)) {
+          handle.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
+    const onUp = () => {
+      cleanup();
+      if (currentOver && currentOver !== key) {
+        moveCard(key, currentOver);
+      }
+      setDragKey(null);
+      setDragOverKey(null);
+    };
+
+    const onCancel = () => {
+      cleanup();
+      setDragKey(null);
+      setDragOverKey(null);
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
   }
 
   function updateCardConfig(key: DashboardCardKey, patch: Partial<DashboardCardConfig>) {
@@ -1725,11 +1762,11 @@ export function DashboardClient() {
                         href={budgetHref(b.id)}
                         className="group flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0 hover:opacity-90 transition-opacity"
                       >
-                        <div className="flex items-center justify-between text-xs sm:text-sm">
-                          <span className="font-semibold text-fg group-hover:text-primary transition-colors">
+                        <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                          <span className="min-w-0 truncate font-semibold text-fg group-hover:text-primary transition-colors">
                             {b.name}
                           </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-xs text-muted">
+                          <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-muted">
                             <Money amount={b.spent} code={b.code} decimals={b.decimals} skipCurrency />
                             <span>/</span>
                             <Money amount={b.limit} code={b.code} decimals={b.decimals} skipCurrency />
@@ -1832,13 +1869,13 @@ export function DashboardClient() {
                         href="/piggy-banks"
                         className="group flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0 hover:opacity-90 transition-opacity"
                       >
-                        <div className="flex items-center justify-between text-xs sm:text-sm">
-                          <span className="flex items-center gap-2 font-semibold text-fg group-hover:text-primary transition-colors">
-                            <ResourceIconBadge entityType="piggy" entityId={p.id} defaultIcon="PiggyBank" size="xs" />
-                            <span>{a.name}</span>
+                        <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                          <span className="flex min-w-0 items-center gap-2 font-semibold text-fg group-hover:text-primary transition-colors">
+                            <ResourceIconBadge entityType="piggy" entityId={p.id} defaultIcon="PiggyBank" size="xs" editable={false} />
+                            <span className="truncate">{a.name}</span>
                           </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-xs text-muted">
-                            <Money amount={cur} code={a.currency_code} decimals={a.currency_decimal_places} />
+                          <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-muted">
+                            <Money amount={cur} code={a.currency_code} decimals={a.currency_decimal_places} skipCurrency={target > 0} />
                             {target > 0 && (
                               <>
                                 <span>/</span>
@@ -1913,8 +1950,9 @@ export function DashboardClient() {
             </span>
             <button
               type="button"
+              data-compact-control="true"
               onClick={() => setShowCardManager(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-surface-2 active:scale-95 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-surface-2 active:scale-95 cursor-pointer"
             >
               <SlidersHorizontal className="size-3.5" aria-hidden="true" />
               <span>Add more cards &amp; rearrange</span>
@@ -1933,8 +1971,8 @@ export function DashboardClient() {
         <div className="flex flex-col gap-6">
           {/* Active Cards Section */}
           <div className="flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold tracking-wide uppercase text-muted">
                   Your Dashboard Layout
                 </span>
@@ -1942,7 +1980,7 @@ export function DashboardClient() {
                   {cards.filter((c) => c.visible).length} visible · {cards.length} total
                 </Badge>
               </div>
-              <Button variant="ghost" size="sm" onClick={resetCards}>
+              <Button variant="ghost" size="sm" data-compact-control="true" className="min-h-0 h-8 px-2.5 text-xs" onClick={resetCards}>
                 Reset to default
               </Button>
             </div>
@@ -2000,28 +2038,27 @@ export function DashboardClient() {
                       setDragOverKey(null);
                     }}
                     className={cn(
-                      "flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-2.5 transition-all duration-150 sm:p-3",
+                      "flex flex-col gap-2 rounded-xl border border-border bg-surface p-2.5 transition-all duration-150 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-3",
                       !c.visible && "opacity-60 bg-surface-2/40",
                       isDragging && "scale-[0.98] opacity-50 ring-2 ring-primary/40",
                       isDropTarget && "border-primary bg-primary-soft/20 ring-2 ring-primary",
                     )}
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                       <span
-                        className="flex size-7 shrink-0 cursor-grab items-center justify-center rounded-lg bg-surface-2 text-muted hover:text-fg active:cursor-grabbing touch-none"
+                        data-compact-control="true"
+                        className="flex size-8 shrink-0 cursor-grab items-center justify-center rounded-lg bg-surface-2 text-muted hover:text-fg active:cursor-grabbing touch-none select-none"
                         title="Drag to reorder"
-                        onTouchStart={() => setDragKey(c.key)}
-                        onTouchMove={(e) => handleTouchDragMove(e, "data-modal-card-key")}
-                        onTouchEnd={handleTouchDragEnd}
+                        onPointerDown={(e) => handleModalDragPointerDown(e, c.key)}
                       >
                         <GripVertical className="size-4" aria-hidden />
                       </span>
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-xs font-bold text-muted">
                         #{idx + 1}
                       </span>
-                      <div className="flex min-w-0 flex-col">
+                      <div className="flex min-w-0 flex-1 flex-col">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={cn("text-sm font-semibold", !c.visible && "text-muted line-through")}>
+                          <span className={cn("truncate text-sm font-semibold", !c.visible && "text-muted line-through")}>
                             {c.title}
                           </span>
                           {entry?.group && (
@@ -2039,10 +2076,12 @@ export function DashboardClient() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center justify-end gap-1 border-t border-border/50 pt-2 sm:border-t-0 sm:pt-0">
                       <Button
                         variant="ghost"
                         size="icon"
+                        data-compact-control="true"
+                        className="min-h-0 min-w-0 size-9"
                         onClick={() => setPreviewCardKey(c.key)}
                         title="Preview card layout"
                         aria-label="Preview card layout"
@@ -2052,7 +2091,8 @@ export function DashboardClient() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="hidden sm:inline-flex"
+                        data-compact-control="true"
+                        className="hidden sm:inline-flex min-h-0 min-w-0 size-9"
                         onClick={() => updateCardConfig(c.key, { span: span === 2 ? 1 : 2 })}
                         title={span === 2 ? "Switch to half width (1 col on desktop)" : "Switch to full width (2 cols on desktop)"}
                         aria-label="Toggle card width"
@@ -2062,6 +2102,8 @@ export function DashboardClient() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        data-compact-control="true"
+                        className="min-h-0 min-w-0 size-9"
                         disabled={idx === 0}
                         onClick={() => stepCardOrder(c.key, -1)}
                         aria-label="Move card up"
@@ -2071,6 +2113,8 @@ export function DashboardClient() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        data-compact-control="true"
+                        className="min-h-0 min-w-0 size-9"
                         disabled={idx === cards.length - 1}
                         onClick={() => stepCardOrder(c.key, 1)}
                         aria-label="Move card down"
@@ -2080,6 +2124,8 @@ export function DashboardClient() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        data-compact-control="true"
+                        className="min-h-0 min-w-0 size-9"
                         onClick={() => updateCardConfig(c.key, { visible: !c.visible })}
                         aria-label={c.visible ? "Hide card" : "Show card"}
                       >
@@ -2088,6 +2134,8 @@ export function DashboardClient() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        data-compact-control="true"
+                        className="min-h-0 min-w-0 size-9"
                         onClick={() => removeCard(c.key)}
                         aria-label="Remove card"
                       >
@@ -2102,11 +2150,11 @@ export function DashboardClient() {
 
           {/* Categorized Catalog of Available Cards with Live Dummy Previews */}
           <div className="flex flex-col gap-4 border-t border-border pt-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold tracking-wider text-muted uppercase">
                 Add More Cards ({availableCards.length} available)
               </p>
-              <span className="text-[11px] text-muted">Click preview to see visual card mockup</span>
+              <span className="text-[11px] text-muted">Tap preview to see visual card mockup</span>
             </div>
             {availableCards.length === 0 ? (
               <p className="text-xs text-muted">All available cards are already active in your dashboard.</p>
@@ -2540,6 +2588,7 @@ const DashboardCardItem = React.memo(function DashboardCardItem({
             primaryCode={primaryCode}
             primaryDecimals={primaryDecimals}
             primarySymbol={primarySymbol}
+            periodDays={card.periodDays}
             balance={selectedBalancePrimary}
             cashflow={cardMetrics.netCashflow}
             outlook={cardMetrics.outlookNext7}
@@ -2617,6 +2666,8 @@ function DashboardCardShell({
 }) {
   const entry = CATALOG_BY_KEY.get(card.key);
   const span = card.span ?? entry?.defaultSpan ?? 1;
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const isConfirmingRemove = configOpen && confirmRemove;
 
   const subtitle =
     card.key === "gauges"
@@ -2636,9 +2687,10 @@ function DashboardCardShell({
       />
 
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
-            className="relative flex size-8 sm:size-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg active:cursor-grabbing touch-none select-none -m-1 p-1"
+            data-compact-control="true"
+            className="relative flex size-8 sm:size-7 shrink-0 cursor-grab items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg active:cursor-grabbing touch-none select-none"
             style={{ touchAction: "none" }}
             title="Drag to reorder card"
             aria-label="Drag to reorder card"
@@ -2654,15 +2706,16 @@ function DashboardCardShell({
           >
             <GripVertical className="size-4" aria-hidden />
           </span>
-          <div>
-            <h2 className="text-base font-bold">{card.title}</h2>
-            <p className="text-xs text-muted">{subtitle}</p>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-base font-bold">{card.title}</h2>
+            <p className="text-xs text-muted line-clamp-2">{subtitle}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
+            data-compact-control="true"
             onClick={() => onUpdate({ span: span === 2 ? 1 : 2 })}
             title={span === 2 ? "Shrink to 1 column (half width)" : "Expand to 2 columns (full width)"}
             aria-label="Toggle card width"
@@ -2672,9 +2725,13 @@ function DashboardCardShell({
           </button>
           <button
             type="button"
-            onClick={onToggleConfig}
+            data-compact-control="true"
+            onClick={() => {
+              setConfirmRemove(false);
+              onToggleConfig();
+            }}
             aria-label={`Configure ${card.title}`}
-            className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg"
+            className="flex size-9 sm:size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg"
           >
             <MoreVertical className="size-4" />
           </button>
@@ -2689,15 +2746,15 @@ function DashboardCardShell({
         )}
       >
         <div className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-2 p-3 text-xs shadow-xs">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface-2 p-2.5 sm:p-3 text-xs shadow-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
               {entry?.usesPeriod && (
                 <div className="flex items-center gap-1.5">
                   <label className="font-semibold text-muted">Period:</label>
                   <Select
                     value={String(card.periodDays)}
                     onChange={(e) => onUpdate({ periodDays: Number(e.target.value) as 7 | 30 | 90 })}
-                    className="h-8 min-w-[145px] w-auto pl-2.5 pr-7 text-xs font-medium"
+                    className="h-9 min-w-[125px] w-auto pl-2.5 pr-7 text-xs font-medium"
                   >
                     <option value="7">Last 7 days</option>
                     <option value="30">Last 30 days</option>
@@ -2712,7 +2769,7 @@ function DashboardCardShell({
                   <Select
                     value={String(card.recordLimit)}
                     onChange={(e) => onUpdate({ recordLimit: Number(e.target.value) })}
-                    className="h-8 min-w-[75px] w-auto pl-2.5 pr-6 text-xs font-medium"
+                    className="h-9 min-w-[72px] w-auto pl-2.5 pr-6 text-xs font-medium"
                   >
                     <option value="5">5</option>
                     <option value="8">8</option>
@@ -2726,7 +2783,7 @@ function DashboardCardShell({
                 <Select
                   value={String(card.span ?? entry?.defaultSpan ?? 1)}
                   onChange={(e) => onUpdate({ span: Number(e.target.value) as 1 | 2 })}
-                  className="h-8 min-w-[145px] w-auto pl-2.5 pr-7 text-xs font-medium"
+                  className="h-9 min-w-[145px] w-auto pl-2.5 pr-7 text-xs font-medium"
                 >
                   <option value="1">1 col (Half)</option>
                   <option value="2">2 cols (Full)</option>
@@ -2735,17 +2792,31 @@ function DashboardCardShell({
             </div>
 
             <div className="flex flex-wrap items-center gap-1">
-              <Button variant="ghost" size="sm" disabled={isFirst} onClick={onMoveUp}>
+              <Button variant="ghost" size="sm" data-compact-control="true" className="min-h-0 min-w-0 h-9 px-2.5 text-xs" disabled={isFirst} onClick={onMoveUp}>
                 <ArrowUp className="size-3.5" /> Up
               </Button>
-              <Button variant="ghost" size="sm" disabled={isLast} onClick={onMoveDown}>
+              <Button variant="ghost" size="sm" data-compact-control="true" className="min-h-0 min-w-0 h-9 px-2.5 text-xs" disabled={isLast} onClick={onMoveDown}>
                 <ArrowDown className="size-3.5" /> Down
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => onUpdate({ visible: false })}>
+              <Button variant="ghost" size="sm" data-compact-control="true" className="min-h-0 min-w-0 h-9 px-2.5 text-xs" onClick={() => onUpdate({ visible: false })}>
                 <EyeOff className="size-3.5" /> Hide
               </Button>
-              <Button variant="ghost" size="sm" onClick={onRemove}>
-                <Trash2 className="size-3.5 text-danger" /> Remove
+              <Button
+                variant={isConfirmingRemove ? "danger" : "ghost"}
+                size="sm"
+                data-compact-control="true"
+                className="min-h-0 min-w-0 h-9 px-2.5 text-xs"
+                onClick={() => {
+                  if (isConfirmingRemove) {
+                    setConfirmRemove(false);
+                    onRemove();
+                  } else {
+                    setConfirmRemove(true);
+                  }
+                }}
+              >
+                <Trash2 className={cn("size-3.5", !isConfirmingRemove && "text-danger")} />
+                {isConfirmingRemove ? "Confirm remove" : "Remove"}
               </Button>
             </div>
           </div>
@@ -2786,6 +2857,7 @@ const WalletGaugesCard = React.memo(function WalletGaugesCard({
   primaryCode,
   primaryDecimals,
   primarySymbol,
+  periodDays = 30,
   balance,
   cashflow,
   outlook,
@@ -2797,6 +2869,7 @@ const WalletGaugesCard = React.memo(function WalletGaugesCard({
   primaryCode: string;
   primaryDecimals: number;
   primarySymbol?: string | null;
+  periodDays?: number;
   balance: Decimal;
   cashflow: Decimal;
   outlook: Decimal;
@@ -2849,12 +2922,12 @@ const WalletGaugesCard = React.memo(function WalletGaugesCard({
       {/* 2 Primary Speedometer Needle Gauges: BALANCE & CASH-FLOW */}
       <div className="grid grid-cols-1 gap-3 @[720px]:grid-cols-2">
         {/* Liquid Balance Gauge Card */}
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-surface-2/40 p-3 sm:p-4">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 rounded-2xl border border-border/80 bg-surface-2/40 p-2.5 sm:p-4">
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted whitespace-nowrap">
               Liquid Balance
             </span>
-            <span className="tabular mt-0.5 text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-fg whitespace-nowrap">
+            <span className="tabular mt-0.5 text-[clamp(1rem,4.5vw,1.25rem)] sm:text-xl xl:text-2xl font-bold tracking-tight text-fg whitespace-nowrap">
               <AnimatedMoney
                 amount={balance.toNumber()}
                 code={primaryCode}
@@ -2876,7 +2949,7 @@ const WalletGaugesCard = React.memo(function WalletGaugesCard({
         </div>
 
         {/* Net Cash Flow Gauge Card */}
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-surface-2/40 p-3 sm:p-4">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 rounded-2xl border border-border/80 bg-surface-2/40 p-2.5 sm:p-4">
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted whitespace-nowrap">
@@ -2886,7 +2959,7 @@ const WalletGaugesCard = React.memo(function WalletGaugesCard({
                 {cashflow.gte(0) ? `+${savingsPct}% saved` : `${savingsPct}% deficit`}
               </Badge>
             </div>
-            <span className={cn("tabular mt-0.5 text-lg sm:text-xl xl:text-2xl font-bold tracking-tight whitespace-nowrap", cashflow.gte(0) ? "text-success" : "text-danger")}>
+            <span className={cn("tabular mt-0.5 text-[clamp(1rem,4.5vw,1.25rem)] sm:text-xl xl:text-2xl font-bold tracking-tight whitespace-nowrap", cashflow.gte(0) ? "text-success" : "text-danger")}>
               <AnimatedMoney
                 amount={cashflow.toNumber()}
                 code={primaryCode}
@@ -2896,7 +2969,7 @@ const WalletGaugesCard = React.memo(function WalletGaugesCard({
               />
             </span>
             <span className="mt-0.5 text-[11px] text-muted leading-tight">
-              Income minus expenses (30d)
+              Income minus expenses ({periodDays}d)
             </span>
           </div>
           <div className="shrink-0 pl-1">
@@ -2958,7 +3031,7 @@ const WalletGaugesCard = React.memo(function WalletGaugesCard({
       {/* Cash Flow Visual Proportional Bar */}
       <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-3">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-fg">Monthly Income vs Spending</span>
+          <span className="font-semibold text-fg">Income vs Spending ({periodDays}d)</span>
           <span className="text-muted">Ratio: {spendingRatio}% spent</span>
         </div>
 
@@ -3095,51 +3168,54 @@ const CashFlowTableCard = React.memo(function CashFlowTableCard({
   return (
     <div className="flex flex-1 flex-col justify-between gap-3">
       <div className="flex flex-col gap-3">
-        <p className="text-[11px] font-semibold tracking-wider text-muted uppercase">Last {periodDays} days</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-semibold tracking-wider text-muted uppercase">Last {periodDays} days</p>
+          <span className="text-[11px] text-muted">In {primaryCode}</span>
+        </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+          <table className="w-full text-[11px] sm:text-xs">
             <thead>
               <tr className="text-muted">
-                <th className="py-1.5 text-left font-medium">Quick overview</th>
+                <th className="py-1.5 text-left font-medium">Overview</th>
                 <th className="py-1.5 text-right font-medium">Income</th>
                 <th className="py-1.5 text-right font-medium text-danger">Expenses</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border tabular">
               <tr className="bg-surface-2/60">
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 font-medium">Count</td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right">
+                <td className="px-1.5 py-1.5 sm:px-2 font-medium">Count</td>
+                <td className="px-1.5 py-1.5 sm:px-2 text-right">
                   <AnimatedNumber value={metrics.incomeCount} />
                 </td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right text-danger">
+                <td className="px-1.5 py-1.5 sm:px-2 text-right text-danger">
                   <AnimatedNumber value={metrics.expenseCount} />
                 </td>
               </tr>
               <tr>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 font-medium">Average (Day)</td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right">
-                  <Money animated amount={metrics.avgIncomeDay.toString()} code={primaryCode} decimals={primaryDecimals} />
+                <td className="px-1.5 py-1.5 sm:px-2 font-medium">Avg (Day)</td>
+                <td className="px-1.5 py-1.5 sm:px-2 text-right">
+                  <Money animated amount={metrics.avgIncomeDay.toString()} code={primaryCode} decimals={primaryDecimals} skipCurrency />
                 </td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right text-danger">
-                  -<Money animated amount={metrics.avgExpenseDay.toString()} code={primaryCode} decimals={primaryDecimals} />
+                <td className="px-1.5 py-1.5 sm:px-2 text-right text-danger">
+                  -<Money animated amount={metrics.avgExpenseDay.toString()} code={primaryCode} decimals={primaryDecimals} skipCurrency />
                 </td>
               </tr>
               <tr className="bg-surface-2/60">
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 font-medium">Average (Record)</td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right">
-                  <Money animated amount={metrics.avgIncomeRec.toString()} code={primaryCode} decimals={primaryDecimals} />
+                <td className="px-1.5 py-1.5 sm:px-2 font-medium">Avg (Record)</td>
+                <td className="px-1.5 py-1.5 sm:px-2 text-right">
+                  <Money animated amount={metrics.avgIncomeRec.toString()} code={primaryCode} decimals={primaryDecimals} skipCurrency />
                 </td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right text-danger">
-                  -<Money animated amount={metrics.avgExpenseRec.toString()} code={primaryCode} decimals={primaryDecimals} />
+                <td className="px-1.5 py-1.5 sm:px-2 text-right text-danger">
+                  -<Money animated amount={metrics.avgExpenseRec.toString()} code={primaryCode} decimals={primaryDecimals} skipCurrency />
                 </td>
               </tr>
               <tr>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 font-semibold">Total</td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right font-semibold">
-                  <Money animated amount={metrics.incomeSum.toString()} code={primaryCode} decimals={primaryDecimals} />
+                <td className="px-1.5 py-1.5 sm:px-2 font-semibold">Total</td>
+                <td className="px-1.5 py-1.5 sm:px-2 text-right font-semibold">
+                  <Money animated amount={metrics.incomeSum.toString()} code={primaryCode} decimals={primaryDecimals} skipCurrency />
                 </td>
-                <td className="px-1.5 py-1 sm:px-2 sm:py-1.5 text-right font-semibold text-danger">
-                  -<Money animated amount={metrics.expenseSum.toString()} code={primaryCode} decimals={primaryDecimals} />
+                <td className="px-1.5 py-1.5 sm:px-2 text-right font-semibold text-danger">
+                  -<Money animated amount={metrics.expenseSum.toString()} code={primaryCode} decimals={primaryDecimals} skipCurrency />
                 </td>
               </tr>
             </tbody>
@@ -3184,12 +3260,24 @@ const ChartsCard = React.memo(function ChartsCard({
     <div className="grid flex-1 gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-2">
         <CardTitle>Income vs Expense (6 months · {primaryCode})</CardTitle>
-        <div className="h-56 w-full">
+        <div data-no-swipe="true" className="h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={barData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+            <BarChart data={barData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 12, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+              <XAxis
+                dataKey="name"
+                minTickGap={16}
+                tick={{ fontSize: 11, fill: "var(--muted)" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                width={44}
+                tickFormatter={formatCompactAxisTick}
+                tick={{ fontSize: 11, fill: "var(--muted)" }}
+                axisLine={false}
+                tickLine={false}
+              />
               <Tooltip
                 contentStyle={{
                   background: "var(--surface)",
@@ -3212,9 +3300,9 @@ const ChartsCard = React.memo(function ChartsCard({
         ) : trendData.length === 0 ? (
           <div className="flex h-56 items-center justify-center text-sm text-muted">No chart data available</div>
         ) : (
-          <div className="h-56 w-full">
+          <div data-no-swipe="true" className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={trendData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+              <AreaChart data={trendData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="balFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.35} />
@@ -3222,8 +3310,20 @@ const ChartsCard = React.memo(function ChartsCard({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="date" tick={{ fontSize: 12, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 12, fill: "var(--muted)" }} axisLine={false} tickLine={false} />
+                <XAxis
+                  dataKey="date"
+                  minTickGap={24}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  width={44}
+                  tickFormatter={formatCompactAxisTick}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
                 <Tooltip
                   contentStyle={{
                     background: "var(--surface)",
@@ -3254,7 +3354,7 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
   if (budgetRows.length === 0) {
     return (
       <EmptyState title="No active budgets this month">
-        <Link href="/budgets" className="text-primary hover:underline">
+        <Link href="/budgets?create=1" className="text-primary hover:underline">
           Set up a monthly budget
         </Link>
       </EmptyState>
@@ -3271,10 +3371,10 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
               href={budgetHref(b.id)}
               className="group flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0 hover:opacity-90 transition-opacity"
             >
-              <div className="flex items-center justify-between text-sm">
-                <span className="font-semibold text-fg group-hover:text-primary transition-colors">{b.name}</span>
-                <span className="inline-flex items-center gap-1 font-mono text-xs text-muted">
-                  <Money amount={b.spent} code={b.code} decimals={b.decimals} />
+              <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                <span className="min-w-0 truncate font-semibold text-fg group-hover:text-primary transition-colors">{b.name}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs text-muted">
+                  <Money amount={b.spent} code={b.code} decimals={b.decimals} skipCurrency={b.limit > 0} />
                   {b.limit > 0 && (
                     <>
                       <span>/</span>
@@ -3343,7 +3443,7 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
             <span>Show more</span>
           </Link>
           <Link
-            href="/budgets"
+            href="/budgets?create=1"
             className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-semibold text-fg hover:bg-surface-3 transition active:scale-95"
           >
             <span>Create budget</span>

@@ -102,69 +102,69 @@ export function DebtTab({
   return (
     <div className="flex flex-col gap-5">
       {/* 4 Summary KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         {/* Total Debt */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-danger">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Total Debt Burden</span>
-            <Receipt className="size-4 text-danger" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-danger">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Total Debt Burden</span>
+            <Receipt className="size-4 shrink-0 text-danger" />
           </div>
-          <div className="font-mono text-2xl font-bold text-danger">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-danger truncate">
             {formatMoney(
               metrics.totalDebt.toFixed(primaryDecimals),
               primaryCode,
               primaryDecimals,
             )}
           </div>
-          <span className="text-[11px] text-muted">All outstanding liabilities</span>
+          <span className="text-[11px] text-muted truncate">All outstanding liabilities</span>
         </Card>
 
         {/* Credit Card Balances */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-amber-500">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Credit Card Debt</span>
-            <CreditCard className="size-4 text-amber-500" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-amber-500">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Credit Card Debt</span>
+            <CreditCard className="size-4 shrink-0 text-amber-500" />
           </div>
-          <div className="font-mono text-2xl font-bold text-fg">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-fg truncate">
             {formatMoney(
               metrics.creditCardDebt.toFixed(primaryDecimals),
               primaryCode,
               primaryDecimals,
             )}
           </div>
-          <span className="text-[11px] text-muted">Revolving credit balances</span>
+          <span className="text-[11px] text-muted truncate">Revolving credit balances</span>
         </Card>
 
         {/* Total Credit Limit */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-primary">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Total Credit Limit</span>
-            <ShieldCheck className="size-4 text-primary" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-primary">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Total Credit Limit</span>
+            <ShieldCheck className="size-4 shrink-0 text-primary" />
           </div>
-          <div className="font-mono text-2xl font-bold text-primary">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-primary truncate">
             {formatMoney(
               metrics.totalCreditLimit.toFixed(primaryDecimals),
               primaryCode,
               primaryDecimals,
             )}
           </div>
-          <span className="text-[11px] text-muted">Combined revolving credit lines</span>
+          <span className="text-[11px] text-muted truncate">Combined revolving credit lines</span>
         </Card>
 
         {/* Available Credit */}
-        <Card className="flex flex-col gap-1.5 p-4 border-l-4 border-l-success">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Available Credit</span>
-            <ShieldCheck className="size-4 text-success" />
+        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-success">
+          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+            <span className="truncate">Available Credit</span>
+            <ShieldCheck className="size-4 shrink-0 text-success" />
           </div>
-          <div className="font-mono text-2xl font-bold text-success">
+          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
             {formatMoney(
               availableCredit.toFixed(primaryDecimals),
               primaryCode,
               primaryDecimals,
             )}
           </div>
-          <span className="text-[11px] text-muted">Unused revolving capacity</span>
+          <span className="text-[11px] text-muted truncate">Unused revolving capacity</span>
         </Card>
       </div>
 

@@ -154,6 +154,25 @@ export function computeTargetDropIndex(
 }
 
 /**
+ * Computes the effective vertical hit-testing anchor for a dragged card.
+ * On compact mobile viewports dragging tall widgets (>220px), clamps the virtual
+ * preview height so the drop anchor stays near the user's finger and slot #0 remains reachable.
+ */
+export function computeDragAnchorY(
+  clientY: number,
+  pointerOffsetY: number,
+  cardHeight: number,
+  isCompactMobile: boolean,
+): number {
+  if (isCompactMobile && cardHeight > 220) {
+    const effectiveHeight = 180;
+    const effectiveOffset = Math.min(pointerOffsetY, 44);
+    return clientY - effectiveOffset + effectiveHeight * 0.5;
+  }
+  return clientY - pointerOffsetY + cardHeight * 0.5;
+}
+
+/**
  * Resolves the primary scroll container (either window or an ancestor with overflow-y).
  */
 export function getScrollContainer(node: HTMLElement | null): HTMLElement | Window {
@@ -386,8 +405,14 @@ export function useDashboardDnd({ cards, onReorderCards }: UseDashboardDndOption
       const siblingRects = cachedSiblingRectsRef.current;
       if (siblingRects.length === 0) return;
 
+      const isCompactMobile = typeof window !== "undefined" && window.innerWidth < 768;
       const dragCenterX = clientX - current.pointerOffsetX + current.width * 0.5;
-      const dragCenterY = clientY - current.pointerOffsetY + current.height * 0.5;
+      const dragCenterY = computeDragAnchorY(
+        clientY,
+        current.pointerOffsetY,
+        current.height,
+        isCompactMobile,
+      );
 
       const nextTargetIndex = computeTargetDropIndex(
         { x: dragCenterX, y: dragCenterY },
@@ -606,7 +631,9 @@ export function useDashboardDnd({ cards, onReorderCards }: UseDashboardDndOption
         (window.matchMedia("(pointer: coarse)").matches ||
           "ontouchstart" in window ||
           navigator.maxTouchPoints > 0);
+      const isCompactMobile = typeof window !== "undefined" && window.innerWidth < 768;
       const dragScale = isTouchOrCoarse ? "1.01" : "1.02";
+      const dragStartThreshold = e.pointerType === "touch" ? 8 : 3;
 
       const handlePointerMove = (moveEv: PointerEvent) => {
         if (moveEv.cancelable) {
@@ -618,10 +645,13 @@ export function useDashboardDnd({ cards, onReorderCards }: UseDashboardDndOption
 
         if (!hasExceededThreshold) {
           const dist = Math.hypot(currentX - startX, currentY - startY);
-          if (dist < 3) return;
+          if (dist < dragStartThreshold) return;
           hasExceededThreshold = true;
 
-          // Lift card into clone overlay
+          // Lift card into clone overlay (clamp tall cards on phones so drop targets remain visible)
+          const clampedPreviewHeight =
+            isCompactMobile && initialRect.height > 220 ? 180 : initialRect.height;
+
           clone = cardEl.cloneNode(true) as HTMLElement;
           clone.id = "dashboard-drag-clone";
           clone.removeAttribute("data-card-key");
@@ -631,7 +661,12 @@ export function useDashboardDnd({ cards, onReorderCards }: UseDashboardDndOption
           clone.style.left = `${initialRect.left}px`;
           clone.style.top = `${initialRect.top}px`;
           clone.style.width = `${initialRect.width}px`;
-          clone.style.height = `${initialRect.height}px`;
+          clone.style.height = `${clampedPreviewHeight}px`;
+          if (clampedPreviewHeight < initialRect.height) {
+            clone.style.overflow = "hidden";
+            clone.style.maskImage = "linear-gradient(to bottom, black 72%, transparent 100%)";
+            clone.style.webkitMaskImage = "linear-gradient(to bottom, black 72%, transparent 100%)";
+          }
           clone.style.margin = "0";
           clone.style.zIndex = "9999";
           clone.style.pointerEvents = "none";
@@ -647,7 +682,7 @@ export function useDashboardDnd({ cards, onReorderCards }: UseDashboardDndOption
 
           setActiveDrag({
             key: cardKey,
-            height: initialRect.height || 220,
+            height: clampedPreviewHeight || 220,
             width: initialRect.width || 320,
             span,
             dropIndex: initialIndex,
