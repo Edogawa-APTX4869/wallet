@@ -52,6 +52,12 @@ import {
   resolveDefaultAccountId,
 } from "@/lib/recent-selections";
 import {
+  buildTransactionSplitsPayload,
+  consumePendingSharedImage,
+  SHARED_IMAGE_EVENT,
+  type ExtraSplitDraft,
+} from "@/lib/split-builder";
+import {
   cn,
   extractLocalDate,
   isoDate,
@@ -219,8 +225,23 @@ function WalletCalculatorForm({
   const [billName, setBillName] = useState<string | null>(() => searchParams.get("billName") ?? searchParams.get("bill_name"));
   const [notes, setNotes] = useState(() => searchParams.get("notes") ?? "");
   const [attachments, setAttachments] = useState<Array<{ name: string; type: string; dataUrl: string }>>([]);
+  const [extraSplits, setExtraSplits] = useState<ExtraSplitDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pairs, setPairs] = useState<Pair[]>(() => (typeof window !== "undefined" ? loadPairs() : []));
+
+  useEffect(() => {
+    const consume = () => {
+      const img = consumePendingSharedImage();
+      if (!img) return;
+      setAttachments((prev) =>
+        prev.some((a) => a.dataUrl === img.dataUrl) ? prev : [...prev, img],
+      );
+      toast(`Attached shared receipt (${img.name})`, "info");
+    };
+    consume();
+    window.addEventListener(SHARED_IMAGE_EVENT, consume);
+    return () => window.removeEventListener(SHARED_IMAGE_EVENT, consume);
+  }, [toast]);
 
   // Calculator, Sub-View Drilldown & Details Drawer state
   const [expr, setExpr] = useState(() =>
@@ -649,7 +670,11 @@ function WalletCalculatorForm({
         }
       }
 
-      const res = await api.createTransaction([split]);
+      const { splits: payloadSplits, groupTitle } = buildTransactionSplitsPayload(
+        split,
+        type === "transfer" ? [] : extraSplits,
+      );
+      const res = await api.createTransaction(payloadSplits, groupTitle);
       const journalId =
         res.data.attributes.transactions?.[0]?.transaction_journal_id ||
         res.data.id;
@@ -759,6 +784,7 @@ function WalletCalculatorForm({
       setTags("");
       setNotes("");
       setAttachments([]);
+      setExtraSplits([]);
       setBudgetManuallySet(false);
       setBudgetAutoFilled(false);
       setError(null);
@@ -2028,6 +2054,138 @@ function WalletCalculatorForm({
               />
             )}
           </Field>
+
+          {type !== "transfer" && (
+            <div className="flex flex-col gap-2 rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-semibold text-fg">Split transaction</span>
+                  <p className="text-[11px] text-muted">
+                    {extraSplits.length > 0
+                      ? `${extraSplits.length + 1} splits · combined total ${(
+                          Number(parseAmount(state.fromAmount || evaluateCalcExpression(expr) || "0") || 0) +
+                          extraSplits.reduce((acc, s) => acc + Number(parseAmount(s.amount) || 0), 0)
+                        ).toFixed(assetCur?.decimals ?? 2)} ${assetCur?.code ?? ""}`
+                      : "Split one receipt across multiple categories or budgets"}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    setExtraSplits((prev) => [
+                      ...prev,
+                      {
+                        id: `${Date.now()}-${prev.length}`,
+                        description: "",
+                        amount: "",
+                        category: "",
+                        budgetId: "",
+                      },
+                    ])
+                  }
+                >
+                  <Plus className="size-3.5" aria-hidden /> Add split
+                </Button>
+              </div>
+
+              {extraSplits.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  {extraSplits.map((sp, idx) => (
+                    <div
+                      key={sp.id}
+                      className="grid gap-2 rounded-xl border border-border bg-surface p-2.5 sm:grid-cols-12"
+                    >
+                      <div className="flex items-center justify-between sm:col-span-12">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                          Split #{idx + 2}
+                        </span>
+                        <button
+                          type="button"
+                          data-compact-control="true"
+                          aria-label={`Remove split ${idx + 2}`}
+                          onClick={() =>
+                            setExtraSplits((prev) => prev.filter((item) => item.id !== sp.id))
+                          }
+                          className="rounded-lg p-1 text-muted hover:bg-danger-soft hover:text-danger"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                      <Input
+                        inputMode="decimal"
+                        value={sp.amount}
+                        onChange={(e) =>
+                          setExtraSplits((prev) =>
+                            prev.map((item) =>
+                              item.id === sp.id ? { ...item, amount: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder={`Amount (${assetCur?.code || ""})`}
+                        aria-label={`Split ${idx + 2} amount`}
+                        className="text-base md:text-sm sm:col-span-3"
+                      />
+                      <Input
+                        value={sp.description}
+                        onChange={(e) =>
+                          setExtraSplits((prev) =>
+                            prev.map((item) =>
+                              item.id === sp.id ? { ...item, description: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder="Line description"
+                        aria-label={`Split ${idx + 2} description`}
+                        className="text-base md:text-sm sm:col-span-4"
+                      />
+                      <Select
+                        value={sp.category}
+                        onChange={(e) =>
+                          setExtraSplits((prev) =>
+                            prev.map((item) =>
+                              item.id === sp.id ? { ...item, category: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        aria-label={`Split ${idx + 2} category`}
+                        className="sm:col-span-3"
+                      >
+                        <option value="">Same category</option>
+                        {(categoriesQ.data ?? []).map((c) => (
+                          <option key={c.id} value={c.attributes.name}>
+                            {c.attributes.name}
+                          </option>
+                        ))}
+                      </Select>
+                      {type === "withdrawal" && (
+                        <Select
+                          value={sp.budgetId}
+                          onChange={(e) =>
+                            setExtraSplits((prev) =>
+                              prev.map((item) =>
+                                item.id === sp.id ? { ...item, budgetId: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          aria-label={`Split ${idx + 2} budget`}
+                          className="sm:col-span-2"
+                        >
+                          <option value="">Same budget</option>
+                          {activeBudgets.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.attributes.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <Field label="Notes">
             {(id) => (

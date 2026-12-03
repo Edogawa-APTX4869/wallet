@@ -2,22 +2,30 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { FolderTree, Tag, Trash2, X } from "lucide-react";
+import { CheckCheck, FolderTree, PieChart, Tag, Trash2, X } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { Resource, TransactionGroup } from "@/lib/firefly/types";
 import { buildBulkSplitPatch, type BulkPatch } from "@/lib/transaction-tools";
 import { useToast } from "@/components/providers";
-import { Button } from "@/components/ui";
+import { Button, Select } from "@/components/ui";
 
-type Mode = null | "category" | "tag";
+type Mode = null | "category" | "tag" | "budget";
 
 export function TransactionsBulkBar({
   selected,
+  totalCount = selected.length,
   categories,
+  budgets = [],
+  onSelectAll,
+  onClearSelection,
   onClear,
 }: {
   selected: Resource<TransactionGroup>[];
+  totalCount?: number;
   categories: string[];
+  budgets?: Array<{ id: string; name: string }>;
+  onSelectAll?: () => void;
+  onClearSelection?: () => void;
   onClear: () => void;
 }) {
   const qc = useQueryClient();
@@ -46,7 +54,9 @@ export function TransactionsBulkBar({
     },
     onSuccess: (failed) => {
       toast(
-        failed ? `Updated ${selected.length - failed}, ${failed} failed` : `Updated ${selected.length} transactions`,
+        failed
+          ? `Updated ${selected.length - failed}, ${failed} failed`
+          : `Updated ${selected.length} transaction${selected.length === 1 ? "" : "s"}`,
         failed ? "error" : "success",
       );
       setMode(null);
@@ -69,7 +79,12 @@ export function TransactionsBulkBar({
       return failed;
     },
     onSuccess: (failed) => {
-      toast(failed ? `Deleted with ${failed} failures` : `Deleted ${selected.length} transactions`, failed ? "error" : "info");
+      toast(
+        failed
+          ? `Deleted with ${failed} failure${failed === 1 ? "" : "s"}`
+          : `Deleted ${selected.length} transaction${selected.length === 1 ? "" : "s"}`,
+        failed ? "error" : "info",
+      );
       refresh();
       onClear();
     },
@@ -77,22 +92,67 @@ export function TransactionsBulkBar({
 
   const busy = updateMut.isPending || deleteMut.isPending;
   const count = selected.length;
+  const allSelected = totalCount > 0 && count >= totalCount;
+
+  const openMode = (next: Exclude<Mode, null>) => {
+    setValue("");
+    setMode((cur) => (cur === next ? null : next));
+  };
 
   const apply = () => {
+    if (!count || !mode) return;
+    if (mode === "budget") {
+      if (!value) return;
+      updateMut.mutate({ budget_id: value === "__none__" ? "" : value });
+      return;
+    }
     const v = value.trim();
-    if (!v || !count) return;
+    if (!v) return;
     updateMut.mutate(mode === "category" ? { category_name: v } : { addTag: v });
   };
 
   return (
     <div className="fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl border border-border bg-surface p-3 shadow-xl md:bottom-6">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">{count} selected</span>
+        <span className="text-sm font-semibold">
+          {count}
+          {totalCount > 0 ? ` / ${totalCount}` : ""} selected
+        </span>
+        {(onSelectAll || onClearSelection) && totalCount > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => (allSelected ? onClearSelection?.() : onSelectAll?.())}
+          >
+            <CheckCheck className="size-4" aria-hidden /> {allSelected ? "Deselect all" : "Select all"}
+          </Button>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="secondary" disabled={!count || busy} onClick={() => setMode(mode === "category" ? null : "category")}>
+          <Button
+            size="sm"
+            variant={mode === "category" ? "primary" : "secondary"}
+            disabled={!count || busy}
+            onClick={() => openMode("category")}
+          >
             <FolderTree className="size-4" aria-hidden /> Category
           </Button>
-          <Button size="sm" variant="secondary" disabled={!count || busy} onClick={() => setMode(mode === "tag" ? null : "tag")}>
+          {budgets.length > 0 && (
+            <Button
+              size="sm"
+              variant={mode === "budget" ? "primary" : "secondary"}
+              disabled={!count || busy}
+              onClick={() => openMode("budget")}
+            >
+              <PieChart className="size-4" aria-hidden /> Budget
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={mode === "tag" ? "primary" : "secondary"}
+            disabled={!count || busy}
+            onClick={() => openMode("tag")}
+          >
             <Tag className="size-4" aria-hidden /> Add tag
           </Button>
           <Button
@@ -113,22 +173,47 @@ export function TransactionsBulkBar({
       </div>
       {mode && (
         <div className="flex items-center gap-2">
-          <input
-            list={mode === "category" ? "bulk-category-options" : undefined}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && apply()}
-            placeholder={mode === "category" ? "Category name" : "Tag name"}
-            aria-label={mode === "category" ? "Category name" : "Tag name"}
-            className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3 text-base"
-            autoFocus
-          />
-          <datalist id="bulk-category-options">
-            {categories.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-          <Button size="sm" onClick={apply} loading={updateMut.isPending} disabled={!value.trim()}>
+          {mode === "budget" ? (
+            <Select
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              aria-label="Choose budget"
+              className="flex-1"
+              autoFocus
+            >
+              <option value="">Choose a budget…</option>
+              <option value="__none__">No budget (clear)</option>
+              {budgets.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <>
+              <input
+                list={mode === "category" ? "bulk-category-options" : undefined}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && apply()}
+                placeholder={mode === "category" ? "Category name" : "Tag name"}
+                aria-label={mode === "category" ? "Category name" : "Tag name"}
+                className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3 text-base"
+                autoFocus
+              />
+              <datalist id="bulk-category-options">
+                {categories.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </>
+          )}
+          <Button
+            size="sm"
+            onClick={apply}
+            loading={updateMut.isPending}
+            disabled={mode === "budget" ? !value : !value.trim()}
+          >
             Apply
           </Button>
         </div>

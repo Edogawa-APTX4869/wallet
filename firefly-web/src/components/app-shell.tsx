@@ -37,7 +37,8 @@ import { OfflineStatusBanner, openOfflineOutbox } from "@/components/offline-sta
 import { CommandPalette } from "@/components/command-palette";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { isPrivacyMode, subscribePrivacyMode, togglePrivacyMode } from "@/lib/privacy-mode";
-import { Eye, EyeOff, Search } from "lucide-react";
+import { Eye, EyeOff, Keyboard, Search } from "lucide-react";
+import { ModalSheet } from "@/components/ui";
 import { PageTransition } from "@/components/page-transition";
 
 interface NavChild {
@@ -663,6 +664,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const privacyOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyMode, () => false);
   useEffect(() => {
     document.documentElement.classList.toggle("privacy-mode", privacyOn);
@@ -719,7 +721,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
   const themeTitle = `Theme: ${currentLabel} (click for ${nextLabel})`;
   const themeAriaLabel = `Current theme: ${currentLabel}. Switch to ${nextLabel} theme`;
 
-  // Keyboard shortcuts: N = new expense, T = transfer, I = income, S = reports, / = search transactions, [ = toggle sidebar.
+  // Keyboard shortcuts: Ctrl/Cmd+K = command palette, N = new expense, T = transfer, I = income, S = reports, P = privacy mode, / = search transactions, [ = toggle sidebar, ? = shortcuts guide.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement;
@@ -737,6 +739,11 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const activeAccId = extractCurrentRouteAccountId(window.location.pathname, window.location.search);
+      if (e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen((o) => !o);
+        return;
+      }
       if (e.key === "n") router.push(buildContextualNewTxHref("withdrawal", activeAccId));
       if (e.key === "t") router.push(buildContextualNewTxHref("transfer", activeAccId));
       if (e.key === "i") router.push(buildContextualNewTxHref("deposit", activeAccId));
@@ -939,9 +946,20 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
                 {privacyOn ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
                 {privacyOn ? "Show amounts" : "Hide amounts"}
               </button>
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setShortcutsOpen(true)}
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2 py-1 hover:text-fg"
+              >
+                <Keyboard className="size-3.5" aria-hidden />
+                <kbd className="font-mono text-[11px]">?</kbd>
+              </button>
             </div>
           </div>
-          <PullToRefresh disabled={isFullBleedOverlayRoute || drawerOpen || notificationsOpen || paletteOpen} />
+          <PullToRefresh disabled={isFullBleedOverlayRoute || drawerOpen || notificationsOpen || paletteOpen || shortcutsOpen} />
           <OfflineStatusBanner serverUrl={serverUrl} />
           <PageTransition>
             {children}
@@ -969,8 +987,45 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
                 group: "Actions",
                 action: openOfflineOutbox,
               },
+              {
+                id: "open-shortcuts",
+                label: "Keyboard shortcuts",
+                group: "Actions",
+                hint: "?",
+                action: () => setShortcutsOpen(true),
+              },
             ]}
           />
+          <ModalSheet
+            open={shortcutsOpen}
+            onClose={() => setShortcutsOpen(false)}
+            title="Keyboard shortcuts"
+            subtitle="Fast keyboard navigation across Wallet"
+          >
+            <dl className="divide-y divide-border text-sm">
+              {[
+                { keys: "Ctrl / Cmd + K", desc: "Open global search & command palette" },
+                { keys: "N", desc: "Record new expense" },
+                { keys: "T", desc: "Record new transfer" },
+                { keys: "I", desc: "Record new income" },
+                { keys: "/", desc: "Jump to transactions search" },
+                { keys: "S", desc: "Open statistics & reports" },
+                { keys: "P", desc: "Toggle Privacy Mode (mask amounts)" },
+                { keys: "[ or Ctrl + B", desc: "Collapse / expand sidebar" },
+                { keys: "?", desc: "Show or hide this shortcuts guide" },
+                { keys: "Esc", desc: "Dismiss active modal, sheet, or drawer" },
+              ].map((row) => (
+                <div key={row.keys} className="flex items-center justify-between gap-4 py-2.5">
+                  <dt className="text-muted">{row.desc}</dt>
+                  <dd className="shrink-0">
+                    <kbd className="rounded-md border border-border bg-surface-2 px-2 py-0.5 font-mono text-xs font-semibold text-fg">
+                      {row.keys}
+                    </kbd>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </ModalSheet>
         </div>
       </main>
 

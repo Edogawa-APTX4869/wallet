@@ -9,8 +9,22 @@ import { cn } from "@/lib/utils";
 import { ThemeProvider } from "@/components/theme-provider";
 import { CapacitorBridge } from "@/components/capacitor-bridge";
 
-type Toast = { id: number; message: string; tone: "success" | "error" | "info" };
-const ToastCtx = createContext<(message: string, tone?: Toast["tone"]) => void>(() => {});
+export interface ToastOptions {
+  actionLabel?: string;
+  onAction?: () => void;
+  durationMs?: number;
+}
+
+type Toast = {
+  id: number;
+  message: string;
+  tone: "success" | "error" | "info";
+  actionLabel?: string;
+  onAction?: () => void;
+};
+const ToastCtx = createContext<
+  (message: string, tone?: Toast["tone"], opts?: ToastOptions) => void
+>(() => {});
 
 export function useToast() {
   return useContext(ToastCtx);
@@ -36,11 +50,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }),
   );
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((message: string, tone: Toast["tone"] = "success") => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, message, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
-  }, []);
+  const push = useCallback(
+    (message: string, tone: Toast["tone"] = "success", opts?: ToastOptions) => {
+      const id = Date.now() + Math.random();
+      setToasts((t) => [
+        ...t,
+        { id, message, tone, actionLabel: opts?.actionLabel, onAction: opts?.onAction },
+      ]);
+      setTimeout(
+        () => setToasts((t) => t.filter((x) => x.id !== id)),
+        opts?.durationMs ?? 4000,
+      );
+    },
+    [],
+  );
 
   // Register service worker for web/PWA offline shell/data cache + warm routes when online.
   // Standalone Capacitor APK already bundles static assets inside the APK itself.
@@ -92,13 +115,26 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <div
                 key={t.id}
                 className={cn(
-                  "fade-in pointer-events-auto rounded-xl px-4 py-3 text-sm font-medium shadow-lg",
+                  "fade-in pointer-events-auto flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-lg",
                   t.tone === "success" && "bg-success text-white",
                   t.tone === "error" && "bg-danger text-white",
                   t.tone === "info" && "bg-fg text-bg",
                 )}
               >
-                {t.message}
+                <span>{t.message}</span>
+                {t.actionLabel && t.onAction && (
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => {
+                      t.onAction?.();
+                      setToasts((list) => list.filter((x) => x.id !== t.id));
+                    }}
+                    className="rounded-lg bg-white/20 px-2.5 py-1 text-xs font-bold uppercase tracking-wide hover:bg-white/30 active:scale-95 transition"
+                  >
+                    {t.actionLabel}
+                  </button>
+                )}
               </div>
             ))}
           </div>

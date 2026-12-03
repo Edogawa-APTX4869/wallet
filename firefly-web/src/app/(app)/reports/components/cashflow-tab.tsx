@@ -86,10 +86,10 @@ export function CashFlowTab({
   selectedAccountIds,
   isAccountIncluded,
 }: CashFlowTabProps) {
-  // Query transactions in active period
+  // Query all transactions in active period (paginated via getAll so multi-month ranges aren't truncated at 100)
   const transactionsQ = useQuery({
     queryKey: ["reports", "cashflow-transactions", startDate, endDate],
-    queryFn: () => api.transactions(1, { start: startDate, end: endDate, limit: 100 }),
+    queryFn: () => api.transactionsInRange(startDate, endDate),
     staleTime: 60_000,
   });
 
@@ -102,7 +102,7 @@ export function CashFlowTab({
 
   // Filter transactions by included accounts
   const filteredTransactions = useMemo(() => {
-    const list = transactionsQ.data?.data ?? [];
+    const list = transactionsQ.data ?? [];
     if (selectedAccountIds.length > 0) {
       const selectedSet = new Set(selectedAccountIds);
       return list.filter((g) => {
@@ -123,7 +123,7 @@ export function CashFlowTab({
       });
     }
     return list;
-  }, [transactionsQ.data?.data, selectedAccountIds, isAccountIncluded]);
+  }, [transactionsQ.data, selectedAccountIds, isAccountIncluded]);
 
   // Compute KPIs using reports-math
   const kpis = useMemo(() => {

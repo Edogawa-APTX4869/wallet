@@ -8,6 +8,8 @@ import {
   Check,
   Coins,
   ExternalLink,
+  Eye,
+  EyeOff,
   Fingerprint,
   Lock,
   LogOut,
@@ -26,6 +28,13 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
+import {
+  isPrivacyDefaultOn,
+  isPrivacyMode,
+  setPrivacyDefaultOn,
+  subscribePrivacyMode,
+  togglePrivacyMode,
+} from "@/lib/privacy-mode";
 import { companionFetch, resetAllOfflineData, syncOfflineQueue, useOfflineSync } from "@/lib/offline-sync";
 import {
   checkNativeBiometric,
@@ -716,6 +725,9 @@ export function SettingsClient() {
           })}
         </div>
       </Card>
+
+      {/* Privacy Mode & Display */}
+      <PrivacySettingsCard />
 
       {/* Liability & Loan Categories Mapping */}
       <Card id="liability-categories" className="scroll-mt-6 flex flex-col gap-4">
@@ -1507,5 +1519,76 @@ export function SettingsClient() {
         </form>
       </Card>
     </div>
+  );
+}
+
+function PrivacySettingsCard() {
+  const privacyOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyMode, () => false);
+  const defaultOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyDefaultOn, () => false);
+
+  return (
+    <Card id="privacy" className="scroll-mt-6 flex flex-col gap-3">
+      <div className="flex items-center gap-2.5">
+        <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          {privacyOn ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+        </span>
+        <div>
+          <h2 className="font-semibold">Privacy &amp; Display</h2>
+          <p className="text-xs text-muted">
+            Mask balances and amounts in public spaces (quick hotkey: <kbd className="rounded border border-border bg-surface-2 px-1 font-mono">P</kbd>).
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={privacyOn}
+          onClick={togglePrivacyMode}
+          className={cn(
+            "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors",
+            privacyOn ? "border-primary bg-primary-soft/60 text-fg" : "border-border hover:bg-surface-2",
+          )}
+        >
+          <div className="min-w-0">
+            <p className="font-medium">Hide amounts now</p>
+            <p className="text-xs text-muted">Masks all currency figures with ••••</p>
+          </div>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
+              privacyOn ? "bg-primary text-primary-fg" : "bg-surface-2 text-muted",
+            )}
+          >
+            {privacyOn ? "On" : "Off"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={defaultOn}
+          onClick={() => setPrivacyDefaultOn(!defaultOn)}
+          className={cn(
+            "flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors",
+            defaultOn ? "border-primary bg-primary-soft/60 text-fg" : "border-border hover:bg-surface-2",
+          )}
+        >
+          <div className="min-w-0">
+            <p className="font-medium">Always launch in Privacy Mode</p>
+            <p className="text-xs text-muted">Start every session with amounts hidden</p>
+          </div>
+          <span
+            className={cn(
+              "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold",
+              defaultOn ? "bg-primary text-primary-fg" : "bg-surface-2 text-muted",
+            )}
+          >
+            {defaultOn ? "On" : "Off"}
+          </span>
+        </button>
+      </div>
+    </Card>
   );
 }

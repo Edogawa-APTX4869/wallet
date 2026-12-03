@@ -740,44 +740,110 @@ export function TransactionsClient() {
     return () => io.disconnect();
   }, [txQ]);
 
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
+  const deleteTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
   const delMut = useMutation({
     mutationFn: (id: string) => api.deleteTransaction(id),
-    onSuccess: () => {
-      toast("Transaction deleted", "info");
+    onSuccess: (_res, id) => {
+      setPendingDeleteIds((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["accounts"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["budgets"] });
     },
-    onError: (e) => toast((e as Error).message, "error"),
+    onError: (e, id) => {
+      setPendingDeleteIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      toast((e as Error).message, "error");
+    },
   });
+
+  const delMutateRef = useRef(delMut.mutate);
+  useEffect(() => {
+    delMutateRef.current = delMut.mutate;
+  }, [delMut.mutate]);
+
+  // Flush any pending un-undone deletions if user navigates away before 5s
+  useEffect(() => {
+    const timers = deleteTimersRef.current;
+    return () => {
+      for (const [id, timer] of timers.entries()) {
+        clearTimeout(timer);
+        timers.delete(id);
+        delMutateRef.current(id);
+      }
+    };
+  }, []);
+
+  function scheduleDelete(id: string) {
+    if (deleteTimersRef.current.has(id)) return;
+    setPendingDeleteIds((prev) => new Set(prev).add(id));
+    const timer = setTimeout(() => {
+      deleteTimersRef.current.delete(id);
+      delMutateRef.current(id);
+    }, 5000);
+    deleteTimersRef.current.set(id, timer);
+    toast("Transaction deleted", "info", {
+      durationMs: 5000,
+      actionLabel: "Undo",
+      onAction: () => {
+        const activeTimer = deleteTimersRef.current.get(id);
+        if (activeTimer) {
+          clearTimeout(activeTimer);
+          deleteTimersRef.current.delete(id);
+          setPendingDeleteIds((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+          toast("Deletion undone", "success", { durationMs: 2500 });
+        }
+      },
+    });
+  }
 
   const effectiveStart = filters.dateAfter || universalFilter.startDate;
   const effectiveEnd = filters.dateBefore || universalFilter.endDate;
+
+  const filterRawGroups = useMemo(() => {
+    const payeeNeedle = (filters.payee ?? "").trim().toLowerCase();
+    return (items: Array<Resource<TransactionGroup>>) =>
+      items.filter((g) => {
+        if (pendingDeleteIds.has(g.id)) return false;
+        const d = (g.attributes.transactions[0]?.date || "").slice(0, 10);
+        if (d) {
+          if (effectiveStart && d < effectiveStart) return false;
+          if (effectiveEnd && d > effectiveEnd) return false;
+        }
+        if (payeeNeedle) {
+          const matchedPayee = g.attributes.transactions.some(
+            (s) =>
+              (s.source_name || "").toLowerCase().includes(payeeNeedle) ||
+              (s.destination_name || "").toLowerCase().includes(payeeNeedle),
+          );
+          if (!matchedPayee) return false;
+        }
+        return true;
+      });
+  }, [pendingDeleteIds, effectiveStart, effectiveEnd, filters.payee]);
 
   const rawGroups = useMemo(() => {
     const merged = mergePendingTransactionsIntoGroups(
       txQ.data?.pages.flatMap((p) => p.data) ?? [],
       offlineSync.queue,
     );
-    const payeeNeedle = (filters.payee ?? "").trim().toLowerCase();
-    return merged.filter((g) => {
-      const d = (g.attributes.transactions[0]?.date || "").slice(0, 10);
-      if (d) {
-        if (effectiveStart && d < effectiveStart) return false;
-        if (effectiveEnd && d > effectiveEnd) return false;
-      }
-      if (payeeNeedle) {
-        const matchedPayee = g.attributes.transactions.some(
-          (s) =>
-            (s.source_name || "").toLowerCase().includes(payeeNeedle) ||
-            (s.destination_name || "").toLowerCase().includes(payeeNeedle),
-        );
-        if (!matchedPayee) return false;
-      }
-      return true;
-    });
-  }, [txQ.data, offlineSync.queue, effectiveStart, effectiveEnd, filters.payee]);
+    return filterRawGroups(merged);
+  }, [txQ.data, offlineSync.queue, filterRawGroups]);
 
   const groups = useMemo(
     () => filterGroupsForAccountScope(rawGroups, accountsQ.data, universalFilter.accountFilter),
@@ -916,12 +982,44 @@ export function TransactionsClient() {
             <Button
               variant="secondary"
               size="sm"
-              disabled={sortedGroups.length === 0}
-              onClick={() => {
-                downloadTextFile(`transactions-${effectiveStart || "all"}_${effectiveEnd || today}.csv`, buildTransactionsCsv(sortedGroups));
-                toast(`Exported ${sortedGroups.length} transactions`, "success");
+              loading={exportingCsv}
+              disabled={sortedGroups.length === 0 || exportingCsv}
+              onClick={async () => {
+                setExportingCsv(true);
+                try {
+                  let allPages = txQ.data?.pages ?? [];
+                  let hasMore = Boolean(txQ.hasNextPage);
+                  let pagesLoaded = allPages.length;
+                  while (hasMore && pagesLoaded < 20) {
+                    const nextRes = await txQ.fetchNextPage();
+                    allPages = nextRes.data?.pages ?? allPages;
+                    hasMore = Boolean(nextRes.hasNextPage);
+                    pagesLoaded++;
+                  }
+                  const merged = mergePendingTransactionsIntoGroups(
+                    allPages.flatMap((p) => p.data),
+                    offlineSync.queue,
+                  );
+                  const scoped = sortTransactionGroups(
+                    filterGroupsForAccountScope(
+                      filterRawGroups(merged),
+                      accountsQ.data,
+                      universalFilter.accountFilter,
+                    ),
+                    sortBy,
+                  );
+                  downloadTextFile(
+                    `transactions-${effectiveStart || "all"}_${effectiveEnd || today}.csv`,
+                    buildTransactionsCsv(scoped),
+                  );
+                  toast(`Exported ${scoped.length} transaction${scoped.length === 1 ? "" : "s"}`, "success");
+                } catch (err) {
+                  toast((err as Error).message || "CSV export failed", "error");
+                } finally {
+                  setExportingCsv(false);
+                }
               }}
-              title="Export the currently loaded, filtered transactions to CSV"
+              title="Export all matching filtered transactions to CSV"
             >
               <Download className="size-4" aria-hidden /> <span>CSV</span>
             </Button>
@@ -986,7 +1084,13 @@ export function TransactionsClient() {
       {selectMode && (
         <TransactionsBulkBar
           selected={sortedGroups.filter((g) => selectedIds.has(g.id))}
+          totalCount={sortedGroups.length}
           categories={(categoriesQ.data ?? []).map((c) => c.attributes.name)}
+          budgets={(budgetsQ.data ?? [])
+            .filter((b) => b.attributes.active)
+            .map((b) => ({ id: b.id, name: b.attributes.name }))}
+          onSelectAll={() => setSelectedIds(new Set(sortedGroups.map((g) => g.id)))}
+          onClearSelection={() => setSelectedIds(new Set())}
           onClear={exitSelect}
         />
       )}
@@ -1770,7 +1874,7 @@ export function TransactionsClient() {
                       group={g}
                       perspectiveAccountId={perspectiveAccountId}
                       onEdit={(item) => setEditingGroup(item)}
-                      onDelete={(id) => delMut.mutate(id)}
+                      onDelete={(id) => scheduleDelete(id)}
                       selectable={selectMode}
                       selected={selectedIds.has(g.id)}
                       onToggleSelect={toggleSelect}
@@ -1832,7 +1936,7 @@ export function TransactionsClient() {
                             perspectiveAccountId={perspectiveAccountId}
                             compactDate
                             onEdit={(item) => setEditingGroup(item)}
-                            onDelete={(id) => delMut.mutate(id)}
+                            onDelete={(id) => scheduleDelete(id)}
                       selectable={selectMode}
                       selected={selectedIds.has(g.id)}
                       onToggleSelect={toggleSelect}

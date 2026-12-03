@@ -1,9 +1,12 @@
 package com.alqubaiti.wallet;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Base64;
 import android.view.View;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebHistoryItem;
@@ -19,6 +22,9 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.WebViewListener;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
@@ -294,10 +300,73 @@ public class MainActivity extends BridgeActivity {
     "})()";
 
   private boolean backInFlight = false;
+  private String pendingSharedImageJson = null;
+
+  @SuppressWarnings("deprecation")
+  private Uri extractSharedStreamUri(Intent intent) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      return intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+    }
+    return intent.getParcelableExtra(Intent.EXTRA_STREAM);
+  }
+
+  private String readScaledImageAsJson(Uri imageUri) {
+    try {
+      BitmapFactory.Options bounds = new BitmapFactory.Options();
+      bounds.inJustDecodeBounds = true;
+      try (InputStream s1 = getContentResolver().openInputStream(imageUri)) {
+        if (s1 == null) return null;
+        BitmapFactory.decodeStream(s1, null, bounds);
+      }
+      int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+      int sampleSize = 1;
+      while (maxDim / sampleSize > 1600) {
+        sampleSize *= 2;
+      }
+
+      BitmapFactory.Options opts = new BitmapFactory.Options();
+      opts.inSampleSize = sampleSize;
+      Bitmap bmp;
+      try (InputStream s2 = getContentResolver().openInputStream(imageUri)) {
+        if (s2 == null) return null;
+        bmp = BitmapFactory.decodeStream(s2, null, opts);
+      }
+      if (bmp == null) return null;
+
+      ByteArrayOutputStream baos = new ByteArrayOutputStream();
+      bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
+      bmp.recycle();
+      byte[] bytes = baos.toByteArray();
+      if (bytes.length > 1_800_000) return null;
+
+      String dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);
+      JSONObject obj = new JSONObject();
+      obj.put("name", "shared-receipt.jpg");
+      obj.put("type", "image/jpeg");
+      obj.put("dataUrl", dataUrl);
+      return obj.toString();
+    } catch (Exception ignored) {
+      return null;
+    }
+  }
+
+  private void deliverPendingSharedImage(WebView webView) {
+    if (webView == null || pendingSharedImageJson == null) return;
+    final String payload = pendingSharedImageJson;
+    pendingSharedImageJson = null;
+    String js = "(function(){try{"
+        + "window.__walletPendingSharedImage=" + payload + ";"
+        + "window.dispatchEvent(new Event('wallet:shared-image'));"
+        + "}catch(e){}})();";
+    webView.post(() -> webView.evaluateJavascript(js, null));
+  }
 
   private void normalizeIncomingShareIntent(Intent intent) {
     if (intent == null) return;
-    if (Intent.ACTION_SEND.equals(intent.getAction()) && intent.getType() != null && intent.getType().startsWith("text/")) {
+    if (!Intent.ACTION_SEND.equals(intent.getAction()) || intent.getType() == null) return;
+    String mime = intent.getType();
+
+    if (mime.startsWith("text/")) {
       String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
       if (sharedText != null && !sharedText.trim().isEmpty()) {
         Uri uri = new Uri.Builder()
@@ -310,6 +379,23 @@ public class MainActivity extends BridgeActivity {
         intent.setAction(Intent.ACTION_VIEW);
         intent.setData(uri);
       }
+    } else if (mime.startsWith("image/")) {
+      Uri streamUri = extractSharedStreamUri(intent);
+      if (streamUri != null) {
+        String encoded = readScaledImageAsJson(streamUri);
+        if (encoded != null) {
+          pendingSharedImageJson = encoded;
+          Uri uri = new Uri.Builder()
+              .scheme("com.alqubaiti.wallet")
+              .authority("app")
+              .path("/new")
+              .appendQueryParameter("type", "withdrawal")
+              .appendQueryParameter("sharedImage", "1")
+              .build();
+          intent.setAction(Intent.ACTION_VIEW);
+          intent.setData(uri);
+        }
+      }
     }
   }
 
@@ -317,6 +403,9 @@ public class MainActivity extends BridgeActivity {
   protected void onNewIntent(Intent intent) {
     normalizeIncomingShareIntent(intent);
     super.onNewIntent(intent);
+    if (getBridge() != null && getBridge().getWebView() != null) {
+      deliverPendingSharedImage(getBridge().getWebView());
+    }
   }
 
   @Override
@@ -416,6 +505,7 @@ public class MainActivity extends BridgeActivity {
   private void injectRuntimeEnhancements(WebView webView) {
     if (webView == null) return;
     webView.evaluateJavascript(INJECT_RUNTIME_UX_JS, null);
+    deliverPendingSharedImage(webView);
   }
 
   private void handleBack() {

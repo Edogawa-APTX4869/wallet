@@ -89,10 +89,10 @@ export function SpendingTab({
     staleTime: 60_000,
   });
 
-  // Query withdrawal transactions in period for top payees and drilldown
+  // Query all withdrawal transactions in period for top payees and drilldown (paginated)
   const transactionsQ = useQuery({
     queryKey: ["reports", "spending-transactions", startDate, endDate],
-    queryFn: () => api.transactions(1, { start: startDate, end: endDate, type: "withdrawal", limit: 100 }),
+    queryFn: () => api.transactionsInRange(startDate, endDate, "withdrawal"),
     staleTime: 60_000,
   });
 
@@ -125,7 +125,7 @@ export function SpendingTab({
       }
     } else {
       // Fallback to transaction data
-      const txs = transactionsQ.data?.data ?? [];
+      const txs = transactionsQ.data ?? [];
       for (const group of txs) {
         for (const split of group.attributes.transactions) {
           if (split.type !== "withdrawal") continue;
@@ -175,7 +175,7 @@ export function SpendingTab({
 
   // Aggregate Top Payees / Merchants
   const topPayees: PayeeRow[] = useMemo(() => {
-    const txs = transactionsQ.data?.data ?? [];
+    const txs = transactionsQ.data ?? [];
     const payeeMap = new Map<string, { total: Decimal; count: number }>();
 
     for (const group of txs) {
