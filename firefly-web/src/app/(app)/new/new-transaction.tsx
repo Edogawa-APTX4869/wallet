@@ -57,6 +57,8 @@ import {
   SHARED_IMAGE_EVENT,
   type ExtraSplitDraft,
 } from "@/lib/split-builder";
+import { extractRecentPayeeChips, type RecentPayeeChip } from "@/lib/quick-entry";
+import { triggerNativeNotification } from "@/components/capacitor-bridge";
 import {
   cn,
   extractLocalDate,
@@ -286,6 +288,39 @@ function WalletCalculatorForm({
   const effectiveCategoryBudgetMap = resolveEffectiveCategoryBudgetMap(
     dashboardPrefsQ.data?.categoryBudgetMap,
   );
+
+  const recentTxQ = useQuery({
+    queryKey: ["transactions", "quick-entry-recents"],
+    queryFn: () => api.transactions(1),
+    staleTime: 60_000,
+  });
+
+  const recentPayeeChips = extractRecentPayeeChips(recentTxQ.data?.data, type, 5);
+  const todayIso = isoDate();
+  const yesterdayIso = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return isoDate(d);
+  })();
+
+  function applyRecentPayeeChip(chip: RecentPayeeChip) {
+    setCounterparty(chip.label);
+    setDescription(chip.description || chip.label);
+    if (chip.amount) {
+      setExpr(chip.amount);
+      linked.controls.setFrom(chip.amount);
+    }
+    if (chip.categoryName) {
+      applyCategorySelection(chip.categoryName);
+    }
+    if (type === "withdrawal" && chip.budgetId) {
+      setBudgetId(chip.budgetId);
+      setBudgetAutoFilled(false);
+    }
+    if (chip.accountId && assetLike.some((a) => a.id === chip.accountId)) {
+      setAssetId(chip.accountId);
+    }
+  }
 
   function applyCategorySelection(nextCat: string) {
     setCategory(nextCat);
@@ -758,6 +793,7 @@ function WalletCalculatorForm({
       return { res, autoClosedLiabilityName, autoClosedLiabilityId };
     },
     onSuccess: ({ res, autoClosedLiabilityName, autoClosedLiabilityId }) => {
+      void triggerNativeNotification();
       const queuedOffline = Boolean((res as unknown as { __offlineQueued?: boolean })?.__offlineQueued);
       if (queuedOffline) {
         toast("Saved offline — will sync & verify auth when online", "info");
@@ -1350,9 +1386,32 @@ function WalletCalculatorForm({
               </div>
             )}
 
+            {/* 1-Tap Recent Merchant / Payee Chips (Mobile) */}
+            {recentPayeeChips.length > 0 && (
+              <div
+                className="flex items-center gap-1.5 overflow-x-auto border-b border-border/70 bg-surface-2/25 px-3 py-1.5 no-scrollbar"
+                aria-label="Recent payees"
+              >
+                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Recent
+                </span>
+                {recentPayeeChips.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => applyRecentPayeeChip(chip)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg transition hover:border-primary/40 hover:bg-primary-soft/20 active:scale-95"
+                  >
+                    <span className="max-w-28 truncate">{chip.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Quick Date, Time & Budget Strip above keypad (Mobile) */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-2/40 px-3 py-1.5 text-xs">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <input
                   type="date"
                   value={date}
@@ -1360,6 +1419,32 @@ function WalletCalculatorForm({
                   aria-label="Transaction date"
                   className="rounded-lg border border-border bg-surface px-2 py-1 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
                 />
+                <button
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => setDate(todayIso)}
+                  className={cn(
+                    "rounded-lg border px-2 py-1 text-[11px] font-medium transition active:scale-95",
+                    date === todayIso
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border bg-surface text-muted hover:text-fg",
+                  )}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => setDate(yesterdayIso)}
+                  className={cn(
+                    "rounded-lg border px-2 py-1 text-[11px] font-medium transition active:scale-95",
+                    date === yesterdayIso
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-border bg-surface text-muted hover:text-fg",
+                  )}
+                >
+                  Yesterday
+                </button>
                 <TimeInput24h
                   compact
                   value={time}
@@ -1998,10 +2083,66 @@ function WalletCalculatorForm({
             </div>
           )}
 
+          {recentPayeeChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Recent payees">
+              <span className="text-xs font-medium text-muted">Recent:</span>
+              {recentPayeeChips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => applyRecentPayeeChip(chip)}
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-fg transition hover:border-primary/40 hover:bg-primary-soft/20 active:scale-95"
+                >
+                  <span className="max-w-36 truncate">{chip.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className={cn("grid gap-3", type === "withdrawal" ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
-            <Field label="Date">
-              {(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />}
-            </Field>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="desktop-tx-date" className="text-sm font-medium">
+                  Date
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => setDate(todayIso)}
+                    className={cn(
+                      "rounded-md border px-2 py-0.5 text-[11px] font-medium transition",
+                      date === todayIso
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-border bg-surface-2 text-muted hover:text-fg",
+                    )}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => setDate(yesterdayIso)}
+                    className={cn(
+                      "rounded-md border px-2 py-0.5 text-[11px] font-medium transition",
+                      date === yesterdayIso
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-border bg-surface-2 text-muted hover:text-fg",
+                    )}
+                  >
+                    Yesterday
+                  </button>
+                </div>
+              </div>
+              <Input
+                id="desktop-tx-date"
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                required
+              />
+            </div>
             <Field label="Time">
               {(id) => <TimeInput24h id={id} value={time} onChange={setTime} required />}
             </Field>

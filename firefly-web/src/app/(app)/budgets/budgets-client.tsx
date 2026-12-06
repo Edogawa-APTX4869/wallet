@@ -480,6 +480,32 @@ export function BudgetsClient() {
     onError: (e) => toast((e as Error).message, "info"),
   });
 
+  const seedStarterMut = useMutation({
+    mutationFn: async () => {
+      const starterNames = ["Groceries", "Dining Out", "Transport", "Utilities & Bills", "Shopping"];
+      let created = 0;
+      for (const starterName of starterNames) {
+        try {
+          await api.createBudget({ name: starterName, active: true });
+          created++;
+        } catch {
+          // Skip if already exists
+        }
+      }
+      if (created === 0) throw new Error("Starter budgets already exist.");
+      return created;
+    },
+    onSuccess: async (count) => {
+      toast(`Created ${count} starter budget${count === 1 ? "" : "s"}`);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["budgets"] }),
+        qc.invalidateQueries({ queryKey: ["budgets-list"] }),
+        qc.invalidateQueries({ queryKey: ["budget-limits"] }),
+      ]);
+    },
+    onError: (e) => toast((e as Error).message, "error"),
+  });
+
   const todayIso = isoDate();
   const effectiveFilter: BudgetListFilter =
     budgetFilter === "active" && rows.length > 0 && !rows.some((r) => r.active !== false)
@@ -899,12 +925,32 @@ export function BudgetsClient() {
       )}
 
       {budgetsQ.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          <Skeleton className="h-36" />
-          <Skeleton className="h-36" />
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Skeleton className="h-24 rounded-2xl" />
+            <Skeleton className="h-24 rounded-2xl" />
+            <Skeleton className="h-24 rounded-2xl hidden sm:block" />
+            <Skeleton className="h-24 rounded-2xl hidden lg:block" />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+            <Skeleton className="h-44 rounded-2xl" />
+            <Skeleton className="h-44 rounded-2xl" />
+            <Skeleton className="h-44 rounded-2xl hidden lg:block" />
+          </div>
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState title="No budgets created yet">Use the form above to add your first monthly budget.</EmptyState>
+        <EmptyState title="No budgets created yet">
+          <p>Use the form above to add your first monthly budget, or start with a common set of envelopes.</p>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <Button
+              size="sm"
+              loading={seedStarterMut.isPending}
+              onClick={() => seedStarterMut.mutate()}
+            >
+              <Sparkles className="size-4" aria-hidden /> Create starter budgets
+            </Button>
+          </div>
+        </EmptyState>
       ) : visibleRows.length === 0 ? (
         <EmptyState title="No budgets match this filter">
           Try switching the filter pill above back to <strong>Active</strong> or <strong>All</strong>.

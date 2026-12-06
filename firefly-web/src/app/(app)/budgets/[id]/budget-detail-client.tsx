@@ -1668,111 +1668,207 @@ export function BudgetDetailClient({ id }: { id: string }) {
           </ResponsiveContainer>
         </div>
 
-        {/* Interactive Month-by-Month Comparison Table */}
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="border-b border-border bg-surface-2/60 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              <tr>
-                <th className="px-3 py-2.5">Month</th>
-                <th className="px-3 py-2.5 text-right">Budgeted</th>
-                <th className="px-3 py-2.5 text-right">Spent</th>
-                <th className="px-3 py-2.5 text-right">Left / Over</th>
-                <th className="hidden sm:table-cell px-3 py-2.5 w-36">Usage</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {[...monthlyHistory].reverse().map((pt) => {
-                const isSelectedMonth =
-                  period !== "all" && startDate === pt.start && endDate === pt.end;
-                return (
-                  <tr
-                    key={pt.monthKey}
-                    onClick={() => applyRange(pt.start, pt.end)}
-                    className={cn(
-                      "cursor-pointer transition-colors hover:bg-surface-2/70",
-                      isSelectedMonth && "bg-primary-soft/25 font-medium",
-                    )}
-                  >
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <Calendar
-                          className={cn(
-                            "size-3.5 shrink-0",
-                            isSelectedMonth ? "text-primary" : "text-muted",
-                          )}
-                          aria-hidden
-                        />
-                        <span className="font-semibold text-fg">{pt.fullLabel}</span>
-                        <Badge tone="neutral" className="text-[10px]">
-                          {pt.txCount}
-                        </Badge>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular text-muted">
-                      {pt.limit.gt(0) ? (
+        {/* Interactive Month-by-Month Comparison Table (Mobile Cards + Desktop Table) */}
+        <div className="rounded-xl border border-border overflow-hidden">
+          <div className="flex flex-col divide-y divide-border sm:hidden">
+            {[...monthlyHistory].reverse().map((pt) => {
+              const isSelectedMonth =
+                period !== "all" && startDate === pt.start && endDate === pt.end;
+              return (
+                <button
+                  key={pt.monthKey}
+                  type="button"
+                  onClick={() => applyRange(pt.start, pt.end)}
+                  className={cn(
+                    "flex flex-col gap-2 p-3 text-left transition-colors hover:bg-surface-2/60",
+                    isSelectedMonth && "bg-primary-soft/25",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Calendar
+                        className={cn(
+                          "size-3.5 shrink-0",
+                          isSelectedMonth ? "text-primary" : "text-muted",
+                        )}
+                        aria-hidden
+                      />
+                      <span className="truncate text-sm font-semibold text-fg">{pt.fullLabel}</span>
+                      <Badge tone="neutral" className="text-[10px]">
+                        {pt.txCount}
+                      </Badge>
+                    </div>
+                    {pt.limit.gt(0) && (
+                      <span
+                        className={cn(
+                          "font-mono text-xs font-semibold tabular shrink-0",
+                          pt.remaining.lt(0) ? "text-danger" : "text-success",
+                        )}
+                      >
                         <Money
-                          amount={pt.limit.toString()}
+                          amount={pt.remaining.toString()}
+                          code={budgetCode}
+                          decimals={budgetDecimals}
+                          signed={!pt.remaining.isZero()}
+                        />
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                    <span>
+                      Spent:{" "}
+                      <strong className="font-mono text-fg tabular">
+                        <Money
+                          amount={pt.spent.toString()}
                           code={budgetCode}
                           decimals={budgetDecimals}
                         />
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold tabular text-fg">
-                      <Money
-                        amount={pt.spent.toString()}
-                        code={budgetCode}
-                        decimals={budgetDecimals}
-                      />
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular">
-                      {pt.limit.gt(0) ? (
-                        <span
-                          className={cn(
-                            "font-semibold",
-                            pt.remaining.lt(0) ? "text-danger" : "text-success",
-                          )}
-                        >
+                      </strong>
+                    </span>
+                    <span>
+                      Budget:{" "}
+                      <span className="font-mono tabular">
+                        {pt.limit.gt(0) ? (
                           <Money
-                            amount={pt.remaining.toString()}
+                            amount={pt.limit.toString()}
                             code={budgetCode}
                             decimals={budgetDecimals}
-                            signed={!pt.remaining.isZero()}
                           />
-                        </span>
-                      ) : (
-                        <span className="text-muted">—</span>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
+                    </span>
+                  </div>
+                  {pt.limit.gt(0) && (
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1">
+                        <Progress
+                          value={pt.utilizationPct}
+                          tone={
+                            pt.utilizationPct >= 100
+                              ? "danger"
+                              : pt.utilizationPct >= 80
+                                ? "warning"
+                                : "primary"
+                          }
+                        />
+                      </div>
+                      <span className="w-9 text-right font-mono text-[11px] text-muted tabular">
+                        {Math.round(pt.utilizationPct)}%
+                      </span>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead className="border-b border-border bg-surface-2/60 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                <tr>
+                  <th className="px-3 py-2.5">Month</th>
+                  <th className="px-3 py-2.5 text-right">Budgeted</th>
+                  <th className="px-3 py-2.5 text-right">Spent</th>
+                  <th className="px-3 py-2.5 text-right">Left / Over</th>
+                  <th className="px-3 py-2.5 w-36">Usage</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {[...monthlyHistory].reverse().map((pt) => {
+                  const isSelectedMonth =
+                    period !== "all" && startDate === pt.start && endDate === pt.end;
+                  return (
+                    <tr
+                      key={pt.monthKey}
+                      onClick={() => applyRange(pt.start, pt.end)}
+                      className={cn(
+                        "cursor-pointer transition-colors hover:bg-surface-2/70",
+                        isSelectedMonth && "bg-primary-soft/25 font-medium",
                       )}
-                    </td>
-                    <td className="hidden sm:table-cell px-3 py-2.5">
-                      {pt.limit.gt(0) ? (
+                    >
+                      <td className="px-3 py-2.5">
                         <div className="flex items-center gap-2">
-                          <div className="flex-1">
-                            <Progress
-                              value={pt.utilizationPct}
-                              tone={
-                                pt.utilizationPct >= 100
-                                  ? "danger"
-                                  : pt.utilizationPct >= 80
-                                    ? "warning"
-                                    : "primary"
-                              }
-                            />
-                          </div>
-                          <span className="w-10 text-right font-mono text-[11px] text-muted tabular">
-                            {Math.round(pt.utilizationPct)}%
-                          </span>
+                          <Calendar
+                            className={cn(
+                              "size-3.5 shrink-0",
+                              isSelectedMonth ? "text-primary" : "text-muted",
+                            )}
+                            aria-hidden
+                          />
+                          <span className="font-semibold text-fg">{pt.fullLabel}</span>
+                          <Badge tone="neutral" className="text-[10px]">
+                            {pt.txCount}
+                          </Badge>
                         </div>
-                      ) : (
-                        <span className="text-[11px] text-muted">No limit</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular text-muted">
+                        {pt.limit.gt(0) ? (
+                          <Money
+                            amount={pt.limit.toString()}
+                            code={budgetCode}
+                            decimals={budgetDecimals}
+                          />
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono font-semibold tabular text-fg">
+                        <Money
+                          amount={pt.spent.toString()}
+                          code={budgetCode}
+                          decimals={budgetDecimals}
+                        />
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular">
+                        {pt.limit.gt(0) ? (
+                          <span
+                            className={cn(
+                              "font-semibold",
+                              pt.remaining.lt(0) ? "text-danger" : "text-success",
+                            )}
+                          >
+                            <Money
+                              amount={pt.remaining.toString()}
+                              code={budgetCode}
+                              decimals={budgetDecimals}
+                              signed={!pt.remaining.isZero()}
+                            />
+                          </span>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {pt.limit.gt(0) ? (
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1">
+                              <Progress
+                                value={pt.utilizationPct}
+                                tone={
+                                  pt.utilizationPct >= 100
+                                    ? "danger"
+                                    : pt.utilizationPct >= 80
+                                      ? "warning"
+                                      : "primary"
+                                }
+                              />
+                            </div>
+                            <span className="w-10 text-right font-mono text-[11px] text-muted tabular">
+                              {Math.round(pt.utilizationPct)}%
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted">No limit</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       </Card>
 

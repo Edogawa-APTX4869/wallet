@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Cell,
@@ -96,6 +97,7 @@ export function SpendingTab({
   toPrimary,
   selectedAccountIds,
 }: SpendingTabProps) {
+  const router = useRouter();
   const [hierarchyMode, setHierarchyMode] = useState<"parent" | "sub">("sub");
 
   const liabilityAccountIds = useMemo(
@@ -410,6 +412,13 @@ export function SpendingTab({
                       innerRadius={70}
                       outerRadius={105}
                       paddingAngle={2}
+                      cursor="pointer"
+                      onClick={(sliceData) => {
+                        const filterName = (sliceData as { filterName?: string } | undefined)?.filterName;
+                        if (filterName) {
+                          router.push(categoryTxHref(filterName, startDate, endDate));
+                        }
+                      }}
                       isAnimationActive
                       animationDuration={800}
                     >
@@ -622,42 +631,72 @@ export function SpendingTab({
         {topPayees.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted">No merchant records available in this range.</div>
         ) : (
-          <div data-no-swipe="true" className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-muted">
-                <tr>
-                  <th className="py-2 px-3 font-semibold">Rank</th>
-                  <th className="py-2 px-3 font-semibold">Merchant / Payee</th>
-                  <th className="py-2 px-3 text-center font-semibold">Transactions</th>
-                  <th className="py-2 px-3 text-right font-semibold">Avg / Txn</th>
-                  <th className="py-2 px-3 text-right font-semibold">Total Spent</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {topPayees.map((payee, idx) => (
-                  <tr key={payee.name} className="transition-colors hover:bg-surface-2/60">
-                    <td className="py-2.5 px-3 font-mono text-muted">#{idx + 1}</td>
-                    <td className="py-2.5 px-3 font-medium text-fg">
-                      <Link
-                        href={`/transactions?type=withdrawal&payee=${encodeURIComponent(payee.name)}&dateAfter=${encodeURIComponent(startDate)}&dateBefore=${encodeURIComponent(endDate)}`}
-                        className="inline-flex max-w-full items-center gap-2 hover:text-primary hover:underline"
-                      >
-                        <Building2 className="size-3.5 text-muted shrink-0" />
-                        <span className="truncate">{payee.name}</span>
-                      </Link>
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono text-muted">{payee.count}</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-muted">
-                      {formatMoney(payee.avgPerTx.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-danger">
-                      -{formatMoney(payee.total.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
-                    </td>
+          <>
+            {/* Mobile stacked card list */}
+            <div className="flex flex-col divide-y divide-border/60 sm:hidden">
+              {topPayees.map((payee, idx) => (
+                <Link
+                  key={payee.name}
+                  href={`/transactions?type=withdrawal&payee=${encodeURIComponent(payee.name)}&dateAfter=${encodeURIComponent(startDate)}&dateBefore=${encodeURIComponent(endDate)}`}
+                  className="flex items-center justify-between gap-3 py-2.5 text-xs transition-colors hover:bg-surface-2/60"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="font-mono text-[11px] text-muted shrink-0 w-5">#{idx + 1}</span>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-fg">{payee.name}</p>
+                      <p className="text-[11px] text-muted">
+                        {payee.count} txn{payee.count === 1 ? "" : "s"} · avg{" "}
+                        <span className="font-mono">
+                          {formatMoney(payee.avgPerTx.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-mono font-bold text-danger shrink-0">
+                    -{formatMoney(payee.total.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                  </span>
+                </Link>
+              ))}
+            </div>
+
+            {/* Desktop table */}
+            <div data-no-swipe="true" className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-border text-muted">
+                  <tr>
+                    <th className="py-2 px-3 font-semibold">Rank</th>
+                    <th className="py-2 px-3 font-semibold">Merchant / Payee</th>
+                    <th className="py-2 px-3 text-center font-semibold">Transactions</th>
+                    <th className="py-2 px-3 text-right font-semibold">Avg / Txn</th>
+                    <th className="py-2 px-3 text-right font-semibold">Total Spent</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {topPayees.map((payee, idx) => (
+                    <tr key={payee.name} className="transition-colors hover:bg-surface-2/60">
+                      <td className="py-2.5 px-3 font-mono text-muted">#{idx + 1}</td>
+                      <td className="py-2.5 px-3 font-medium text-fg">
+                        <Link
+                          href={`/transactions?type=withdrawal&payee=${encodeURIComponent(payee.name)}&dateAfter=${encodeURIComponent(startDate)}&dateBefore=${encodeURIComponent(endDate)}`}
+                          className="inline-flex max-w-full items-center gap-2 hover:text-primary hover:underline"
+                        >
+                          <Building2 className="size-3.5 text-muted shrink-0" />
+                          <span className="truncate">{payee.name}</span>
+                        </Link>
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-muted">{payee.count}</td>
+                      <td className="py-2.5 px-3 text-right font-mono text-muted">
+                        {formatMoney(payee.avgPerTx.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-danger">
+                        -{formatMoney(payee.total.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
     </div>

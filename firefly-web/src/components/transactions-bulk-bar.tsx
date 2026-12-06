@@ -7,6 +7,8 @@ import { api } from "@/lib/firefly/api";
 import type { Resource, TransactionGroup } from "@/lib/firefly/types";
 import { buildBulkSplitPatch, type BulkPatch } from "@/lib/transaction-tools";
 import { useToast } from "@/components/providers";
+import { ConfirmSheet } from "@/components/action-sheets";
+import { triggerNativeNotification } from "@/components/capacitor-bridge";
 import { Button, Select } from "@/components/ui";
 
 type Mode = null | "category" | "tag" | "budget";
@@ -32,6 +34,7 @@ export function TransactionsBulkBar({
   const toast = useToast();
   const [mode, setMode] = useState<Mode>(null);
   const [value, setValue] = useState("");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["transactions"] });
@@ -53,6 +56,7 @@ export function TransactionsBulkBar({
       return failed;
     },
     onSuccess: (failed) => {
+      if (!failed) void triggerNativeNotification();
       toast(
         failed
           ? `Updated ${selected.length - failed}, ${failed} failed`
@@ -79,6 +83,8 @@ export function TransactionsBulkBar({
       return failed;
     },
     onSuccess: (failed) => {
+      if (!failed) void triggerNativeNotification();
+      setConfirmDeleteOpen(false);
       toast(
         failed
           ? `Deleted with ${failed} failure${failed === 1 ? "" : "s"}`
@@ -160,9 +166,7 @@ export function TransactionsBulkBar({
             variant="danger"
             disabled={!count || busy}
             loading={deleteMut.isPending}
-            onClick={() => {
-              if (window.confirm(`Delete ${count} transactions? This cannot be undone.`)) deleteMut.mutate();
-            }}
+            onClick={() => setConfirmDeleteOpen(true)}
           >
             <Trash2 className="size-4" aria-hidden /> Delete
           </Button>
@@ -218,6 +222,15 @@ export function TransactionsBulkBar({
           </Button>
         </div>
       )}
+      <ConfirmSheet
+        open={confirmDeleteOpen}
+        onClose={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => deleteMut.mutate()}
+        title={`Delete ${count} transaction${count === 1 ? "" : "s"}?`}
+        description="This action permanently deletes the selected transactions and cannot be undone."
+        confirmLabel={`Delete ${count}`}
+        loading={deleteMut.isPending}
+      />
     </div>
   );
 }

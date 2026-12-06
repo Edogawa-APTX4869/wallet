@@ -14,6 +14,7 @@ import { computePiggyMilestones, computePiggyQuickPresets } from "@/lib/insights
 import { cn, formatDate, isoDate, parseAmount } from "@/lib/utils";
 import { AccountPicker } from "@/components/account-picker";
 import { ResourceIconBadge } from "@/components/resource-icon";
+import { ConfirmSheet } from "@/components/action-sheets";
 import {
   Badge,
   Button,
@@ -29,6 +30,12 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
+
+const STARTER_GOALS = [
+  { name: "Emergency Fund", target: "1000" },
+  { name: "Vacation", target: "500" },
+  { name: "New Tech", target: "300" },
+] as const;
 
 export function PiggyBanksClient() {
   const qc = useQueryClient();
@@ -60,6 +67,7 @@ export function PiggyBanksClient() {
   const [currentAmount, setCurrentAmount] = useState("0");
   const [targetDate, setTargetDate] = useState("");
   const [adjustDelta, setAdjustDelta] = useState<Record<string, string>>({});
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
   const defaultAccountId =
     accountId ||
@@ -213,17 +221,36 @@ export function PiggyBanksClient() {
 
       {piggyQ.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          <Skeleton className="h-36" />
-          <Skeleton className="h-36" />
+          <Skeleton className="h-48 rounded-2xl" />
+          <Skeleton className="h-48 rounded-2xl" />
+          <Skeleton className="h-48 rounded-2xl hidden lg:block" />
         </div>
       ) : items.length === 0 ? (
         <Card>
           <EmptyState title="No piggy banks yet">
             <p>Create a piggy bank to set aside savings inside your asset accounts.</p>
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <Button size="sm" onClick={() => setShowNew(true)}>
                 <Plus className="size-4" aria-hidden /> Create your first piggy bank
               </Button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+              <span className="text-xs text-muted">Or start from a template:</span>
+              {STARTER_GOALS.map((goal) => (
+                <button
+                  key={goal.name}
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => {
+                    setName(goal.name);
+                    setTargetAmount(goal.target);
+                    setShowNew(true);
+                  }}
+                  className="rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-medium text-fg transition-colors hover:border-primary/40 hover:bg-primary-soft/20"
+                >
+                  + {goal.name}
+                </button>
+              ))}
             </div>
           </EmptyState>
         </Card>
@@ -267,7 +294,7 @@ export function PiggyBanksClient() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={() => delMut.mutate(p.id)}
+                    onClick={() => setPendingDelete({ id: p.id, name: a.name })}
                     aria-label={`Delete ${a.name}`}
                   >
                     <Trash2 className="size-4 text-danger" />
@@ -398,6 +425,18 @@ export function PiggyBanksClient() {
           })}
         </div>
       )}
+      <ConfirmSheet
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          delMut.mutate(pendingDelete.id, { onSettled: () => setPendingDelete(null) });
+        }}
+        title={`Delete “${pendingDelete?.name ?? "piggy bank"}”?`}
+        description="This removes the savings goal. Your linked asset account balance will not be changed."
+        confirmLabel="Delete goal"
+        loading={delMut.isPending}
+      />
     </div>
   );
 }

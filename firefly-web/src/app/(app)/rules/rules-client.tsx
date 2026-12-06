@@ -43,6 +43,7 @@ import {
   buildQuickPaySplit,
   findMatchingRuleForBill,
 } from "@/lib/bill-automation";
+import { ConfirmSheet } from "@/components/action-sheets";
 import { AccountPicker } from "@/components/account-picker";
 import { ResourceIconBadge } from "@/components/resource-icon";
 import { CategoryCascadeSelect } from "@/components/category-cascade";
@@ -948,6 +949,7 @@ function RecurrencesSection() {
   const categoriesQ = useQuery({ queryKey: ["categories-list"], queryFn: () => api.categories(), staleTime: 5 * 60_000 });
 
   const [showNew, setShowNew] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   useEscapeDismiss(showNew, () => setShowNew(false), "recurrences-new-form");
   const [title, setTitle] = useState("");
   const [txType, setTxType] = useState<"withdrawal" | "deposit" | "transfer">("withdrawal");
@@ -1212,7 +1214,12 @@ function RecurrencesSection() {
                     >
                       <Play className="size-3.5" aria-hidden /> Trigger now
                     </Button>
-                    <Button variant="ghost" size="icon" onClick={() => delMut.mutate(r.id)} aria-label={`Delete ${a.title}`}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setPendingDelete({ id: r.id, name: a.title })}
+                      aria-label={`Delete ${a.title}`}
+                    >
                       <Trash2 className="size-4 text-danger" />
                     </Button>
                   </div>
@@ -1222,6 +1229,18 @@ function RecurrencesSection() {
           </ul>
         )}
       </Card>
+      <ConfirmSheet
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          delMut.mutate(pendingDelete.id, { onSettled: () => setPendingDelete(null) });
+        }}
+        title={`Delete “${pendingDelete?.name ?? "recurring transaction"}”?`}
+        description="Future scheduled transactions will no longer be created. Past transactions remain untouched."
+        confirmLabel="Delete recurrence"
+        loading={delMut.isPending}
+      />
     </div>
   );
 }
@@ -1721,6 +1740,7 @@ function BillsSection() {
 
   const [payingBill, setPayingBill] = useState<Resource<Bill> | null>(null);
   const [rulingBill, setRulingBill] = useState<Resource<Bill> | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
   const [showNew, setShowNew] = useState(false);
   useEscapeDismiss(showNew, () => setShowNew(false), "bills-new-form");
@@ -1897,7 +1917,27 @@ function BillsSection() {
             <Skeleton className="h-14" />
           </div>
         ) : items.length === 0 ? (
-          <EmptyState title="No bills or subscriptions tracked yet" />
+          <EmptyState title="No bills or subscriptions tracked yet">
+            <p>Track recurring rent, utilities, or streaming subscriptions to monitor upcoming due dates.</p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setName("Internet & Mobile");
+                  setMinAmt("25");
+                  setMaxAmt("35");
+                  setFreq("monthly");
+                  setMatchKeyword("Internet");
+                  setShowNew(true);
+                }}
+              >
+                <Sparkles className="size-4" aria-hidden /> Add starter bill
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setShowNew(true)}>
+                <Plus className="size-4" aria-hidden /> Custom bill
+              </Button>
+            </div>
+          </EmptyState>
         ) : (
           <ul className="divide-y divide-border">
             {items.map((b: Resource<Bill>) => {
@@ -1985,7 +2025,7 @@ function BillsSection() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => delMut.mutate(b.id)}
+                        onClick={() => setPendingDelete({ id: b.id, name: a.name })}
                         aria-label={`Delete ${a.name}`}
                         className="min-h-[38px] min-w-[38px]"
                       >
@@ -2023,6 +2063,19 @@ function BillsSection() {
           onClose={() => setRulingBill(null)}
         />
       )}
+
+      <ConfirmSheet
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          delMut.mutate(pendingDelete.id, { onSettled: () => setPendingDelete(null) });
+        }}
+        title={`Delete bill “${pendingDelete?.name ?? ""}”?`}
+        description="This removes the tracked bill. Past transactions linked to it remain untouched."
+        confirmLabel="Delete bill"
+        loading={delMut.isPending}
+      />
     </div>
   );
 }

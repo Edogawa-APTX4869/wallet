@@ -32,11 +32,12 @@ import { SpeedDialFab } from "@/components/speed-dial-fab";
 import { MagicChatbar } from "@/components/magic-chatbar";
 import { useTheme } from "@/components/theme-provider";
 import { globalEscapeStack, useEscapeDismiss, useHasActiveOverlay } from "@/lib/use-escape-dismiss";
-import { isMainBottomNavRoute } from "@/components/capacitor-bridge";
+import { isMainBottomNavRoute, triggerNativeHaptic } from "@/components/capacitor-bridge";
 import { OfflineStatusBanner, openOfflineOutbox } from "@/components/offline-status-banner";
 import { CommandPalette } from "@/components/command-palette";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { isPrivacyMode, subscribePrivacyMode, togglePrivacyMode } from "@/lib/privacy-mode";
+import { useUiDensity } from "@/lib/ui-density";
 import { Eye, EyeOff, Keyboard, Search } from "lucide-react";
 import { ModalSheet } from "@/components/ui";
 import { PageTransition } from "@/components/page-transition";
@@ -216,9 +217,11 @@ function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void
           ? "asset"
           : pathname === "/rules" && k === "tab"
             ? "rules"
-            : pathname === "/new" && k === "type"
-              ? "withdrawal"
-              : "");
+            : pathname === "/reports" && k === "tab"
+              ? "balance"
+              : pathname === "/new" && k === "type"
+                ? "withdrawal"
+                : "");
       if (normalizedActual !== expected) return false;
     }
     return true;
@@ -667,9 +670,17 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const privacyOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyMode, () => false);
+  const density = useUiDensity();
   useEffect(() => {
     document.documentElement.classList.toggle("privacy-mode", privacyOn);
   }, [privacyOn]);
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+  }, [density]);
+  const handleTogglePrivacy = () => {
+    void triggerNativeHaptic();
+    togglePrivacyMode();
+  };
   const desktopSidebarOpen = useSyncExternalStore(
     subscribeDesktopSidebar,
     getDesktopSidebarSnapshot,
@@ -772,7 +783,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
           onBack={handleMobileBack}
           onOpenSearch={() => setPaletteOpen(true)}
           privacyOn={privacyOn}
-          onTogglePrivacy={togglePrivacyMode}
+          onTogglePrivacy={handleTogglePrivacy}
         />
       )}
 
@@ -939,7 +950,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
               <button
                 type="button"
                 data-compact-control="true"
-                onClick={togglePrivacyMode}
+                onClick={handleTogglePrivacy}
                 aria-pressed={privacyOn}
                 title="Hide/show amounts (Hotkey: P)"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-2 py-1 hover:text-fg"
@@ -974,7 +985,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
                 label: privacyOn ? "Show amounts (disable privacy mode)" : "Hide amounts (enable privacy mode)",
                 group: "Actions",
                 hint: "P",
-                action: togglePrivacyMode,
+                action: handleTogglePrivacy,
               },
               {
                 id: "cycle-theme",

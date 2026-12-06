@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Pencil, Trash2 } from "lucide-react";
@@ -7,6 +8,8 @@ import type { Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly
 import { cn, formatDateTime, formatTime } from "@/lib/utils";
 import { ICON_CATALOG, inferCategoryDefaultStyle, useResourceMeta } from "@/components/resource-icon";
 import { accountHref, budgetHref } from "@/lib/native-wallet";
+import { computeSwipeAction, type SwipeAction } from "@/lib/swipe-row";
+import { triggerNativeHaptic } from "@/components/capacitor-bridge";
 import { Badge, Money } from "@/components/ui";
 
 export function signFor(split: TransactionSplit, perspectiveAccountId?: string): 1 | -1 | 0 {
@@ -247,11 +250,63 @@ export function TransactionRow({
   onToggleSelect?: (id: string) => void;
 }) {
   const meta = useResourceMeta();
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [armedAction, setArmedAction] = useState<SwipeAction>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const armedRef = useRef<SwipeAction>(null);
+
   const splits = group.attributes.transactions;
   const rawFirst = splits[0];
   if (!rawFirst) return null;
   const isSplit = splits.length > 1;
   const isOfflinePending = Boolean((group as { __offlinePending?: boolean }).__offlinePending);
+  const swipeEnabled = !selectable && Boolean(onEdit || onDelete);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLLIElement>) => {
+    if (!swipeEnabled || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+    armedRef.current = null;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLLIElement>) => {
+    if (!swipeEnabled || !touchStartRef.current || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchStartRef.current.x;
+    const dy = t.clientY - touchStartRef.current.y;
+    const res = computeSwipeAction(dx, dy, {
+      canEdit: Boolean(onEdit),
+      canDelete: Boolean(onDelete),
+    });
+    if (!res.isHorizontal) {
+      if (swipeOffset !== 0) {
+        setSwipeOffset(0);
+        setArmedAction(null);
+        armedRef.current = null;
+      }
+      return;
+    }
+    if (res.armedAction && res.armedAction !== armedRef.current) {
+      void triggerNativeHaptic();
+    }
+    armedRef.current = res.armedAction;
+    setSwipeOffset(res.offsetX);
+    setArmedAction(res.armedAction);
+  };
+
+  const handleTouchEnd = () => {
+    if (!touchStartRef.current) return;
+    const finalAction = armedRef.current;
+    touchStartRef.current = null;
+    armedRef.current = null;
+    setSwipeOffset(0);
+    setArmedAction(null);
+    if (finalAction === "edit" && onEdit) {
+      onEdit(group);
+    } else if (finalAction === "delete" && onDelete) {
+      onDelete(group.id);
+    }
+  };
 
   const perspectiveSummary = perspectiveAccountId
     ? resolveAccountPerspectiveSplitSummary(
@@ -313,7 +368,50 @@ export function TransactionRow({
   const Icon = (iconName && ICON_CATALOG[iconName]) || DefaultIcon;
 
   return (
-    <li className={cn("group flex items-center gap-2 sm:gap-3 py-2 sm:py-2.5 min-w-0", selected && "bg-primary-soft/40")}>
+    <li
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      className={cn("relative overflow-hidden min-w-0", selected && "bg-primary-soft/40")}
+    >
+      {swipeEnabled && swipeOffset !== 0 && (
+        <div
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-0 flex items-center px-3 text-xs font-semibold",
+            swipeOffset > 0
+              ? armedAction === "edit"
+                ? "justify-start bg-primary text-primary-fg"
+                : "justify-start bg-primary-soft text-primary"
+              : armedAction === "delete"
+                ? "justify-end bg-danger text-white"
+                : "justify-end bg-danger-soft text-danger",
+          )}
+        >
+          {swipeOffset > 0 ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Pencil className="size-3.5" /> Edit
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              Delete <Trash2 className="size-3.5" />
+            </span>
+          )}
+        </div>
+      )}
+      <div
+        style={
+          swipeOffset !== 0
+            ? { transform: `translateX(${swipeOffset}px)` }
+            : undefined
+        }
+        className={cn(
+          "density-row group relative flex items-center gap-2 sm:gap-3 py-2 sm:py-2.5 min-w-0 bg-surface",
+          swipeOffset === 0 && "transition-transform duration-150 ease-out",
+          selected && "bg-primary-soft/40",
+        )}
+      >
       {selectable && (
         <label className="flex min-h-[44px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center">
           <input
@@ -497,6 +595,7 @@ export function TransactionRow({
             <Trash2 className="size-3.5 sm:size-4" />
           </button>
         )}
+      </div>
       </div>
     </li>
   );

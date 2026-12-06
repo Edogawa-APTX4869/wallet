@@ -351,7 +351,7 @@ export function BalanceTab({
         {/* Recharts spline Area Chart with smooth gradient fill and crosshair tooltip */}
         <div data-no-swipe="true" className="h-72 w-full">
           {isLoading ? (
-            <Skeleton className="h-full w-full" />
+            <Skeleton className="h-full w-full rounded-xl" />
           ) : chartPoints.length === 0 ? (
             <div className="flex h-full items-center justify-center text-sm text-muted">
               No balance trend data available for this range.

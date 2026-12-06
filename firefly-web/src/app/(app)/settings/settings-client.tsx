@@ -35,6 +35,7 @@ import {
   subscribePrivacyMode,
   togglePrivacyMode,
 } from "@/lib/privacy-mode";
+import { setUiDensity, useUiDensity } from "@/lib/ui-density";
 import { companionFetch, resetAllOfflineData, syncOfflineQueue, useOfflineSync } from "@/lib/offline-sync";
 import {
   checkNativeBiometric,
@@ -1525,6 +1526,7 @@ export function SettingsClient() {
 function PrivacySettingsCard() {
   const privacyOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyMode, () => false);
   const defaultOn = useSyncExternalStore(subscribePrivacyMode, isPrivacyDefaultOn, () => false);
+  const density = useUiDensity();
 
   return (
     <Card id="privacy" className="scroll-mt-6 flex flex-col gap-3">
@@ -1588,6 +1590,39 @@ function PrivacySettingsCard() {
             {defaultOn ? "On" : "Off"}
           </span>
         </button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-3.5 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Display density</p>
+          <p className="text-xs text-muted">
+            Choose comfortable spacing or a tighter compact layout for transaction rows and cards.
+          </p>
+        </div>
+        <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5" role="group" aria-label="Display density">
+          {(
+            [
+              { value: "comfortable", label: "Comfortable" },
+              { value: "compact", label: "Compact" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              data-compact-control="true"
+              aria-pressed={density === opt.value}
+              onClick={() => setUiDensity(opt.value)}
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                density === opt.value
+                  ? "bg-primary text-primary-fg shadow-2xs"
+                  : "text-muted hover:text-fg",
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
     </Card>
   );

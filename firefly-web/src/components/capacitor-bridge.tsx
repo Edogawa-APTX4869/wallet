@@ -6,7 +6,7 @@ import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { SplashScreen } from "@capacitor/splash-screen";
-import { Haptics, ImpactStyle } from "@capacitor/haptics";
+import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import { useTheme } from "@/components/theme-provider";
 import { globalEscapeStack } from "@/lib/use-escape-dismiss";
 
@@ -187,6 +187,21 @@ export async function triggerNativeHaptic(style: ImpactStyle = ImpactStyle.Light
   if (typeof window === "undefined" || !Capacitor.isNativePlatform()) return;
   try {
     await Haptics.impact({ style });
+  } catch {
+    // Ignore on unsupported devices
+  }
+}
+
+/**
+ * Triggers a native notification haptic (Success, Warning, Error) inside the Capacitor APK.
+ * Safe no-op on desktop/mobile web browsers.
+ */
+export async function triggerNativeNotification(
+  type: NotificationType = NotificationType.Success,
+): Promise<void> {
+  if (typeof window === "undefined" || !Capacitor.isNativePlatform()) return;
+  try {
+    await Haptics.notification({ type });
   } catch {
     // Ignore on unsupported devices
   }

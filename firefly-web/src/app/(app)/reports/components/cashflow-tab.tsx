@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   Bar,
@@ -43,6 +44,7 @@ export interface CashFlowTabProps {
 interface MonthlyBarPoint {
   name: string;
   monthStart: string;
+  monthEnd: string;
   Inflow: number;
   Outflow: number;
   Net: number;
@@ -90,6 +92,7 @@ export function CashFlowTab({
   selectedAccountIds,
   isAccountIncluded,
 }: CashFlowTabProps) {
+  const router = useRouter();
   const [excludeLoanPrincipal, setExcludeLoanPrincipal] = useState(true);
 
   const liabilityAccountIds = useMemo(
@@ -285,6 +288,7 @@ export function CashFlowTab({
         return {
           name: m.label,
           monthStart: m.start,
+          monthEnd: m.end,
           Inflow: inflow,
           Outflow: outflow,
           Net: Math.round((inflow - outflow) * 100) / 100,
@@ -312,6 +316,7 @@ export function CashFlowTab({
       return {
         name: m.label,
         monthStart: m.start,
+        monthEnd: m.end,
         Inflow: Math.round(inflow * 100) / 100,
         Outflow: Math.round(outflow * 100) / 100,
         Net: Math.round((inflow - outflow) * 100) / 100,
@@ -446,7 +451,7 @@ export function CashFlowTab({
           <div>
             <CardTitle>Monthly Cash-flow Comparison</CardTitle>
             <p className="text-xs text-muted">
-              Rolling 6-month comparison of total money in vs money out ({primaryCode}).
+              Rolling 6-month comparison of total money in vs money out ({primaryCode}) · Click any bar to inspect transactions.
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs font-medium">
@@ -463,7 +468,7 @@ export function CashFlowTab({
 
         <div data-no-swipe="true" className="h-72 w-full">
           {isLoading ? (
-            <Skeleton className="h-full w-full" />
+            <Skeleton className="h-full w-full rounded-xl" />
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={monthlyBarData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -500,6 +505,15 @@ export function CashFlowTab({
                   dataKey="Inflow"
                   fill="var(--success)"
                   radius={[6, 6, 0, 0]}
+                  cursor="pointer"
+                  onClick={(barData) => {
+                    const pt = (barData as { payload?: MonthlyBarPoint } | undefined)?.payload;
+                    if (pt?.monthStart && pt?.monthEnd) {
+                      router.push(
+                        `/transactions?type=deposit&dateAfter=${encodeURIComponent(pt.monthStart)}&dateBefore=${encodeURIComponent(pt.monthEnd)}`,
+                      );
+                    }
+                  }}
                   isAnimationActive
                   animationDuration={800}
                 />
@@ -507,6 +521,15 @@ export function CashFlowTab({
                   dataKey="Outflow"
                   fill="var(--danger)"
                   radius={[6, 6, 0, 0]}
+                  cursor="pointer"
+                  onClick={(barData) => {
+                    const pt = (barData as { payload?: MonthlyBarPoint } | undefined)?.payload;
+                    if (pt?.monthStart && pt?.monthEnd) {
+                      router.push(
+                        `/transactions?type=withdrawal&dateAfter=${encodeURIComponent(pt.monthStart)}&dateBefore=${encodeURIComponent(pt.monthEnd)}`,
+                      );
+                    }
+                  }}
                   isAnimationActive
                   animationDuration={800}
                 />

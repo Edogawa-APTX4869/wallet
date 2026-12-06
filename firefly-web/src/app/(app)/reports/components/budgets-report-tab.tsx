@@ -485,7 +485,17 @@ export function BudgetsReportTab({
         </div>
 
         {isLoading ? (
-          <Skeleton className="h-44 w-full" />
+          <div className="flex flex-col divide-y divide-border">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="flex flex-col gap-2 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-4 w-24" />
+                </div>
+                <Skeleton className="h-2 w-full rounded-full" />
+              </div>
+            ))}
+          </div>
         ) : reportData.items.length === 0 ? (
           <div className="py-8 text-center text-sm text-muted">
             No active budgets found yet.

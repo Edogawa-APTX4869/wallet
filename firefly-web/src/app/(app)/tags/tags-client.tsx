@@ -43,6 +43,7 @@ import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { ResourceIconBadge, useResourceMeta, useUpdateResourceMeta } from "@/components/resource-icon";
 import { TransactionRow } from "@/components/transaction-row";
+import { ConfirmSheet } from "@/components/action-sheets";
 import {
   Badge,
   Button,
@@ -591,6 +592,7 @@ export function TagsClient() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const delMut = useMutation({
     mutationFn: (id: string) => api.deleteTag(id),
     onSuccess: () => {
@@ -1699,7 +1701,7 @@ export function TagsClient() {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            onClick={() => delMut.mutate(pRes.id)}
+                            onClick={() => setPendingDelete({ id: pRes.id, name: `#${group.parent}` })}
                             aria-label={`Delete ${group.parent}`}
                             className="size-8 min-h-8 min-w-8 rounded-lg p-0"
                           >
@@ -1871,7 +1873,7 @@ export function TagsClient() {
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  onClick={() => delMut.mutate(resource.id)}
+                                  onClick={() => setPendingDelete({ id: resource.id, name: `#${full}` })}
                                   aria-label={`Delete ${full}`}
                                 >
                                   <Trash2 className="size-4 text-danger" />
@@ -1903,6 +1905,19 @@ export function TagsClient() {
           onClose={() => setEditingTx(null)}
         />
       )}
+
+      <ConfirmSheet
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          delMut.mutate(pendingDelete.id, { onSettled: () => setPendingDelete(null) });
+        }}
+        title={`Delete tag ${pendingDelete?.name ?? ""}?`}
+        description="The tag will be removed from all transactions. Transactions themselves will not be deleted."
+        confirmLabel="Delete tag"
+        loading={delMut.isPending}
+      />
     </div>
   );
 }

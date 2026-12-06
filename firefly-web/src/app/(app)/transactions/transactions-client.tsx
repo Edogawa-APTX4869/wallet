@@ -31,6 +31,7 @@ import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { TransactionRow } from "@/components/transaction-row";
 import { TransactionsBulkBar } from "@/components/transactions-bulk-bar";
+import { PromptSheet } from "@/components/action-sheets";
 import {
   buildTransactionsCsv,
   downloadTextFile,
@@ -640,6 +641,7 @@ export function TransactionsClient() {
   const [savedViews, setSavedViews] = useState<SavedView<Filters>[]>(() =>
     typeof window === "undefined" ? [] : loadSavedViews<Filters>(),
   );
+  const [saveViewOpen, setSaveViewOpen] = useState(false);
   const toggleSelect = (id: string) =>
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -1027,14 +1029,7 @@ export function TransactionsClient() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => {
-                  const name = window.prompt("Name this filter view");
-                  if (!name?.trim()) return;
-                  const next = upsertView(savedViews, { name: name.trim(), filters });
-                  setSavedViews(next);
-                  saveSavedViews(next);
-                  toast(`Saved view “${name.trim()}”`, "success");
-                }}
+                onClick={() => setSaveViewOpen(true)}
               >
                 <Bookmark className="size-4" aria-hidden /> Save view
               </Button>
@@ -1998,6 +1993,23 @@ export function TransactionsClient() {
           onClose={() => setEditingGroup(null)}
         />
       )}
+
+      <PromptSheet
+        open={saveViewOpen}
+        onClose={() => setSaveViewOpen(false)}
+        onSubmit={(name) => {
+          const next = upsertView(savedViews, { name, filters });
+          setSavedViews(next);
+          saveSavedViews(next);
+          setSaveViewOpen(false);
+          toast(`Saved view “${name}”`, "success");
+        }}
+        title="Save filter view"
+        description="Save your current search and filter criteria as a 1-tap preset."
+        label="View name"
+        placeholder="e.g. Dining this quarter, Large withdrawals"
+        submitLabel="Save view"
+      />
     </div>
   );
 }

@@ -21,6 +21,7 @@ import { inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resou
 import { cn } from "@/lib/utils";
 import { companionFetch } from "@/lib/offline-sync";
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Money, PageHeader, Skeleton } from "@/components/ui";
+import { ConfirmSheet } from "@/components/action-sheets";
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
@@ -200,6 +201,7 @@ export function CategoriesClient() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const delMut = useMutation({
     mutationFn: (id: string) => api.deleteCategory(id),
     onSuccess: () => {
@@ -340,11 +342,26 @@ export function CategoriesClient() {
       <ErrorBox error={categoriesQ.error} />
 
       {categoriesQ.isLoading ? (
-        <Card className="flex flex-col gap-3">
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
-        </Card>
+        <div className="flex flex-col gap-4">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <Card key={idx} className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Skeleton className="size-9 rounded-xl" />
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="h-3 w-20" />
+                  </div>
+                </div>
+                <Skeleton className="h-7 w-24 rounded-lg" />
+              </div>
+              <div className="space-y-2 pl-4">
+                <Skeleton className="h-9 w-full rounded-xl" />
+                <Skeleton className="h-9 w-full rounded-xl" />
+              </div>
+            </Card>
+          ))}
+        </div>
       ) : tree.length === 0 ? (
         <Card>
           <EmptyState title="No categories yet">
@@ -565,7 +582,7 @@ export function CategoriesClient() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => delMut.mutate(parentRes.id)}
+                            onClick={() => setPendingDelete({ id: parentRes.id, name: group.parent })}
                             aria-label={`Delete ${group.parent}`}
                             title="Delete category"
                             className="size-8 min-h-8 min-w-8 rounded-lg p-0"
@@ -690,7 +707,7 @@ export function CategoriesClient() {
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  onClick={() => delMut.mutate(resource.id)}
+                                  onClick={() => setPendingDelete({ id: resource.id, name: full })}
                                   aria-label={`Delete ${full}`}
                                   className="size-8 min-h-8 min-w-8 rounded-lg p-0"
                                 >
@@ -709,6 +726,19 @@ export function CategoriesClient() {
           })}
         </div>
       )}
+
+      <ConfirmSheet
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          delMut.mutate(pendingDelete.id, { onSettled: () => setPendingDelete(null) });
+        }}
+        title={`Delete category “${pendingDelete?.name ?? ""}”?`}
+        description="Transactions assigned to this category will become uncategorized. No transactions will be deleted."
+        confirmLabel="Delete category"
+        loading={delMut.isPending}
+      />
     </div>
   );
 }
