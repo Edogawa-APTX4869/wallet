@@ -9,10 +9,13 @@ import {
   ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
+  CircleSlash,
+  Copy,
   Pencil,
   Plus,
   PlusCircle,
   Settings2,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
@@ -20,6 +23,17 @@ import { budgetHref } from "@/lib/native-wallet";
 import { companionFetch } from "@/lib/offline-sync";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import { categoriesForBudget, resolveEffectiveCategoryBudgetMap } from "@/lib/category-budget-links";
+import { isLiabilityAccount } from "@/lib/liability-actions";
+import {
+  analyzeUnbudgetedSpending,
+  buildTargetedBudgetAssignmentPatch,
+  computeBudgetPace,
+  computeMissingLimitSeeds,
+  isBudgetRowOverspent,
+  sortAndFilterBudgetRows,
+  type BudgetListFilter,
+  type BudgetListSort,
+} from "@/lib/budget-analytics";
 import type { Budget, Resource } from "@/lib/firefly/types";
 import {
   convertCurrencyAmount,
@@ -28,7 +42,7 @@ import {
   resolveBudgetPeriodRow,
   type BudgetPeriodRow,
 } from "@/lib/budget-periods";
-import { useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+import { useAccounts, useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { cn, isoDate, monthRange, parseAmount, sumDecimal } from "@/lib/utils";
 import { ResourceIconBadge } from "@/components/resource-icon";
 import { BudgetConfigModal } from "@/components/budget-config-modal";
@@ -59,12 +73,15 @@ export function BudgetsClient() {
   const searchParams = useSearchParams();
   const [monthOffset, setMonthOffset] = useState(0);
   const range = useMemo(() => monthRange(monthOffset), [monthOffset]);
+  const prevRange = useMemo(() => monthRange(monthOffset - 1), [monthOffset]);
+  const threeMonthStart = useMemo(() => monthRange(monthOffset - 3).start, [monthOffset]);
   const paddedRange = useMemo(
     () => paddedBudgetLimitRange(range.start, range.end),
     [range.start, range.end],
   );
   const primaryQ = usePrimaryCurrency();
   const currenciesQ = useCurrencies();
+  const accountsQ = useAccounts("all");
 
   const budgetsQ = useQuery({
     queryKey: ["budgets", range.start, range.end],
@@ -98,7 +115,13 @@ export function BudgetsClient() {
   const categoryBudgetMap = resolveEffectiveCategoryBudgetMap(
     dashboardPrefsQ.data?.categoryBudgetMap,
   );
+  const liabilityAccountIds = useMemo(
+    () => new Set((accountsQ.data ?? []).filter(isLiabilityAccount).map((a) => String(a.id))),
+    [accountsQ.data],
+  );
 
+  const [budgetFilter, setBudgetFilter] = useState<BudgetListFilter>("active");
+  const [budgetSort, setBudgetSort] = useState<BudgetListSort>("urgency");
   const [newName, setNewName] = useState("");
   const [editingLimitId, setEditingLimitId] = useState<string | null>(null);
   const [editingSliceId, setEditingSliceId] = useState<string | null>(null);
@@ -323,7 +346,7 @@ export function BudgetsClient() {
     const totalRemaining = totalBudgeted.minus(totalSpent);
     const availablePool = availEntry ? new Decimal(availEntry.attributes.amount || 0) : null;
     const unallocated = availablePool ? availablePool.minus(totalBudgeted) : null;
-    const overspentRow = rows.find((r) => r.left.lt(0) || Boolean(r.monthLeft?.lt(0))) ?? null;
+    const overspentRow = rows.find((r) => isBudgetRowOverspent(r)) ?? null;
     return {
       code: summaryCode,
       decimals:
@@ -338,6 +361,150 @@ export function BudgetsClient() {
       overspentRow,
     };
   }, [rows, availEntry, defaultCode, defaultDecimals, currencyDecimalsByCode, ratesToPrimaryQ.data]);
+
+  const unbudgetedAnalysis = useMemo(
+    () =>
+      analyzeUnbudgetedSpending({
+        groups: budgetTxQ.data ?? [],
+        rangeStart: range.start,
+        rangeEnd: range.end,
+        targetCurrency: summary.code,
+        categoryBudgetMap,
+        activeBudgets: budgetsQ.data ?? [],
+        liabilityAccountIds,
+        ratesToPrimary: ratesToPrimaryQ.data,
+        primaryCode: defaultCode,
+      }),
+    [
+      budgetTxQ.data,
+      range.start,
+      range.end,
+      summary.code,
+      categoryBudgetMap,
+      budgetsQ.data,
+      liabilityAccountIds,
+      ratesToPrimaryQ.data,
+      defaultCode,
+    ],
+  );
+
+  const autoAssignMut = useMutation({
+    mutationFn: async () => {
+      let updated = 0;
+      for (const item of unbudgetedAnalysis.autoAssignableGroups) {
+        await api.updateTransaction(
+          item.group.id,
+          buildTargetedBudgetAssignmentPatch(item.group, item.assignments),
+          item.group.attributes.group_title ?? undefined,
+        );
+        updated += item.assignments.length;
+      }
+      return updated;
+    },
+    onSuccess: async (updated) => {
+      toast(`Assigned budget to ${updated} unbudgeted expense${updated === 1 ? "" : "s"}`);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["transactions"] }),
+        qc.invalidateQueries({ queryKey: ["budgets"] }),
+        qc.invalidateQueries({ queryKey: ["budget-limits"] }),
+        qc.invalidateQueries({ queryKey: ["available-budgets"] }),
+      ]);
+    },
+    onError: (e) => toast((e as Error).message, "error"),
+  });
+
+  const missingManualLimitRows = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          r.active !== false &&
+          (!r.autoBudgetType || r.autoBudgetType === "none") &&
+          (r.monthLimit ?? r.limit).lte(0),
+      ),
+    [rows],
+  );
+
+  const seedLimitsMut = useMutation({
+    mutationFn: async (mode: "prev_month" | "avg_3m") => {
+      const prevLimits =
+        mode === "prev_month"
+          ? await api.budgetLimits(paddedBudgetLimitRange(prevRange.start, prevRange.end).start, paddedBudgetLimitRange(prevRange.start, prevRange.end).end)
+          : [];
+      const historyTx =
+        mode === "avg_3m"
+          ? await api.transactionsInRange(threeMonthStart, prevRange.end, "withdrawal")
+          : [];
+
+      const seeds = computeMissingLimitSeeds({
+        currentRows: rows,
+        prevLimits,
+        historyTx,
+        prevRange: { start: prevRange.start, end: prevRange.end },
+        threeMonthStart,
+        threeMonthEnd: prevRange.end,
+        mode,
+        ratesToPrimary: ratesToPrimaryQ.data,
+        primaryCode: defaultCode,
+      });
+
+      if (seeds.length === 0) {
+        throw new Error(
+          mode === "prev_month"
+            ? `No limits found in ${prevRange.label} for missing budgets.`
+            : "No trailing 3-month spending found for budgets without limits.",
+        );
+      }
+
+      for (const seed of seeds) {
+        const formattedAmount = formatBudgetAmountInput(seed.amount, seed.decimals) || seed.amount.toString();
+        await api.upsertBudgetLimit({
+          budgetId: seed.budgetId,
+          limitId: seed.limitId,
+          amount: formattedAmount,
+          start: range.start,
+          end: range.end,
+          currency_code: seed.currencyCode,
+        });
+      }
+      return seeds.length;
+    },
+    onSuccess: async (count) => {
+      toast(`Applied limits to ${count} budget${count === 1 ? "" : "s"} for ${range.label}`);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["budget-limits"] }),
+        qc.invalidateQueries({ queryKey: ["budgets"] }),
+        qc.invalidateQueries({ queryKey: ["budgets-list"] }),
+        qc.invalidateQueries({ queryKey: ["available-budgets"] }),
+      ]);
+    },
+    onError: (e) => toast((e as Error).message, "info"),
+  });
+
+  const todayIso = isoDate();
+  const effectiveFilter: BudgetListFilter =
+    budgetFilter === "active" && rows.length > 0 && !rows.some((r) => r.active !== false)
+      ? "all"
+      : budgetFilter;
+
+  const filterCounts = useMemo(
+    () => ({
+      active: rows.filter((r) => r.active !== false).length,
+      overspent: rows.filter((r) => isBudgetRowOverspent(r)).length,
+      no_limit: rows.filter((r) => r.active !== false && (r.monthLimit ?? r.limit).lte(0)).length,
+      all: rows.length,
+    }),
+    [rows],
+  );
+
+  const visibleRows = useMemo(
+    () =>
+      sortAndFilterBudgetRows(rows, {
+        filter: effectiveFilter,
+        sortBy: budgetSort,
+        todayIso,
+      }),
+    [rows, effectiveFilter, budgetSort, todayIso],
+  );
 
   const openInlineLimitEditor = (row: BudgetPeriodRow, targetSliceId?: string | null) => {
     const slices = row.periodLimits ?? [];
@@ -615,6 +782,122 @@ export function BudgetsClient() {
         </div>
       )}
 
+      {/* Unbudgeted Spending Alert & 1-Tap Linked Category Backfill */}
+      {!budgetTxQ.isLoading && unbudgetedAnalysis.totalUnbudgeted.gt(0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <CircleSlash className="size-4 shrink-0 text-warning" aria-hidden />
+            <span className="font-semibold text-fg">
+              Unbudgeted spend ({range.label}):{" "}
+              <Money
+                amount={unbudgetedAnalysis.totalUnbudgeted.toString()}
+                code={summary.code}
+                decimals={summary.decimals}
+              />
+            </span>
+            <span className="text-muted">
+              ({unbudgetedAnalysis.splitCount} expense{unbudgetedAnalysis.splitCount === 1 ? "" : "s"})
+            </span>
+            {unbudgetedAnalysis.topCategories.slice(0, 3).map((tc) => (
+              <Badge key={tc.category} tone="neutral" className="text-[10px]">
+                {tc.category.replace(/\s*:\s*/g, " › ")}:{" "}
+                <Money amount={tc.amount.toString()} code={summary.code} decimals={summary.decimals} />
+              </Badge>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {unbudgetedAnalysis.autoAssignableGroups.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={autoAssignMut.isPending}
+                onClick={() => autoAssignMut.mutate()}
+              >
+                <Sparkles className="size-3.5" aria-hidden />
+                Auto-assign {unbudgetedAnalysis.autoAssignableSplitCount} linked
+              </Button>
+            )}
+            <Link
+              href={`/transactions?type=withdrawal&budget=__none__&dateAfter=${encodeURIComponent(range.start)}&dateBefore=${encodeURIComponent(range.end)}`}
+              className="font-semibold text-primary hover:underline"
+            >
+              Review unbudgeted →
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Seed Missing Limits & Filter / Sort Bar */}
+      {!budgetsQ.isLoading && rows.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { key: "active", label: `Active (${filterCounts.active})` },
+                { key: "overspent", label: `Overspent (${filterCounts.overspent})` },
+                { key: "no_limit", label: `No limit (${filterCounts.no_limit})` },
+                { key: "all", label: `All (${filterCounts.all})` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                data-compact-control="true"
+                onClick={() => setBudgetFilter(f.key)}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                  effectiveFilter === f.key
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-border bg-surface text-muted hover:text-fg",
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {missingManualLimitRows.length > 0 && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={seedLimitsMut.isPending && seedLimitsMut.variables === "prev_month"}
+                  disabled={seedLimitsMut.isPending}
+                  onClick={() => seedLimitsMut.mutate("prev_month")}
+                  title={`Copy ${prevRange.label} limits for ${missingManualLimitRows.length} budget(s) without limits`}
+                >
+                  <Copy className="size-3.5" aria-hidden /> Copy {prevRange.label}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={seedLimitsMut.isPending && seedLimitsMut.variables === "avg_3m"}
+                  disabled={seedLimitsMut.isPending}
+                  onClick={() => seedLimitsMut.mutate("avg_3m")}
+                  title="Set missing monthly limits from trailing 3-month average spend"
+                >
+                  <Sparkles className="size-3.5" aria-hidden /> Use 3M avg
+                </Button>
+              </>
+            )}
+
+            <Select
+              aria-label="Sort budgets"
+              value={budgetSort}
+              onChange={(e) => setBudgetSort(e.target.value as BudgetListSort)}
+              className="h-9 sm:h-8 w-auto min-w-[140px] text-base md:text-xs"
+            >
+              <option value="urgency">Sort: Most urgent</option>
+              <option value="overspent">Sort: Overspent first</option>
+              <option value="remaining">Sort: Most remaining</option>
+              <option value="spent">Sort: Highest spend</option>
+              <option value="name">Sort: Name A–Z</option>
+            </Select>
+          </div>
+        </div>
+      )}
+
       {budgetsQ.isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           <Skeleton className="h-36" />
@@ -622,17 +905,27 @@ export function BudgetsClient() {
         </div>
       ) : rows.length === 0 ? (
         <EmptyState title="No budgets created yet">Use the form above to add your first monthly budget.</EmptyState>
+      ) : visibleRows.length === 0 ? (
+        <EmptyState title="No budgets match this filter">
+          Try switching the filter pill above back to <strong>Active</strong> or <strong>All</strong>.
+        </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          {rows.map((r) => {
+          {visibleRows.map((r) => {
             const pct = r.limit.gt(0) ? r.spent.div(r.limit).mul(100).toNumber() : 0;
             const tone = pct >= 100 ? "danger" : pct >= 80 ? "warning" : "primary";
             const isEditing = editingLimitId === r.id;
             const slices = r.periodLimits ?? [];
-            const isOver = r.left.lt(0) || Boolean(r.monthLeft?.lt(0));
-            const todayIso = isoDate();
+            const isOver = isBudgetRowOverspent(r);
             const monthShort = range.label.split(" ")[0] || range.label;
             const linkedCats = categoriesForBudget(categoryBudgetMap, r.id);
+            const pace = computeBudgetPace({
+              spent: r.spent,
+              limit: r.limit,
+              rangeStart: r.limitStart,
+              rangeEnd: r.limitEnd,
+              todayIso,
+            });
 
             const detailHref = budgetHref(
               r.id,
@@ -928,7 +1221,16 @@ export function BudgetsClient() {
 
                 {r.limit.gt(0) ? (
                   <div className="mt-auto flex flex-col gap-1.5 pt-1">
-                    <Progress value={pct} tone={tone} />
+                    <Progress
+                      value={pct}
+                      tone={tone}
+                      markerPct={pace.elapsedPct}
+                      markerLabel={
+                        pace.elapsedPct !== null
+                          ? `Today (${Math.round(pace.elapsedPct)}% through period)`
+                          : undefined
+                      }
+                    />
                     <div className="flex justify-between gap-2 whitespace-nowrap text-xs text-muted tabular-nums">
                       <span>{Math.round(pct)}% used</span>
                       <span>
@@ -943,6 +1245,44 @@ export function BudgetsClient() {
                         )}
                       </span>
                     </div>
+                    {pace.projectedEndSpend && pace.elapsedPct !== null && (
+                      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                        <span
+                          className={cn(
+                            pace.paceStatus === "over" || pace.paceStatus === "ahead"
+                              ? "font-medium text-warning"
+                              : "text-muted",
+                          )}
+                        >
+                          Est. end:{" "}
+                          <Money
+                            amount={pace.projectedEndSpend.toString()}
+                            code={r.code}
+                            decimals={r.decimals}
+                          />
+                        </span>
+                        <Badge
+                          tone={
+                            pace.paceStatus === "over"
+                              ? "danger"
+                              : pace.paceStatus === "ahead"
+                                ? "warning"
+                                : pace.paceStatus === "under"
+                                  ? "success"
+                                  : "neutral"
+                          }
+                          className="text-[10px]"
+                        >
+                          {pace.paceStatus === "over"
+                            ? "Over limit"
+                            : pace.paceStatus === "ahead"
+                              ? "Ahead of pace"
+                              : pace.paceStatus === "under"
+                                ? "Under pace"
+                                : "On track"}
+                        </Badge>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="mt-auto pt-1 text-xs text-muted">

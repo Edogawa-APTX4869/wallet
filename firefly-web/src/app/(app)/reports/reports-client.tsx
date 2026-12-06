@@ -7,11 +7,12 @@ import {
   Calendar,
   CreditCard,
   PieChart,
+  Target,
   TrendingUp,
 } from "lucide-react";
 import Decimal from "decimal.js";
 import { useUniversalFilter } from "@/lib/filter-context";
-import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+import { useAccounts, useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { PageHeader } from "@/components/ui";
 import { AnimatedTabs, type TabItem } from "@/components/animated-tabs";
 import { SwipeableWidget } from "@/components/swipeable-widget";
@@ -20,15 +21,17 @@ import { MobileFilterDock } from "@/components/filter-dock-mobile";
 import { BalanceTab } from "./components/balance-tab";
 import { CashFlowTab } from "./components/cashflow-tab";
 import { SpendingTab } from "./components/spending-tab";
+import { BudgetsReportTab } from "./components/budgets-report-tab";
 import { OutlookTab } from "./components/outlook-tab";
 import { DebtTab } from "./components/debt-tab";
 
-export type ReportTabKey = "balance" | "cash-flow" | "spending" | "outlook" | "debt";
+export type ReportTabKey = "balance" | "cash-flow" | "spending" | "budgets" | "outlook" | "debt";
 
 const REPORT_TABS: TabItem<ReportTabKey>[] = [
   { key: "balance", label: "Balance", icon: TrendingUp },
   { key: "cash-flow", label: "Cash-flow", icon: BarChart3 },
   { key: "spending", label: "Spending", icon: PieChart },
+  { key: "budgets", label: "Budgets", icon: Target },
   { key: "outlook", label: "30-Day Outlook", icon: Calendar },
   { key: "debt", label: "Credit & Debt", icon: CreditCard },
 ];
@@ -39,6 +42,7 @@ function normalizeTabKey(tab?: string | null): ReportTabKey {
   if (lower === "balance") return "balance";
   if (lower === "cashflow" || lower === "cash-flow") return "cash-flow";
   if (lower === "spending" || lower === "categories") return "spending";
+  if (lower === "budgets" || lower === "budget") return "budgets";
   if (lower === "outlook" || lower === "projection") return "outlook";
   if (lower === "credit" || lower === "debt" || lower === "liabilities") return "debt";
   return "balance";
@@ -74,13 +78,22 @@ export function ReportsClient() {
   } = useUniversalFilter();
 
   const accountsQ = useAccounts("all");
+  const currenciesQ = useCurrencies();
   const primaryQ = usePrimaryCurrency();
 
-  // All currency codes across accounts for exchange rates resolution
-  const allCurrencyCodes = useMemo(
-    () => [...new Set((accountsQ.data ?? []).map((a) => a.attributes.currency_code || "").filter(Boolean))],
-    [accountsQ.data],
-  );
+  // All currency codes across accounts AND enabled currencies so FX resolution works even for splits/bills
+  const allCurrencyCodes = useMemo(() => {
+    const codes = new Set<string>();
+    for (const a of accountsQ.data ?? []) {
+      if (a.attributes.currency_code) codes.add(a.attributes.currency_code.trim().toUpperCase());
+    }
+    for (const c of currenciesQ.data ?? []) {
+      if (c.attributes.enabled !== false && c.attributes.code) {
+        codes.add(c.attributes.code.trim().toUpperCase());
+      }
+    }
+    return [...codes];
+  }, [accountsQ.data, currenciesQ.data]);
   const ratesToPrimaryQ = useRatesToPrimary(allCurrencyCodes, endDate);
 
   const primary = primaryQ.data;
@@ -91,8 +104,13 @@ export function ReportsClient() {
   const toPrimary = useCallback(
     (amount: string | number | Decimal, code?: string | null): Decimal => {
       const d = new Decimal(amount || 0);
-      if (!code || code === primaryCode) return d;
-      const r = ratesToPrimaryQ.data?.[code];
+      const clean = (code || "").trim().toUpperCase();
+      if (!clean || clean === primaryCode.toUpperCase()) return d;
+      const map = ratesToPrimaryQ.data;
+      const r =
+        map?.[clean] ??
+        map?.[code!] ??
+        Object.entries(map ?? {}).find(([k]) => k.trim().toUpperCase() === clean)?.[1];
       return r ? d.mul(r.rate) : d;
     },
     [primaryCode, ratesToPrimaryQ.data],
@@ -123,7 +141,7 @@ export function ReportsClient() {
       {/* Page Header */}
       <PageHeader
         title="Statistics & Reports"
-        subtitle="BudgetBakers-inspired deep financial analytics, cash-flow velocity, spending breakdowns, and forward projections."
+        subtitle="Deep financial analytics, budget adherence, cash-flow velocity, spending breakdowns, and forward projections."
       />
 
       {/* Desktop Sticky Universal Filter Command Bar */}
@@ -158,9 +176,12 @@ export function ReportsClient() {
               endDate={endDate}
               priorPeriod={priorPeriod}
               accounts={filteredAssetAccounts}
+              allAccounts={accountsQ.data ?? []}
               primaryCode={primaryCode}
               primaryDecimals={primaryDecimals}
               toPrimary={toPrimary}
+              isAccountIncluded={isAccountIncluded}
+              selectedAccountIds={selectedAccountIds}
             />
           )}
 
@@ -169,6 +190,7 @@ export function ReportsClient() {
               startDate={startDate}
               endDate={endDate}
               accounts={filteredAssetAccounts}
+              allAccounts={accountsQ.data ?? []}
               primaryCode={primaryCode}
               primaryDecimals={primaryDecimals}
               toPrimary={toPrimary}
@@ -181,10 +203,24 @@ export function ReportsClient() {
             <SpendingTab
               startDate={startDate}
               endDate={endDate}
+              priorPeriod={priorPeriod}
               accounts={filteredAssetAccounts}
+              allAccounts={accountsQ.data ?? []}
               primaryCode={primaryCode}
               primaryDecimals={primaryDecimals}
               toPrimary={toPrimary}
+              selectedAccountIds={selectedAccountIds}
+            />
+          )}
+
+          {currentTab === "budgets" && (
+            <BudgetsReportTab
+              startDate={startDate}
+              endDate={endDate}
+              primaryCode={primaryCode}
+              primaryDecimals={primaryDecimals}
+              ratesToPrimary={ratesToPrimaryQ.data}
+              allAccounts={accountsQ.data ?? []}
               selectedAccountIds={selectedAccountIds}
             />
           )}

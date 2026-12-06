@@ -313,10 +313,21 @@ export function PageHeader({
   );
 }
 
-export function Progress({ value, tone = "primary" }: { value: number; tone?: "primary" | "danger" | "warning" | "success" }) {
+export function Progress({
+  value,
+  tone = "primary",
+  markerPct,
+  markerLabel,
+}: {
+  value: number;
+  tone?: "primary" | "danger" | "warning" | "success";
+  markerPct?: number | null;
+  markerLabel?: string;
+}) {
   const pct = Math.max(0, Math.min(100, value));
+  const hasMarker = typeof markerPct === "number" && Number.isFinite(markerPct) && markerPct > 0 && markerPct < 100;
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+    <div className="relative h-2 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
       <div
         className={cn(
           "h-full rounded-full transition-all duration-500 ease-out",
@@ -327,6 +338,14 @@ export function Progress({ value, tone = "primary" }: { value: number; tone?: "p
         )}
         style={{ width: `${pct}%`, transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)" }}
       />
+      {hasMarker && (
+        <div
+          aria-hidden
+          title={markerLabel}
+          className="pointer-events-none absolute top-0 bottom-0 z-10 w-0.5 bg-fg/70"
+          style={{ left: `${Math.min(99, Math.max(1, markerPct))}%` }}
+        />
+      )}
     </div>
   );
 }

@@ -28,6 +28,7 @@ import type { Resource, Account } from "@/lib/firefly/types";
 import { formatMoney, isoDate } from "@/lib/utils";
 import { Badge, Card, CardTitle, Skeleton } from "@/components/ui";
 import {
+  doesRecurrenceMatchDate,
   project30DayCashOutlook,
   type RecurrenceConfig,
   type UnpaidBillConfig,
@@ -111,38 +112,78 @@ export function OutlookTab({
     const billList: UnpaidBillConfig[] = [];
     const obligations: ObligationItem[] = [];
 
-    // Process recurrences
+    // Process recurrences (handling skip intervals, ndom, yearly, month-end, and explicit occurrences)
     for (const r of recurrencesQ.data ?? []) {
       if (r.attributes.active === false) continue;
+      if (r.attributes.type === "transfer") continue;
       const tx = r.attributes.transactions?.[0];
       if (!tx) continue;
 
       const amtPrimary = toPrimary(new Decimal(tx.amount || 0).abs(), tx.currency_code);
       const isIncome = r.attributes.type === "deposit";
-      const rep = r.attributes.repetitions?.[0];
+      const reps = r.attributes.repetitions?.length ? r.attributes.repetitions : [undefined];
 
-      let cadence: "daily" | "weekly" | "monthly" = "monthly";
-      let dayOfWeek: number | undefined;
-      let dayOfMonth: number | undefined;
+      for (const rep of reps) {
+        let cadence: RecurrenceConfig["cadence"] = "monthly";
+        let dayOfWeek: number | undefined;
+        let dayOfMonth: number | undefined;
+        let clampMonthEnd: boolean | undefined;
+        let nthWeek: number | undefined;
+        let monthOfYear: number | undefined;
+        let dayOfYearMonth: number | undefined;
 
-      if (rep?.type === "daily") {
-        cadence = "daily";
-      } else if (rep?.type === "weekly") {
-        cadence = "weekly";
-        dayOfWeek = Number(rep.moment ?? 0);
-      } else {
-        cadence = "monthly";
-        dayOfMonth = Number(rep?.moment ?? 1);
+        if (rep?.type === "daily") {
+          cadence = "daily";
+        } else if (rep?.type === "weekly") {
+          cadence = "weekly";
+          const rawDow = Number(rep.moment ?? 0);
+          dayOfWeek = Number.isFinite(rawDow) ? rawDow % 7 : 0;
+        } else if (rep?.type === "ndom") {
+          cadence = "ndom";
+          const [nthStr, dowStr] = String(rep.moment ?? "1,1").split(",");
+          nthWeek = Math.max(1, Number(nthStr) || 1);
+          const rawDow = Number(dowStr ?? 0);
+          dayOfWeek = Number.isFinite(rawDow) ? rawDow % 7 : 0;
+        } else if (rep?.type === "yearly") {
+          cadence = "yearly";
+          const momentStr = String(rep.moment || r.attributes.first_date || "").slice(0, 10);
+          const fullMatch = momentStr.match(/^\d{4}-(\d{2})-(\d{2})/);
+          const shortMatch = momentStr.match(/^(\d{2})-(\d{2})/);
+          if (fullMatch) {
+            monthOfYear = Number(fullMatch[1]);
+            dayOfYearMonth = Number(fullMatch[2]);
+          } else if (shortMatch) {
+            monthOfYear = Number(shortMatch[1]);
+            dayOfYearMonth = Number(shortMatch[2]);
+          } else {
+            monthOfYear = 1;
+            dayOfYearMonth = 1;
+          }
+        } else {
+          cadence = "monthly";
+          const rawMoment = String(rep?.moment ?? "1").trim().toLowerCase();
+          const isLastDay = rawMoment === "last" || rawMoment === "eom";
+          dayOfMonth = isLastDay ? 31 : Number(rawMoment) || 1;
+          clampMonthEnd = isLastDay;
+        }
+
+        recList.push({
+          name: r.attributes.title,
+          amount: amtPrimary,
+          type: isIncome ? "income" : "expense",
+          cadence,
+          dayOfWeek,
+          dayOfMonth,
+          clampMonthEnd,
+          nthWeek,
+          monthOfYear,
+          dayOfYearMonth,
+          skip: rep?.skip ?? 0,
+          firstDate: r.attributes.first_date?.slice(0, 10),
+          repeatUntil: r.attributes.repeat_until?.slice(0, 10) ?? null,
+          occurrences: rep?.occurrences,
+        });
       }
-
-      recList.push({
-        name: r.attributes.title,
-        amount: amtPrimary,
-        type: isIncome ? "income" : "expense",
-        cadence,
-        dayOfWeek,
-        dayOfMonth,
-      });
     }
 
     // Process bills
@@ -177,23 +218,16 @@ export function OutlookTab({
       });
     }
 
-    // Also extract upcoming recurrence dates over next 30 days
+    // Extract upcoming recurrence dates over next 30 days using unified matcher
     const baseDate = new Date(today + "T00:00:00Z");
     for (let d = 1; d <= 30; d++) {
       const targetDate = new Date(baseDate.getTime() + d * 24 * 60 * 60 * 1000);
       const dateStr = isoDate(targetDate);
-      const dayOfWeek = targetDate.getUTCDay();
-      const dayOfMonth = targetDate.getUTCDate();
 
-      for (const rec of recList) {
-        let matches = false;
-        if (rec.cadence === "daily") matches = true;
-        else if (rec.cadence === "weekly" && rec.dayOfWeek === dayOfWeek) matches = true;
-        else if (rec.cadence === "monthly" && rec.dayOfMonth === dayOfMonth) matches = true;
-
-        if (matches) {
+      recList.forEach((rec, recIdx) => {
+        if (doesRecurrenceMatchDate(rec, dateStr)) {
           obligations.push({
-            id: `rec-${rec.name}-${dateStr}`,
+            id: `rec-${recIdx}-${rec.name}-${dateStr}`,
             title: rec.name,
             type: "recurrence",
             kind: rec.type,
@@ -202,7 +236,7 @@ export function OutlookTab({
             displayDate: dateStr.slice(5, 10),
           });
         }
-      }
+      });
     }
 
     // Sort obligations chronologically

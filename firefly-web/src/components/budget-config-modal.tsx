@@ -13,6 +13,10 @@ import {
   resolveEffectiveCategoryBudgetMap,
   saveLocalCategoryBudgetMap,
 } from "@/lib/category-budget-links";
+import {
+  analyzeUnbudgetedSpending,
+  buildTargetedBudgetAssignmentPatch,
+} from "@/lib/budget-analytics";
 import { useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
 import { cn, monthRange, parseAmount } from "@/lib/utils";
 import { Button, Field, Input, ModalSheet, Select } from "@/components/ui";
@@ -191,6 +195,7 @@ function BudgetConfigModalContent({
   const [attachments, setAttachments] = useState<Array<{ name: string; type: string; dataUrl: string }>>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [linkedCatsDraft, setLinkedCatsDraft] = useState<string[] | null>(null);
+  const [backfillCurrentMonth, setBackfillCurrentMonth] = useState(false);
 
   const month = monthRange(0);
   const categoriesQ = useQuery({
@@ -244,6 +249,8 @@ function BudgetConfigModalContent({
     qc.invalidateQueries({ queryKey: ["budgets"] });
     qc.invalidateQueries({ queryKey: ["budgets-list"] });
     qc.invalidateQueries({ queryKey: ["budget-limits"] });
+    qc.invalidateQueries({ queryKey: ["available-budgets"] });
+    qc.invalidateQueries({ queryKey: ["transactions"] });
     qc.invalidateQueries({ queryKey: ["dashboard-prefs"] });
   };
 
@@ -291,19 +298,56 @@ function BudgetConfigModalContent({
           // LocalStorage fallback already saved for offline / standalone APK mode
         }
       }
-      return res;
+
+      let backfilledCount = 0;
+      if (budgetId && backfillCurrentMonth && linkedCats.length > 0) {
+        const targetMap: Record<string, string> = {};
+        for (const cat of linkedCats) {
+          targetMap[cat] = String(budgetId);
+        }
+        const monthTxs = await api.transactionsInRange(month.start, month.end, "withdrawal");
+        const unbudgeted = analyzeUnbudgetedSpending({
+          groups: monthTxs,
+          rangeStart: month.start,
+          rangeEnd: month.end,
+          targetCurrency: currencyCode,
+          categoryBudgetMap: targetMap,
+          activeBudgets: [{ id: String(budgetId), attributes: { name: payload.name, active: payload.active } }],
+        });
+        for (const item of unbudgeted.autoAssignableGroups) {
+          await api.updateTransaction(
+            item.group.id,
+            buildTargetedBudgetAssignmentPatch(item.group, item.assignments),
+            item.group.attributes.group_title ?? undefined,
+          );
+          backfilledCount += item.assignments.length;
+        }
+      }
+
+      return { res, backfilledCount };
     },
-    onSuccess: () => {
+    onSuccess: ({ backfilledCount }) => {
       invalidateAll();
       setLinkedCatsDraft(null);
+      setBackfillCurrentMonth(false);
       if (!isEdit && returnHere) {
-        toast("Budget stored — ready to create another");
+        toast(
+          backfilledCount > 0
+            ? `Budget stored & backfilled ${backfilledCount} expense${backfilledCount === 1 ? "" : "s"}`
+            : "Budget stored — ready to create another",
+        );
         setName("");
         setAutoBudgetAmount("");
         setNotes("");
         setAttachments([]);
       } else {
-        toast(isEdit ? "Budget updated" : "Budget created");
+        toast(
+          backfilledCount > 0
+            ? `${isEdit ? "Budget updated" : "Budget created"} · Backfilled ${backfilledCount} expense${backfilledCount === 1 ? "" : "s"}`
+            : isEdit
+              ? "Budget updated"
+              : "Budget created",
+        );
         onClose();
       }
     },
@@ -570,6 +614,20 @@ function BudgetConfigModalContent({
                 );
               })}
             </div>
+          )}
+          {linkedCats.length > 0 && (
+            <label className="mt-1 flex items-center gap-2 border-t border-border/60 pt-2 text-xs text-fg cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={backfillCurrentMonth}
+                onChange={(e) => setBackfillCurrentMonth(e.target.checked)}
+                className="size-4 rounded border-border accent-primary cursor-pointer"
+              />
+              <span>
+                Also backfill unbudgeted expenses in {linkedCats.length === 1 ? "this category" : "these categories"} for{" "}
+                {month.label}
+              </span>
+            </label>
           )}
         </div>
 

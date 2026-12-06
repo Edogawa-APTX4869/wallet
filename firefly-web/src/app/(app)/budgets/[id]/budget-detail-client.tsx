@@ -6,11 +6,14 @@ import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
+  Area,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   Legend,
+  Line,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -50,6 +53,10 @@ import {
   type BudgetPeriodRow,
   type CurrencyRateMap,
 } from "@/lib/budget-periods";
+import {
+  computeBudgetBurnDownSeries,
+  computeBudgetPace,
+} from "@/lib/budget-analytics";
 import {
   categoriesForBudget,
   resolveEffectiveCategoryBudgetMap,
@@ -1014,15 +1021,59 @@ export function BudgetDetailClient({ id }: { id: string }) {
     [monthlyHistory, budgetDecimals],
   );
 
-  const periodHeadlineLimit =
-    period === "all"
-      ? new Decimal(0)
-      : selectedPeriodRow?.monthLimit ?? selectedPeriodRow?.limit ?? new Decimal(0);
+  const periodHeadlineLimit = useMemo(
+    () =>
+      period === "all"
+        ? new Decimal(0)
+        : selectedPeriodRow?.monthLimit ?? selectedPeriodRow?.limit ?? new Decimal(0),
+    [period, selectedPeriodRow],
+  );
   const periodHeadlineSpent = periodAnalysis.totalSpent;
   const periodHeadlineLeft = periodHeadlineLimit.minus(periodHeadlineSpent);
   const periodPct = periodHeadlineLimit.gt(0)
     ? periodHeadlineSpent.div(periodHeadlineLimit).mul(100).toNumber()
     : 0;
+
+  const periodPace = useMemo(() => {
+    if (period === "all" || !startDate || !endDate) return null;
+    return computeBudgetPace({
+      spent: periodHeadlineSpent,
+      limit: periodHeadlineLimit,
+      rangeStart: startDate,
+      rangeEnd: endDate,
+      todayIso,
+    });
+  }, [period, startDate, endDate, periodHeadlineSpent, periodHeadlineLimit, todayIso]);
+
+  const burnDownSeries = useMemo(() => {
+    if (period === "all" || !startDate || !endDate) return [];
+    return computeBudgetBurnDownSeries({
+      groups: allBudgetGroups,
+      budgetId: id,
+      budgetName: bAttr?.name,
+      budgetCurrencyCode: budgetCode,
+      limit: periodHeadlineLimit,
+      startDate,
+      endDate,
+      todayIso,
+      decimals: budgetDecimals,
+      ratesToPrimary: ratesToPrimaryQ.data,
+      primaryCode: defaultCode,
+    });
+  }, [
+    period,
+    startDate,
+    endDate,
+    allBudgetGroups,
+    id,
+    bAttr?.name,
+    budgetCode,
+    periodHeadlineLimit,
+    todayIso,
+    budgetDecimals,
+    ratesToPrimaryQ.data,
+    defaultCode,
+  ]);
 
   const hasLocalTxFilters = hasActiveBudgetTxFilters(txFilters);
   const advancedFilterCount =
@@ -1311,26 +1362,74 @@ export function BudgetDetailClient({ id }: { id: string }) {
       {period !== "all" && periodHeadlineLimit.gt(0) && (
         <Card className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-            <span className="font-semibold text-fg">
-              {formatDirectPeriodLabel(startDate, endDate)} utilization ({Math.round(periodPct)}%)
-            </span>
-            <span className="font-mono text-xs text-muted tabular">
-              <Money
-                amount={periodHeadlineSpent.toString()}
-                code={budgetCode}
-                decimals={budgetDecimals}
-              />
-              {" / "}
-              <Money
-                amount={periodHeadlineLimit.toString()}
-                code={budgetCode}
-                decimals={budgetDecimals}
-              />
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-fg">
+                {formatDirectPeriodLabel(startDate, endDate)} utilization ({Math.round(periodPct)}%)
+              </span>
+              {periodPace && periodPace.elapsedPct !== null && (
+                <Badge
+                  tone={
+                    periodPace.paceStatus === "over"
+                      ? "danger"
+                      : periodPace.paceStatus === "ahead"
+                        ? "warning"
+                        : periodPace.paceStatus === "under"
+                          ? "success"
+                          : "neutral"
+                  }
+                  className="text-[10px]"
+                >
+                  {periodPace.paceStatus === "over"
+                    ? "Over limit"
+                    : periodPace.paceStatus === "ahead"
+                      ? `Ahead of pace (+${periodPace.paceDeltaPct}%)`
+                      : periodPace.paceStatus === "under"
+                        ? `Under pace (${periodPace.paceDeltaPct}%)`
+                        : "On track"}
+                </Badge>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {periodPace?.projectedEndSpend && periodPace.elapsedPct !== null && (
+                <span className="text-xs text-muted tabular">
+                  Projected end:{" "}
+                  <strong
+                    className={cn(
+                      periodPace.projectedOverAmount.gt(0) ? "text-warning" : "text-fg",
+                    )}
+                  >
+                    <Money
+                      amount={periodPace.projectedEndSpend.toString()}
+                      code={budgetCode}
+                      decimals={budgetDecimals}
+                    />
+                  </strong>
+                </span>
+              )}
+              <span className="font-mono text-xs text-muted tabular">
+                <Money
+                  amount={periodHeadlineSpent.toString()}
+                  code={budgetCode}
+                  decimals={budgetDecimals}
+                />
+                {" / "}
+                <Money
+                  amount={periodHeadlineLimit.toString()}
+                  code={budgetCode}
+                  decimals={budgetDecimals}
+                />
+              </span>
+            </div>
           </div>
           <Progress
             value={periodPct}
             tone={periodPct >= 100 ? "danger" : periodPct >= 80 ? "warning" : "primary"}
+            markerPct={periodPace?.elapsedPct}
+            markerLabel={
+              periodPace?.elapsedPct !== null && periodPace?.elapsedPct !== undefined
+                ? `Today (${Math.round(periodPace.elapsedPct)}% through period)`
+                : undefined
+            }
           />
 
           {selectedPeriodRow?.isSubPeriod && (selectedPeriodRow.periodLimits?.length ?? 0) > 0 && (
@@ -1391,6 +1490,83 @@ export function BudgetDetailClient({ id }: { id: string }) {
               })}
             </div>
           )}
+        </Card>
+      )}
+
+      {/* Intra-Period Cumulative Burn-Up Chart (Actual Spend vs Ideal Pace) */}
+      {period !== "all" && burnDownSeries.length > 1 && (periodHeadlineLimit.gt(0) || periodHeadlineSpent.gt(0)) && (
+        <Card className="flex flex-col gap-3 p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/60 pb-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-fg">
+                <TrendingUp className="size-4 text-primary" aria-hidden />
+                <span>Cumulative pace ({formatDirectPeriodLabel(startDate, endDate)})</span>
+              </h2>
+              <p className="text-xs text-muted">
+                Daily cumulative spending trajectory compared against an even linear budget pace.
+              </p>
+            </div>
+            {periodPace?.daysUntilExhausted !== null && periodPace?.daysUntilExhausted !== undefined && (
+              <Badge tone="neutral" className="text-[11px]">
+                At current burn: ~{periodPace.daysUntilExhausted}d of budget left
+              </Badge>
+            )}
+          </div>
+
+          <div data-no-swipe="true" className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={burnDownSeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="budgetBurnUpGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="var(--primary)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis
+                  dataKey="displayDate"
+                  minTickGap={20}
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  contentStyle={{
+                    background: "var(--surface)",
+                    borderColor: "var(--border)",
+                    borderRadius: "0.75rem",
+                    fontSize: "0.8125rem",
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: "0.75rem" }} />
+                {periodHeadlineLimit.gt(0) && (
+                  <Line
+                    type="monotone"
+                    dataKey="ideal"
+                    name="Ideal linear pace"
+                    stroke="var(--muted)"
+                    strokeWidth={1.75}
+                    strokeDasharray="4 4"
+                    dot={false}
+                  />
+                )}
+                <Area
+                  type="monotone"
+                  dataKey="actual"
+                  name="Actual cumulative spend"
+                  stroke={periodPct > 100 ? "var(--danger)" : "var(--primary)"}
+                  strokeWidth={2.5}
+                  fill="url(#budgetBurnUpGrad)"
+                  connectNulls={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
         </Card>
       )}
 

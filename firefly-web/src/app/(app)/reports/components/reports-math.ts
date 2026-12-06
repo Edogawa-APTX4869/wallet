@@ -132,9 +132,17 @@ export interface RecurrenceConfig {
   name: string;
   amount: Decimal | number | string;
   type: "income" | "expense";
-  cadence: "daily" | "weekly" | "monthly";
+  cadence: "daily" | "weekly" | "monthly" | "ndom" | "yearly";
   dayOfWeek?: number; // 0 = Sun, 6 = Sat
   dayOfMonth?: number; // 1-31
+  clampMonthEnd?: boolean; // When true, dayOfMonth=31 clamps to Feb 28/29 or Apr 30 ("last" / EOM)
+  nthWeek?: number; // 1-5 for ndom (e.g., 2nd Wednesday)
+  monthOfYear?: number; // 1-12 for yearly
+  dayOfYearMonth?: number; // 1-31 for yearly
+  skip?: number; // 0 = every period, 1 = every 2nd period, 2 = quarterly (every 3rd month), etc.
+  firstDate?: string; // YYYY-MM-DD
+  repeatUntil?: string | null; // YYYY-MM-DD
+  occurrences?: string[]; // Explicit ISO dates from Firefly III when provided
 }
 
 export interface UnpaidBillConfig {
@@ -153,6 +161,102 @@ export interface OutlookProjectionResult {
   minBalance: Decimal;
   minBalanceDate: string;
   endingBalance: Decimal;
+}
+
+function parseIsoCalendarParts(iso: string): [number, number, number] {
+  const [yStr, mStr, dStr] = iso.slice(0, 10).split("-");
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  return [y, m, d];
+}
+
+/**
+ * Evaluates whether a recurrence fires on `targetDateStr` (`YYYY-MM-DD`),
+ * honoring `occurrences`, `firstDate`/`repeatUntil`, `skip` intervals, `ndom`, `yearly`,
+ * and optional month-end clamping (`clampMonthEnd`).
+ */
+export function doesRecurrenceMatchDate(rec: RecurrenceConfig, targetDateStr: string): boolean {
+  const cleanTarget = targetDateStr.slice(0, 10);
+  if (rec.repeatUntil && cleanTarget > rec.repeatUntil.slice(0, 10)) return false;
+  if (rec.firstDate && cleanTarget < rec.firstDate.slice(0, 10)) return false;
+
+  if (rec.occurrences && rec.occurrences.length > 0) {
+    return rec.occurrences.some((occ) => occ.slice(0, 10) === cleanTarget);
+  }
+
+  const [ty, tm, td] = parseIsoCalendarParts(cleanTarget);
+  if (!ty || !tm || !td) return false;
+  const targetDate = new Date(Date.UTC(ty, tm - 1, td));
+  const dayOfWeek = targetDate.getUTCDay();
+  const dayOfMonth = targetDate.getUTCDate();
+  const daysInTargetMonth = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+  const step = Math.max(1, (rec.skip ?? 0) + 1);
+
+  const firstParts = rec.firstDate ? parseIsoCalendarParts(rec.firstDate.slice(0, 10)) : null;
+
+  if (rec.cadence === "daily") {
+    if (step > 1 && firstParts) {
+      const [fy, fm, fd] = firstParts;
+      const firstMs = Date.UTC(fy, fm - 1, fd);
+      const diffDays = Math.round((targetDate.getTime() - firstMs) / 86_400_000);
+      return diffDays >= 0 && diffDays % step === 0;
+    }
+    return true;
+  }
+
+  if (rec.cadence === "weekly") {
+    if (rec.dayOfWeek !== dayOfWeek) return false;
+    if (step > 1 && firstParts) {
+      const [fy, fm, fd] = firstParts;
+      const firstMs = Date.UTC(fy, fm - 1, fd);
+      const diffDays = Math.round((targetDate.getTime() - firstMs) / 86_400_000);
+      if (diffDays < 0) return false;
+      const diffWeeks = Math.floor(diffDays / 7);
+      return diffWeeks % step === 0;
+    }
+    return true;
+  }
+
+  if (rec.cadence === "monthly") {
+    const requestedDom = Math.max(1, rec.dayOfMonth ?? 1);
+    const effectiveDom = rec.clampMonthEnd ? Math.min(requestedDom, daysInTargetMonth) : requestedDom;
+    if (dayOfMonth !== effectiveDom) return false;
+    if (step > 1 && firstParts) {
+      const [fy, fm] = firstParts;
+      const monthsDiff = (ty - fy) * 12 + (tm - fm);
+      return monthsDiff >= 0 && monthsDiff % step === 0;
+    }
+    return true;
+  }
+
+  if (rec.cadence === "ndom") {
+    if (rec.dayOfWeek !== dayOfWeek) return false;
+    const nth = Math.ceil(dayOfMonth / 7);
+    if (nth !== (rec.nthWeek ?? 1)) return false;
+    if (step > 1 && firstParts) {
+      const [fy, fm] = firstParts;
+      const monthsDiff = (ty - fy) * 12 + (tm - fm);
+      return monthsDiff >= 0 && monthsDiff % step === 0;
+    }
+    return true;
+  }
+
+  if (rec.cadence === "yearly") {
+    const targetMonth = rec.monthOfYear ?? 1;
+    const requestedDay = Math.max(1, rec.dayOfYearMonth ?? rec.dayOfMonth ?? 1);
+    if (tm !== targetMonth) return false;
+    const effectiveDay = Math.min(requestedDay, daysInTargetMonth);
+    if (dayOfMonth !== effectiveDay) return false;
+    if (step > 1 && firstParts) {
+      const [fy] = firstParts;
+      const yearsDiff = ty - fy;
+      return yearsDiff >= 0 && yearsDiff % step === 0;
+    }
+    return true;
+  }
+
+  return false;
 }
 
 /**
@@ -182,21 +286,10 @@ export function project30DayCashOutlook(params: {
     const month = String(targetDate.getUTCMonth() + 1).padStart(2, "0");
     const day = String(targetDate.getUTCDate()).padStart(2, "0");
     const targetDateStr = `${year}-${month}-${day}`;
-    const dayOfWeek = targetDate.getUTCDay();
-    const dayOfMonth = targetDate.getUTCDate();
 
     // 1. Process recurrences
     for (const rec of recurrences) {
-      let matches = false;
-      if (rec.cadence === "daily") {
-        matches = true;
-      } else if (rec.cadence === "weekly" && rec.dayOfWeek === dayOfWeek) {
-        matches = true;
-      } else if (rec.cadence === "monthly" && rec.dayOfMonth === dayOfMonth) {
-        matches = true;
-      }
-
-      if (matches) {
+      if (doesRecurrenceMatchDate(rec, targetDateStr)) {
         const amt = new Decimal(rec.amount || 0).abs();
         if (rec.type === "income") {
           running = running.plus(amt);
@@ -239,15 +332,20 @@ export interface CreditDebtGaugeResult {
   totalCreditLimit: Decimal;
   utilizationPercent: number;
   riskLevel: "healthy" | "moderate" | "high";
+  owedToMe?: Decimal;
+  netDebt?: Decimal;
 }
 
 /**
  * Computes total debt, credit card balances, revolving credit utilization, and risk tier.
+ * Accounts with `liability_direction === "credit"` ("Owed to me") are separated into `owedToMe`
+ * instead of inflating personal debt totals.
  */
 export function computeCreditDebtGauge(
   accounts: Array<{
     type?: string;
     liability_type?: string;
+    liability_direction?: string | null;
     account_role?: string | null;
     current_balance?: string | number;
     credit_limit?: string | number;
@@ -256,6 +354,7 @@ export function computeCreditDebtGauge(
   let totalDebt = new Decimal(0);
   let creditCardDebt = new Decimal(0);
   let totalCreditLimit = new Decimal(0);
+  let owedToMe = new Decimal(0);
 
   for (const acc of accounts) {
     const typeLower = (acc.type || "").toLowerCase().trim();
@@ -268,7 +367,8 @@ export function computeCreditDebtGauge(
       continue;
     }
 
-    const bal = new Decimal(acc.current_balance || 0).abs();
+    const rawBal = new Decimal(acc.current_balance || 0);
+    const bal = rawBal.abs();
     const limit = new Decimal(acc.credit_limit || 0).abs();
 
     const isLiability =
@@ -281,6 +381,12 @@ export function computeCreditDebtGauge(
       Boolean(acc.liability_type);
 
     if (isLiability) {
+      if (acc.liability_direction === "credit") {
+        const creditAmt = rawBal.gt(0) ? rawBal : new Decimal(0);
+        owedToMe = owedToMe.plus(creditAmt);
+        continue;
+      }
+
       totalDebt = totalDebt.plus(bal);
       const isCard =
         acc.liability_type === "credit_card" ||
@@ -312,5 +418,7 @@ export function computeCreditDebtGauge(
     totalCreditLimit,
     utilizationPercent,
     riskLevel,
+    owedToMe,
+    netDebt: totalDebt.minus(owedToMe),
   };
 }

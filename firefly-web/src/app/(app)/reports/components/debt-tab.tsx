@@ -15,6 +15,7 @@ import type { Resource, Account } from "@/lib/firefly/types";
 import { cn, formatMoney } from "@/lib/utils";
 import { Badge, Card, CardTitle } from "@/components/ui";
 import { ResourceIconBadge } from "@/components/resource-icon";
+import { getLiabilityRemainingAmount } from "@/lib/liability-actions";
 import { computeCreditDebtGauge } from "./reports-math";
 
 export interface DebtTabProps {
@@ -47,10 +48,17 @@ export function DebtTab({
     });
   }, [allAccounts]);
 
-  // Compute metrics with computeCreditDebtGauge
+  // Compute metrics with computeCreditDebtGauge (separating 'Owed to me' credit direction)
   const gaugeData = useMemo(() => {
     const rawList = liabilityAccounts.map((a) => {
-      const nativeBal = new Decimal(a.attributes.current_balance || 0).abs();
+      const isCc =
+        a.attributes.liability_type === "credit_card" ||
+        a.attributes.liability_type === "credit card" ||
+        a.attributes.account_role === "ccAsset";
+      const isCredit = a.attributes.liability_direction === "credit";
+      const nativeBal = isCc && !a.attributes.liability_direction
+        ? new Decimal(a.attributes.current_balance || 0).abs()
+        : getLiabilityRemainingAmount(a);
       const primaryBal = toPrimary(nativeBal, a.attributes.currency_code);
 
       // Note: credit_limit might be on account attributes or liability_amount
@@ -61,17 +69,12 @@ export function DebtTab({
       ).abs();
       const primaryLimit = toPrimary(rawLimit, a.attributes.currency_code);
 
-      const isCc =
-        a.attributes.liability_type === "credit_card" ||
-        a.attributes.liability_type === "credit card" ||
-        a.attributes.account_role === "ccAsset";
-      const isCredit = a.attributes.liability_direction === "credit";
-
       return {
         id: a.id,
         name: a.attributes.name,
         type: "liability",
         liability_type: isCc ? "credit_card" : a.attributes.liability_type || "loan",
+        liability_direction: a.attributes.liability_direction,
         account_role: a.attributes.account_role,
         current_balance: primaryBal.toString(),
         credit_limit: primaryLimit.toString(),
@@ -97,16 +100,17 @@ export function DebtTab({
   }, [liabilityAccounts, primaryCode, toPrimary]);
 
   const { metrics, rawList, availableCredit } = gaugeData;
+  const owedToMe = metrics.owedToMe ?? new Decimal(0);
   const utilPct = Math.min(100, Math.max(0, metrics.utilizationPercent));
 
   return (
     <div className="flex flex-col gap-5">
       {/* 4 Summary KPI Cards */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-        {/* Total Debt */}
+        {/* Total Debt I Owe */}
         <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-danger">
           <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
-            <span className="truncate">Total Debt Burden</span>
+            <span className="truncate">Total Debt I Owe</span>
             <Receipt className="size-4 shrink-0 text-danger" />
           </div>
           <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-danger truncate">
@@ -116,7 +120,11 @@ export function DebtTab({
               primaryDecimals,
             )}
           </div>
-          <span className="text-[11px] text-muted truncate">All outstanding liabilities</span>
+          <span className="text-[11px] text-muted truncate">
+            {owedToMe.gt(0)
+              ? `Excludes +${formatMoney(owedToMe.toFixed(primaryDecimals), primaryCode, primaryDecimals)} owed to you`
+              : "All outstanding personal liabilities"}
+          </span>
         </Card>
 
         {/* Credit Card Balances */}
@@ -151,21 +159,40 @@ export function DebtTab({
           <span className="text-[11px] text-muted truncate">Combined revolving credit lines</span>
         </Card>
 
-        {/* Available Credit */}
-        <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-success">
-          <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
-            <span className="truncate">Available Credit</span>
-            <ShieldCheck className="size-4 shrink-0 text-success" />
-          </div>
-          <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
-            {formatMoney(
-              availableCredit.toFixed(primaryDecimals),
-              primaryCode,
-              primaryDecimals,
-            )}
-          </div>
-          <span className="text-[11px] text-muted truncate">Unused revolving capacity</span>
-        </Card>
+        {/* Owed to Me OR Available Credit */}
+        {owedToMe.gt(0) ? (
+          <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-success">
+            <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+              <span className="truncate">Owed to Me</span>
+              <ShieldCheck className="size-4 shrink-0 text-success" />
+            </div>
+            <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
+              +{formatMoney(
+                owedToMe.toFixed(primaryDecimals),
+                primaryCode,
+                primaryDecimals,
+              )}
+            </div>
+            <span className="text-[11px] text-muted truncate">
+              Loans &amp; receivables ({formatMoney(availableCredit.toFixed(primaryDecimals), primaryCode, primaryDecimals)} avail. credit)
+            </span>
+          </Card>
+        ) : (
+          <Card className="flex flex-col gap-1.5 p-3 sm:p-4 min-w-0 border-l-4 border-l-success">
+            <div className="flex items-center justify-between gap-1 text-muted text-[11px] sm:text-xs font-medium">
+              <span className="truncate">Available Credit</span>
+              <ShieldCheck className="size-4 shrink-0 text-success" />
+            </div>
+            <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
+              {formatMoney(
+                availableCredit.toFixed(primaryDecimals),
+                primaryCode,
+                primaryDecimals,
+              )}
+            </div>
+            <span className="text-[11px] text-muted truncate">Unused revolving capacity</span>
+          </Card>
+        )}
       </div>
 
       {/* Revolving Credit Utilization Gauge */}

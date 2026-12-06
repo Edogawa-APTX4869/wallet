@@ -101,6 +101,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/reports?tab=balance", label: "Balance & Net Worth", matchPath: "/reports", matchQuery: { tab: "balance" } },
       { href: "/reports?tab=cash-flow", label: "Cash-flow", matchPath: "/reports", matchQuery: { tab: "cash-flow" } },
       { href: "/reports?tab=spending", label: "Spending & Categories", matchPath: "/reports", matchQuery: { tab: "spending" } },
+      { href: "/reports?tab=budgets", label: "Budget Adherence", matchPath: "/reports", matchQuery: { tab: "budgets" } },
       { href: "/reports?tab=outlook", label: "30-Day Outlook", matchPath: "/reports", matchQuery: { tab: "outlook" } },
       { href: "/reports?tab=debt", label: "Credit & Debt", matchPath: "/reports", matchQuery: { tab: "debt" } },
     ],

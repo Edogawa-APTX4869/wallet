@@ -6,9 +6,19 @@ import Decimal from "decimal.js";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { Category, SpentEntry } from "@/lib/firefly/types";
+import { sumSpentEntriesInCurrency, type CurrencyRateMap } from "@/lib/budget-periods";
+import {
+  formatDirectPeriodLabel,
+  getPresetDateRange,
+  resolvePresetForDateRange,
+  stepPeriod,
+  type PeriodPreset,
+} from "@/lib/filter-presets";
+import { useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { buildCategoryTree, formatCategoryName } from "@/components/category-cascade";
+import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
-import { monthRange, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { companionFetch } from "@/lib/offline-sync";
 import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Money, PageHeader, Skeleton } from "@/components/ui";
 import { useToast } from "@/components/providers";
@@ -61,12 +71,62 @@ function mergeTotals(list: Array<SpentEntry[]>): SpentEntry[] {
 export function CategoriesClient() {
   const qc = useQueryClient();
   const toast = useToast();
-  const range = useMemo(() => monthRange(0), []);
+  const initialRange = useMemo(() => getPresetDateRange("this_month"), []);
+  const [period, setPeriod] = useState<PeriodPreset>("this_month");
+  const [startDate, setStartDate] = useState(initialRange.start);
+  const [endDate, setEndDate] = useState(initialRange.end);
+
+  const primaryQ = usePrimaryCurrency();
+  const currenciesQ = useCurrencies();
 
   const categoriesQ = useQuery({
-    queryKey: ["categories", range.start, range.end],
-    queryFn: () => api.categories(range.start, range.end),
+    queryKey: ["categories", startDate, endDate],
+    queryFn: () => api.categories(startDate, endDate),
   });
+
+  const primaryCode = primaryQ.data?.code || "USD";
+  const primaryDecimals = primaryQ.data?.decimal_places ?? 2;
+
+  const categoryCurrencyCodes = useMemo(() => {
+    const set = new Set<string>();
+    set.add(primaryCode);
+    for (const c of currenciesQ.data ?? []) {
+      if (c.attributes.enabled !== false && c.attributes.code) {
+        set.add(c.attributes.code.toUpperCase());
+      }
+    }
+    for (const cat of categoriesQ.data ?? []) {
+      for (const s of cat.attributes.spent ?? []) {
+        if (s.currency_code) set.add(s.currency_code.toUpperCase());
+      }
+      for (const e of cat.attributes.earned ?? []) {
+        if (e.currency_code) set.add(e.currency_code.toUpperCase());
+      }
+    }
+    return [...set];
+  }, [primaryCode, currenciesQ.data, categoriesQ.data]);
+
+  const ratesToPrimaryQ = useRatesToPrimary(categoryCurrencyCodes, endDate);
+
+  const applyRange = (start: string, end: string) => {
+    setPeriod(resolvePresetForDateRange(start, end));
+    setStartDate(start);
+    setEndDate(end);
+  };
+
+  const applyPreset = (next: PeriodPreset) => {
+    const r = getPresetDateRange(next);
+    setPeriod(next);
+    setStartDate(r.start);
+    setEndDate(r.end);
+  };
+
+  const handleStep = (dir: -1 | 1) => {
+    const next = stepPeriod(period, startDate, endDate, dir);
+    setPeriod(resolvePresetForDateRange(next.startDate, next.endDate));
+    setStartDate(next.startDate);
+    setEndDate(next.endDate);
+  };
 
   const [newParent, setNewParent] = useState("");
   const [newSub, setNewSub] = useState("");
@@ -196,21 +256,30 @@ export function CategoriesClient() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Categories & Sub-categories"
-        subtitle={`Hierarchical categories (Category → Sub-category) · Totals for ${range.label}`}
+        subtitle={`Hierarchical categories · Totals for ${formatDirectPeriodLabel(startDate, endDate)}`}
         actions={
-          tree.length > 0 ? (
-            <Button variant="secondary" size="sm" onClick={toggleCollapseAll}>
-              {allCollapsed ? (
-                <>
-                  <ChevronsUpDown className="size-4" aria-hidden /> Expand all
-                </>
-              ) : (
-                <>
-                  <ChevronsDownUp className="size-4" aria-hidden /> Collapse all
-                </>
-              )}
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            <DirectPeriodControl
+              startDate={startDate}
+              endDate={endDate}
+              onSelectRange={applyRange}
+              onSelectPreset={applyPreset}
+              onStep={handleStep}
+            />
+            {tree.length > 0 && (
+              <Button variant="secondary" size="sm" onClick={toggleCollapseAll}>
+                {allCollapsed ? (
+                  <>
+                    <ChevronsUpDown className="size-4" aria-hidden /> Expand all
+                  </>
+                ) : (
+                  <>
+                    <ChevronsDownUp className="size-4" aria-hidden /> Collapse all
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -448,7 +517,14 @@ export function CategoriesClient() {
                             {group.subcategories.length}
                           </Badge>
                         </div>
-                        <TotalsInline spent={allSpent} earned={allEarned} labelPrefix="Total " />
+                        <TotalsInline
+                          spent={allSpent}
+                          earned={allEarned}
+                          labelPrefix="Total "
+                          primaryCode={primaryCode}
+                          primaryDecimals={primaryDecimals}
+                          ratesToPrimary={ratesToPrimaryQ.data}
+                        />
                       </button>
                     </div>
                   )}
@@ -586,7 +662,13 @@ export function CategoriesClient() {
                                     <ChevronRight className="hidden sm:inline size-3.5 text-muted" aria-hidden />
                                     <span className="truncate font-medium">{sub}</span>
                                   </div>
-                                  <TotalsInline spent={spent} earned={earned} />
+                                  <TotalsInline
+                                    spent={spent}
+                                    earned={earned}
+                                    primaryCode={primaryCode}
+                                    primaryDecimals={primaryDecimals}
+                                    ratesToPrimary={ratesToPrimaryQ.data}
+                                  />
                                 </div>
                               </div>
                             )}
@@ -635,23 +717,60 @@ function TotalsInline({
   spent,
   earned,
   labelPrefix = "",
+  primaryCode,
+  primaryDecimals,
+  ratesToPrimary,
 }: {
   spent: Category["spent"];
   earned: Category["earned"];
   labelPrefix?: string;
+  primaryCode: string;
+  primaryDecimals: number;
+  ratesToPrimary?: CurrencyRateMap;
 }) {
   if ((!spent || spent.length === 0) && (!earned || earned.length === 0)) return null;
+
+  const spentNeedsFx = Boolean(
+    spent &&
+      spent.length > 0 &&
+      (spent.length > 1 || spent.some((s) => s.currency_code?.toUpperCase() !== primaryCode.toUpperCase())),
+  );
+  const spentTotalPrimary = spentNeedsFx && spent
+    ? sumSpentEntriesInCurrency(spent, primaryCode, null, ratesToPrimary, primaryCode)
+    : null;
+
+  const earnedNeedsFx = Boolean(
+    earned &&
+      earned.length > 0 &&
+      (earned.length > 1 || earned.some((e) => e.currency_code?.toUpperCase() !== primaryCode.toUpperCase())),
+  );
+  const earnedTotalPrimary = earnedNeedsFx && earned
+    ? sumSpentEntriesInCurrency(earned, primaryCode, null, ratesToPrimary, primaryCode)
+    : null;
+
   return (
-    <div className="flex flex-wrap gap-3 text-xs text-muted">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
+      {spentTotalPrimary !== null && (
+        <span className="font-semibold text-fg">
+          {labelPrefix}Spent: ≈{" "}
+          <Money amount={spentTotalPrimary.toString()} code={primaryCode} decimals={primaryDecimals} />
+        </span>
+      )}
       {spent?.map((s) => (
         <span key={`s-${s.currency_code}`}>
-          {labelPrefix}Spent:{" "}
+          {spentTotalPrimary !== null ? "" : `${labelPrefix}Spent: `}
           <Money amount={Math.abs(Number(s.sum))} code={s.currency_code} decimals={s.currency_decimal_places} />
         </span>
       ))}
+      {earnedTotalPrimary !== null && (
+        <span className="font-semibold text-success">
+          {labelPrefix}Earned: ≈{" "}
+          <Money amount={earnedTotalPrimary.toString()} code={primaryCode} decimals={primaryDecimals} />
+        </span>
+      )}
       {earned?.map((e) => (
         <span key={`e-${e.currency_code}`} className="text-success">
-          {labelPrefix}Earned:{" "}
+          {earnedTotalPrimary !== null ? "" : `${labelPrefix}Earned: `}
           <Money amount={Math.abs(Number(e.sum))} code={e.currency_code} decimals={e.currency_decimal_places} />
         </span>
       ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   Bar,
@@ -16,13 +16,16 @@ import Decimal from "decimal.js";
 import { ArrowDownRight, ArrowUpRight, PiggyBank, Scale } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { Resource, Account } from "@/lib/firefly/types";
-import { formatMoney } from "@/lib/utils";
+import { isLoanPrincipalOrForgivenessSplit } from "@/lib/budget-analytics";
+import { isLiabilityAccount } from "@/lib/liability-actions";
+import { cn, extractLocalDate, formatMoney } from "@/lib/utils";
 import { Badge, Card, CardTitle, Skeleton } from "@/components/ui";
 
 export interface CashFlowTabProps {
   startDate: string;
   endDate: string;
   accounts: Resource<Account>[];
+  allAccounts?: Resource<Account>[];
   primaryCode: string;
   primaryDecimals: number;
   toPrimary: (amount: string | number | Decimal, code?: string | null) => Decimal;
@@ -80,12 +83,20 @@ function CashFlowTooltip({ active, payload, label, primaryCode }: {
 export function CashFlowTab({
   startDate,
   endDate,
+  allAccounts = [],
   primaryCode,
   primaryDecimals,
   toPrimary,
   selectedAccountIds,
   isAccountIncluded,
 }: CashFlowTabProps) {
+  const [excludeLoanPrincipal, setExcludeLoanPrincipal] = useState(true);
+
+  const liabilityAccountIds = useMemo(
+    () => new Set(allAccounts.filter(isLiabilityAccount).map((a) => String(a.id))),
+    [allAccounts],
+  );
+
   // Query all transactions in active period (paginated via getAll so multi-month ranges aren't truncated at 100)
   const transactionsQ = useQuery({
     queryKey: ["reports", "cashflow-transactions", startDate, endDate],
@@ -105,36 +116,43 @@ export function CashFlowTab({
     const list = transactionsQ.data ?? [];
     if (selectedAccountIds.length > 0) {
       const selectedSet = new Set(selectedAccountIds);
-      return list.filter((g) => {
-        const s = g.attributes.transactions[0];
-        if (!s) return false;
-        const srcMatch = s.source_id && selectedSet.has(String(s.source_id));
-        const destMatch = s.destination_id && selectedSet.has(String(s.destination_id));
-        return srcMatch || destMatch;
-      });
+      return list.filter((g) =>
+        g.attributes.transactions.some((s) => {
+          const srcMatch = s.source_id && selectedSet.has(String(s.source_id));
+          const destMatch = s.destination_id && selectedSet.has(String(s.destination_id));
+          return srcMatch || destMatch;
+        }),
+      );
     }
     if (isAccountIncluded) {
-      return list.filter((g) => {
-        const s = g.attributes.transactions[0];
-        if (!s) return false;
-        const srcOk = !s.source_id || isAccountIncluded(null, String(s.source_id));
-        const destOk = !s.destination_id || isAccountIncluded(null, String(s.destination_id));
-        return srcOk || destOk;
-      });
+      return list.filter((g) =>
+        g.attributes.transactions.some((s) => {
+          const srcOk = !s.source_id || isAccountIncluded(null, String(s.source_id));
+          const destOk = !s.destination_id || isAccountIncluded(null, String(s.destination_id));
+          return srcOk || destOk;
+        }),
+      );
     }
     return list;
   }, [transactionsQ.data, selectedAccountIds, isAccountIncluded]);
 
-  // Compute KPIs using reports-math
+  // Compute Operating KPIs (with loan principal exclusion toggle)
   const kpis = useMemo(() => {
     let inflowPrimary = new Decimal(0);
     let outflowPrimary = new Decimal(0);
+    let excludedLoanVolume = new Decimal(0);
 
     if (filteredTransactions.length > 0) {
       for (const group of filteredTransactions) {
         for (const split of group.attributes.transactions) {
+          if (split.type !== "deposit" && split.type !== "withdrawal") continue;
           const amt = new Decimal(split.amount || 0).abs();
           const amtPrimary = toPrimary(amt, split.currency_code);
+
+          if (isLoanPrincipalOrForgivenessSplit(split, liabilityAccountIds)) {
+            excludedLoanVolume = excludedLoanVolume.plus(amtPrimary);
+            if (excludeLoanPrincipal) continue;
+          }
 
           if (split.type === "deposit") {
             inflowPrimary = inflowPrimary.plus(amtPrimary);
@@ -143,8 +161,8 @@ export function CashFlowTab({
           }
         }
       }
-    } else if (summaryQ.data) {
-      // Fallback to basic summary
+    } else if (summaryQ.data && selectedAccountIds.length === 0) {
+      // Fallback to basic summary only when not explicitly filtering accounts
       for (const [key, entry] of Object.entries(summaryQ.data)) {
         if (!entry || typeof entry !== "object" || !("monetary_value" in entry)) continue;
         const val = toPrimary(new Decimal(entry.monetary_value || 0).abs(), entry.currency_code);
@@ -167,13 +185,21 @@ export function CashFlowTab({
       outflow: outflowPrimary,
       netSaved,
       savingsRatePercent,
+      excludedLoanVolume,
     };
-  }, [filteredTransactions, summaryQ.data, toPrimary]);
+  }, [
+    filteredTransactions,
+    summaryQ.data,
+    toPrimary,
+    liabilityAccountIds,
+    excludeLoanPrincipal,
+    selectedAccountIds.length,
+  ]);
 
   // Generate 6 rolling months ending at endDate for comparative monthly bars
   const months = useMemo(() => {
     const end = new Date(endDate);
-    const result: Array<{ label: string; start: string; end: string }> = [];
+    const result: Array<{ label: string; ym: string; start: string; end: string }> = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - i, 1));
       const year = d.getUTCFullYear();
@@ -183,12 +209,27 @@ export function CashFlowTab({
       const startStr = `${year}-${monthStr}-01`;
       const endStr = `${year}-${monthStr}-${String(lastDay).padStart(2, "0")}`;
       const label = d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-      result.push({ label, start: startStr, end: endStr });
+      result.push({ label, ym: `${year}-${monthStr}`, start: startStr, end: endStr });
     }
     return result;
   }, [endDate]);
 
-  // Fetch summaries for each of the 6 comparison months
+  // Query 6-month transactions so account filters and loan exclusions apply accurately to monthly bars
+  const sixMonthRange = useMemo(
+    () => ({
+      start: months[0]?.start ?? startDate,
+      end: months[months.length - 1]?.end ?? endDate,
+    }),
+    [months, startDate, endDate],
+  );
+
+  const sixMonthTxQ = useQuery({
+    queryKey: ["reports", "cashflow-6m-tx", sixMonthRange.start, sixMonthRange.end],
+    queryFn: () => api.transactionsInRange(sixMonthRange.start, sixMonthRange.end),
+    staleTime: 5 * 60_000,
+  });
+
+  // Fallback summaries for each of the 6 comparison months (used while transactions load if unfiltered)
   const monthlySummaries = useQueries({
     queries: months.map((m) => ({
       queryKey: ["reports", "month-summary", m.start, m.end],
@@ -198,12 +239,65 @@ export function CashFlowTab({
   });
 
   const monthlyBarData: MonthlyBarPoint[] = useMemo(() => {
+    const txs = sixMonthTxQ.data;
+    const hasAccountFilter = selectedAccountIds.length > 0;
+
+    if (txs && (hasAccountFilter || excludeLoanPrincipal || txs.length > 0)) {
+      const selectedSet = hasAccountFilter ? new Set(selectedAccountIds) : null;
+      const buckets = new Map<string, { inflow: Decimal; outflow: Decimal }>();
+      for (const m of months) {
+        buckets.set(m.ym, { inflow: new Decimal(0), outflow: new Decimal(0) });
+      }
+
+      for (const group of txs) {
+        for (const split of group.attributes.transactions) {
+          if (split.type !== "deposit" && split.type !== "withdrawal") continue;
+          if (excludeLoanPrincipal && isLoanPrincipalOrForgivenessSplit(split, liabilityAccountIds)) {
+            continue;
+          }
+          if (selectedSet) {
+            const srcOk = split.source_id && selectedSet.has(String(split.source_id));
+            const destOk = split.destination_id && selectedSet.has(String(split.destination_id));
+            if (!srcOk && !destOk) continue;
+          } else if (isAccountIncluded) {
+            const srcOk = !split.source_id || isAccountIncluded(null, String(split.source_id));
+            const destOk = !split.destination_id || isAccountIncluded(null, String(split.destination_id));
+            if (!srcOk && !destOk) continue;
+          }
+
+          const rawDate = (split.date ?? "").trim();
+          const ymd = /^\d{4}-\d{2}-\d{2}/.test(rawDate)
+            ? rawDate.slice(0, 10)
+            : extractLocalDate(rawDate);
+          const bucket = buckets.get(ymd.slice(0, 7));
+          if (!bucket) continue;
+
+          const amtPrimary = toPrimary(new Decimal(split.amount || 0).abs(), split.currency_code);
+          if (split.type === "deposit") bucket.inflow = bucket.inflow.plus(amtPrimary);
+          else bucket.outflow = bucket.outflow.plus(amtPrimary);
+        }
+      }
+
+      return months.map((m) => {
+        const b = buckets.get(m.ym)!;
+        const inflow = b.inflow.toDecimalPlaces(2).toNumber();
+        const outflow = b.outflow.toDecimalPlaces(2).toNumber();
+        return {
+          name: m.label,
+          monthStart: m.start,
+          Inflow: inflow,
+          Outflow: outflow,
+          Net: Math.round((inflow - outflow) * 100) / 100,
+        };
+      });
+    }
+
     return months.map((m, idx) => {
       const summary = monthlySummaries[idx]?.data;
       let inflow = 0;
       let outflow = 0;
 
-      if (summary) {
+      if (summary && !hasAccountFilter) {
         for (const [key, entry] of Object.entries(summary)) {
           if (!entry || typeof entry !== "object" || !("monetary_value" in entry)) continue;
           const amt = toPrimary(new Decimal(entry.monetary_value || 0).abs(), entry.currency_code).toNumber();
@@ -223,12 +317,51 @@ export function CashFlowTab({
         Net: Math.round((inflow - outflow) * 100) / 100,
       };
     });
-  }, [months, monthlySummaries, toPrimary]);
+  }, [
+    sixMonthTxQ.data,
+    months,
+    monthlySummaries,
+    selectedAccountIds,
+    isAccountIncluded,
+    excludeLoanPrincipal,
+    liabilityAccountIds,
+    toPrimary,
+  ]);
 
   const isLoading = transactionsQ.isLoading && summaryQ.isLoading;
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Operating vs All Movements Filter Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-muted font-medium">Cash-flow scope:</span>
+          <button
+            type="button"
+            data-compact-control="true"
+            onClick={() => setExcludeLoanPrincipal((v) => !v)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+              excludeLoanPrincipal
+                ? "border-primary bg-primary-soft text-primary"
+                : "border-border bg-surface-2 text-muted hover:text-fg",
+            )}
+          >
+            <span>
+              {excludeLoanPrincipal
+                ? "Operating cash-flow (excludes loan principal)"
+                : "All inflows & outflows (includes loan principal)"}
+            </span>
+          </button>
+        </div>
+        {kpis.excludedLoanVolume.gt(0) && (
+          <span className="font-mono text-[11px] text-muted">
+            Loan principal/forgiveness in range:{" "}
+            {formatMoney(kpis.excludedLoanVolume.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+          </span>
+        )}
+      </div>
+
       {/* 4 KPI Cards: Inflow, Outflow, Net Saved, Savings Rate % */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         {/* Total Inflow */}
@@ -240,7 +373,9 @@ export function CashFlowTab({
           <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
             +{formatMoney(kpis.inflow.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
           </div>
-          <span className="text-[11px] text-muted truncate">Income &amp; deposits</span>
+          <span className="text-[11px] text-muted truncate">
+            {excludeLoanPrincipal ? "Operating income & deposits" : "All deposits"}
+          </span>
         </Card>
 
         {/* Total Outflow */}

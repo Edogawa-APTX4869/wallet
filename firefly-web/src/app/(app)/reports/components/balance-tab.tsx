@@ -18,6 +18,7 @@ import type { ChartDataSet, Resource, Account } from "@/lib/firefly/types";
 import { formatMoney } from "@/lib/utils";
 import { Badge, Card, CardTitle, Skeleton } from "@/components/ui";
 import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
+import { getLiabilityRemainingAmount, isLiabilityAccount } from "@/lib/liability-actions";
 import { computeBalanceTrend } from "./reports-math";
 
 function normaliseChartEntries(ds: ChartDataSet): Array<{ date: string; value: number }> {
@@ -60,9 +61,19 @@ export interface BalanceTabProps {
   endDate: string;
   priorPeriod: { startDate: string; endDate: string };
   accounts: Resource<Account>[];
+  allAccounts?: Resource<Account>[];
   primaryCode: string;
   primaryDecimals: number;
   toPrimary: (amount: string | number | Decimal, code?: string | null) => Decimal;
+  selectedAccountIds?: string[];
+  isAccountIncluded?: (
+    account?: {
+      id?: string;
+      attributes?: { include_net_worth?: boolean; active?: boolean };
+      include_net_worth?: boolean;
+    } | null,
+    accountId?: string,
+  ) => boolean;
 }
 
 export function BalanceTab({
@@ -70,9 +81,12 @@ export function BalanceTab({
   endDate,
   priorPeriod,
   accounts,
+  allAccounts = [],
   primaryCode,
   primaryDecimals,
   toPrimary,
+  selectedAccountIds = [],
+  isAccountIncluded,
 }: BalanceTabProps) {
   // Query chart datasets for current period
   const currentChartQ = useQuery({
@@ -92,6 +106,16 @@ export function BalanceTab({
     () => new Set(accounts.map((a) => a.attributes.name.toLowerCase())),
     [accounts],
   );
+
+  const accountCurrencyByName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of allAccounts.length > 0 ? allAccounts : accounts) {
+      if (a.attributes.name && a.attributes.currency_code) {
+        map.set(a.attributes.name.toLowerCase(), a.attributes.currency_code);
+      }
+    }
+    return map;
+  }, [allAccounts, accounts]);
 
   // Current balance by account and total portfolio balance
   const accountBreakdown = useMemo(() => {
@@ -135,7 +159,46 @@ export function BalanceTab({
     };
   }, [accounts, primaryCode, toPrimary]);
 
-  // Transform current period chart datasets into timeline points
+  // Liability receivables ('Owed to me') vs debts ('I owe') for True Net Worth
+  const netWorthSummary = useMemo(() => {
+    const selectedSet = selectedAccountIds.length > 0 ? new Set(selectedAccountIds) : null;
+    let debtIOwe = new Decimal(0);
+    let owedToMe = new Decimal(0);
+
+    for (const acc of allAccounts) {
+      if (!isLiabilityAccount(acc) || acc.attributes.active === false) continue;
+      if (selectedSet) {
+        if (!selectedSet.has(String(acc.id))) continue;
+      } else if (isAccountIncluded && !isAccountIncluded(acc, acc.id)) {
+        continue;
+      } else if (acc.attributes.include_net_worth === false) {
+        continue;
+      }
+
+      const remainingNative = getLiabilityRemainingAmount(acc);
+      if (remainingNative.lte(0)) continue;
+      const remainingPrimary = toPrimary(remainingNative, acc.attributes.currency_code);
+
+      if (acc.attributes.liability_direction === "credit") {
+        owedToMe = owedToMe.plus(remainingPrimary);
+      } else {
+        debtIOwe = debtIOwe.plus(remainingPrimary);
+      }
+    }
+
+    const trueNetWorth = accountBreakdown.portfolioTotal.plus(owedToMe).minus(debtIOwe);
+    const hasLiabilities = debtIOwe.gt(0) || owedToMe.gt(0);
+
+    return {
+      liquidAssets: accountBreakdown.portfolioTotal,
+      debtIOwe,
+      owedToMe,
+      trueNetWorth,
+      hasLiabilities,
+    };
+  }, [allAccounts, selectedAccountIds, isAccountIncluded, toPrimary, accountBreakdown.portfolioTotal]);
+
+  // Transform current period chart datasets into primary-currency timeline points
   const chartPoints = useMemo(() => {
     const sets = currentChartQ.data ?? [];
     const filteredSets = sets.filter((s) => accountNamesSet.has((s.label || "").toLowerCase()));
@@ -143,8 +206,11 @@ export function BalanceTab({
 
     const byDate = new Map<string, number>();
     for (const ds of effectiveSets) {
+      const dsCurrency =
+        ds.currency_code || accountCurrencyByName.get((ds.label || "").toLowerCase()) || primaryCode;
       for (const pt of normaliseChartEntries(ds)) {
-        byDate.set(pt.date, (byDate.get(pt.date) ?? 0) + pt.value);
+        const primaryVal = toPrimary(pt.value, dsCurrency).toNumber();
+        byDate.set(pt.date, (byDate.get(pt.date) ?? 0) + primaryVal);
       }
     }
 
@@ -154,9 +220,9 @@ export function BalanceTab({
       displayDate: fullDate.slice(5),
       balance: Math.round(balance * 100) / 100,
     }));
-  }, [currentChartQ.data, accountNamesSet]);
+  }, [currentChartQ.data, accountNamesSet, accountCurrencyByName, primaryCode, toPrimary]);
 
-  // Prior period chart timeline points for delta computation
+  // Prior period chart timeline points in primary currency for delta computation
   const priorChartPoints = useMemo(() => {
     const sets = priorChartQ.data ?? [];
     const filteredSets = sets.filter((s) => accountNamesSet.has((s.label || "").toLowerCase()));
@@ -164,13 +230,16 @@ export function BalanceTab({
 
     const byDate = new Map<string, number>();
     for (const ds of effectiveSets) {
+      const dsCurrency =
+        ds.currency_code || accountCurrencyByName.get((ds.label || "").toLowerCase()) || primaryCode;
       for (const pt of normaliseChartEntries(ds)) {
-        byDate.set(pt.date, (byDate.get(pt.date) ?? 0) + pt.value);
+        const primaryVal = toPrimary(pt.value, dsCurrency).toNumber();
+        byDate.set(pt.date, (byDate.get(pt.date) ?? 0) + primaryVal);
       }
     }
 
     return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [priorChartQ.data, accountNamesSet]);
+  }, [priorChartQ.data, accountNamesSet, accountCurrencyByName, primaryCode, toPrimary]);
 
   // Trend calculation vs past period
   const trendResult = useMemo(() => {
@@ -201,7 +270,7 @@ export function BalanceTab({
           <div>
             <CardTitle>Balance Trend &amp; Net Worth</CardTitle>
             <p className="text-xs text-muted">
-              Do I have more money than before? Trajectory across active accounts.
+              Do I have more money than before? Multi-currency FX-normalized trajectory across active accounts.
             </p>
           </div>
 
@@ -233,16 +302,50 @@ export function BalanceTab({
           </div>
         </div>
 
-        {/* Headline Portfolio Balance */}
-        <div className="flex items-baseline gap-2">
-          <span className="text-3xl font-bold tracking-tight text-fg">
-            {formatMoney(
-              accountBreakdown.portfolioTotal.toFixed(primaryDecimals),
-              primaryCode,
-              primaryDecimals,
-            )}
-          </span>
-          <span className="text-xs text-muted">total asset balance</span>
+        {/* Headline True Net Worth & Asset Breakdown */}
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-3xl font-bold tracking-tight text-fg">
+              {formatMoney(
+                (netWorthSummary.hasLiabilities
+                  ? netWorthSummary.trueNetWorth
+                  : accountBreakdown.portfolioTotal
+                ).toFixed(primaryDecimals),
+                primaryCode,
+                primaryDecimals,
+              )}
+            </span>
+            <span className="text-xs text-muted">
+              {netWorthSummary.hasLiabilities ? "true net worth (assets + owed to me − debt)" : "total asset balance"}
+            </span>
+          </div>
+
+          {netWorthSummary.hasLiabilities && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge tone="neutral">
+                Liquid Assets:{" "}
+                <span className="font-mono font-semibold">
+                  {formatMoney(netWorthSummary.liquidAssets.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                </span>
+              </Badge>
+              {netWorthSummary.owedToMe.gt(0) && (
+                <Badge tone="success">
+                  + Owed to Me:{" "}
+                  <span className="font-mono font-semibold">
+                    {formatMoney(netWorthSummary.owedToMe.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                  </span>
+                </Badge>
+              )}
+              {netWorthSummary.debtIOwe.gt(0) && (
+                <Badge tone="danger">
+                  − Debt I Owe:{" "}
+                  <span className="font-mono font-semibold">
+                    {formatMoney(netWorthSummary.debtIOwe.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                  </span>
+                </Badge>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Recharts spline Area Chart with smooth gradient fill and crosshair tooltip */}
