@@ -37,7 +37,7 @@ import { OfflineStatusBanner, openOfflineOutbox } from "@/components/offline-sta
 import { CommandPalette } from "@/components/command-palette";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { isPrivacyMode, subscribePrivacyMode, togglePrivacyMode } from "@/lib/privacy-mode";
-import { useUiDensity } from "@/lib/ui-density";
+import { setUiDensity, useUiDensity } from "@/lib/ui-density";
 import { focusPageSearchInput } from "@/lib/keyboard";
 import { Eye, EyeOff, Keyboard, Search } from "lucide-react";
 import { ModalSheet } from "@/components/ui";
@@ -990,6 +990,18 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
                 group: "Actions",
                 hint: "P",
                 action: handleTogglePrivacy,
+              },
+              {
+                id: "toggle-density",
+                label:
+                  density === "compact"
+                    ? "Display density: switch to Comfortable"
+                    : "Display density: switch to Compact",
+                group: "Actions",
+                action: () => {
+                  const next = density === "compact" ? "comfortable" : "compact";
+                  setUiDensity(next);
+                },
               },
               {
                 id: "cycle-theme",

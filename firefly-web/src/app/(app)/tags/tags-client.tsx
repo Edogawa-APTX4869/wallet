@@ -39,6 +39,7 @@ import {
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { useOfflineSync } from "@/lib/offline-sync";
+import { useUndoableDeleteTransaction } from "@/lib/use-undoable-delete";
 import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { ResourceIconBadge, useResourceMeta, useUpdateResourceMeta } from "@/components/resource-icon";
@@ -518,18 +519,24 @@ export function TagsClient() {
     staleTime: 30_000,
   });
 
+  const { pendingDeleteIds, scheduleDelete } = useUndoableDeleteTransaction({
+    extraQueryKeys: [["tag-transactions"]],
+  });
+
   const allTaggedGroups = useMemo(() => {
     const merged = mergePendingTransactionsIntoGroups(taggedTxQ.data ?? [], offlineSync.queue);
-    return merged.filter((g) =>
-      g.attributes.transactions.some((s) => {
-        if (!s.tags || s.tags.length === 0) return false;
-        const ymd = (s.date || "").slice(0, 10);
-        if (dateAfter && ymd && ymd < dateAfter) return false;
-        if (dateBefore && ymd && ymd > dateBefore) return false;
-        return true;
-      }),
+    return merged.filter(
+      (g) =>
+        !pendingDeleteIds.has(g.id) &&
+        g.attributes.transactions.some((s) => {
+          if (!s.tags || s.tags.length === 0) return false;
+          const ymd = (s.date || "").slice(0, 10);
+          if (dateAfter && ymd && ymd < dateAfter) return false;
+          if (dateBefore && ymd && ymd > dateBefore) return false;
+          return true;
+        }),
     );
-  }, [taggedTxQ.data, offlineSync.queue, dateAfter, dateBefore]);
+  }, [taggedTxQ.data, offlineSync.queue, pendingDeleteIds, dateAfter, dateBefore]);
 
   const txCurrencyCodes = useMemo(() => {
     const set = new Set<string>();
@@ -598,18 +605,6 @@ export function TagsClient() {
     onSuccess: () => {
       toast("Tag deleted", "info");
       invalidateAll();
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
-
-  const delTxMut = useMutation({
-    mutationFn: (txId: string) => api.deleteTransaction(txId),
-    onSuccess: () => {
-      toast("Transaction deleted", "info");
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["accounts"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["budgets"] });
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
@@ -1199,7 +1194,7 @@ export function TagsClient() {
                       group={g}
                       compactDate
                       onEdit={(tx) => setEditingTx(tx)}
-                      onDelete={(txId) => delTxMut.mutate(txId)}
+                      onDelete={scheduleDelete}
                     />
                   ))}
                 </ul>
@@ -1213,7 +1208,7 @@ export function TagsClient() {
                 key={g.id}
                 group={g}
                 onEdit={(tx) => setEditingTx(tx)}
-                onDelete={(txId) => delTxMut.mutate(txId)}
+                onDelete={scheduleDelete}
               />
             ))}
           </ul>

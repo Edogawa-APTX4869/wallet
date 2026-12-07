@@ -5,8 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
+  Bookmark,
   Building2,
   Calculator,
   Check,
@@ -54,10 +56,19 @@ import {
 import {
   buildTransactionSplitsPayload,
   consumePendingSharedImage,
+  loadSavedSplitPresets,
+  removeSplitPreset,
+  saveSavedSplitPresets,
   SHARED_IMAGE_EVENT,
+  upsertSplitPreset,
   type ExtraSplitDraft,
+  type SavedSplitPreset,
 } from "@/lib/split-builder";
-import { extractRecentPayeeChips, type RecentPayeeChip } from "@/lib/quick-entry";
+import {
+  extractRecentPayeeChips,
+  findPotentialDuplicateTransaction,
+  type RecentPayeeChip,
+} from "@/lib/quick-entry";
 import { hasPendingMathOperators, resolveAmountKeyAction } from "@/lib/keyboard";
 import { triggerNativeNotification } from "@/components/capacitor-bridge";
 import {
@@ -80,6 +91,7 @@ import { LinkedAmountFields, useLinkedAmounts, type CurrencyInfo } from "@/compo
 import { inferAccountDefaultStyle, inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { TagMultiSelect } from "@/components/tag-multi-select";
 import { TimeInput24h } from "@/components/time-input-24h";
+import { PromptSheet } from "@/components/action-sheets";
 import { AnimatedTabs, Badge, Button, Card, ErrorBox, Field, Input, ModalSheet, Select, Skeleton } from "@/components/ui";
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
@@ -229,6 +241,9 @@ function WalletCalculatorForm({
   const [notes, setNotes] = useState(() => searchParams.get("notes") ?? "");
   const [attachments, setAttachments] = useState<Array<{ name: string; type: string; dataUrl: string }>>([]);
   const [extraSplits, setExtraSplits] = useState<ExtraSplitDraft[]>([]);
+  const [splitPresets, setSplitPresets] = useState<SavedSplitPreset[]>(() => loadSavedSplitPresets());
+  const [savePresetPromptOpen, setSavePresetPromptOpen] = useState(false);
+  const [dismissedDupKey, setDismissedDupKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pairs, setPairs] = useState<Pair[]>(() => (typeof window !== "undefined" ? loadPairs() : []));
 
@@ -305,6 +320,22 @@ function WalletCalculatorForm({
   })();
 
   function applyRecentPayeeChip(chip: RecentPayeeChip) {
+    if (type === "transfer") {
+      if (chip.accountId && assetLike.some((a) => a.id === chip.accountId)) {
+        setAssetId(chip.accountId);
+      }
+      if (chip.destinationAccountId && assetLike.some((a) => a.id === chip.destinationAccountId)) {
+        setDestId(chip.destinationAccountId);
+      }
+      setDescription(chip.description || "Transfer");
+      if (chip.amount) {
+        setExpr(chip.amount);
+        linked.controls.setFrom(chip.amount);
+      }
+      resetFxKeepAmount();
+      return;
+    }
+
     setCounterparty(chip.label);
     setDescription(chip.description || chip.label);
     if (chip.amount) {
@@ -452,6 +483,43 @@ function WalletCalculatorForm({
   // show the live exchange-rate-converted account amount (`state.fromAmount`).
   const displayedExpr =
     state.isCross && linked.controls.lead === "to" ? state.fromAmount || expr : expr;
+
+  const liveDraftAmount = state.fromAmount || (expr ? parseAmount(evaluateCalcExpression(expr)) : "");
+  const duplicateMatch = findPotentialDuplicateTransaction(recentTxQ.data?.data, {
+    type,
+    amount: liveDraftAmount,
+    accountId: asset?.id ?? null,
+    destAccountId: dest?.id ?? null,
+    counterparty,
+    description,
+    date,
+  });
+  const dupKey = duplicateMatch ? `${duplicateMatch.groupId}:${liveDraftAmount}:${date}` : null;
+  const matchingSplitPresets =
+    type === "transfer" ? [] : splitPresets.filter((p) => p.type === type);
+
+  function applySplitPreset(preset: SavedSplitPreset) {
+    if (preset.primaryDescription) setDescription(preset.primaryDescription);
+    if (preset.primaryAmount) {
+      setExpr(preset.primaryAmount);
+      linked.controls.setFrom(preset.primaryAmount);
+    }
+    if (preset.primaryCategory) {
+      applyCategorySelection(preset.primaryCategory);
+    }
+    if (type === "withdrawal" && preset.primaryBudgetId) {
+      setBudgetId(preset.primaryBudgetId);
+      setBudgetManuallySet(true);
+      setBudgetAutoFilled(false);
+    }
+    setExtraSplits(
+      preset.extraSplits.map((s, idx) => ({
+        ...s,
+        id: `${preset.id}-${idx}`,
+      })),
+    );
+    toast(`Applied split preset “${preset.name}”`, "info");
+  }
 
   // Apply URL `?template=` once loaded
   if (initialTemplateId && appliedInitTemplate !== initialTemplateId && templatesQ.data) {
@@ -1492,6 +1560,30 @@ function WalletCalculatorForm({
               )}
             </div>
 
+            {/* Duplicate Transaction Warning (Mobile) */}
+            {duplicateMatch && dupKey !== dismissedDupKey && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 border-b border-warning/40 bg-warning-soft/60 px-3 py-1.5 text-xs"
+              >
+                <div className="flex min-w-0 items-center gap-1.5 text-fg">
+                  <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden />
+                  <span className="truncate">
+                    Possible duplicate: <strong>{duplicateMatch.description}</strong> ({duplicateMatch.amount}{" "}
+                    {duplicateMatch.currencyCode}) on {duplicateMatch.date}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => setDismissedDupKey(dupKey)}
+                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-muted hover:bg-surface hover:text-fg"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {/* 4x4 Calculator Keypad (Mobile only) */}
             <div className="grid flex-1 grid-cols-4 select-none bg-surface pb-[env(safe-area-inset-bottom)]">
               <div className="col-span-3 grid grid-cols-3 grid-rows-4 divide-x divide-y divide-border">
@@ -1707,6 +1799,30 @@ function WalletCalculatorForm({
                 )}
               </div>
             </div>
+
+            {/* Duplicate Transaction Warning (Desktop) */}
+            {duplicateMatch && dupKey !== dismissedDupKey && (
+              <div
+                role="status"
+                className="flex items-start justify-between gap-2 rounded-xl border border-warning/40 bg-warning-soft/60 px-3 py-2 text-xs"
+              >
+                <div className="flex min-w-0 items-start gap-2 text-fg">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+                  <span className="leading-relaxed">
+                    Possible duplicate: <strong>{duplicateMatch.description}</strong> ({duplicateMatch.amount}{" "}
+                    {duplicateMatch.currencyCode}) on {duplicateMatch.date}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => setDismissedDupKey(dupKey)}
+                  className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold text-muted hover:bg-surface hover:text-fg"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             {/* Payment Currency Selector (when not transfer) */}
             {type !== "transfer" && (
@@ -2240,26 +2356,72 @@ function WalletCalculatorForm({
                       : "Split one receipt across multiple categories or budgets"}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() =>
-                    setExtraSplits((prev) => [
-                      ...prev,
-                      {
-                        id: `${Date.now()}-${prev.length}`,
-                        description: "",
-                        amount: "",
-                        category: "",
-                        budgetId: "",
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="size-3.5" aria-hidden /> Add split
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {extraSplits.length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSavePresetPromptOpen(true)}
+                    >
+                      <Bookmark className="size-3.5" aria-hidden /> Save split preset
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setExtraSplits((prev) => [
+                        ...prev,
+                        {
+                          id: `${Date.now()}-${prev.length}`,
+                          description: "",
+                          amount: "",
+                          category: "",
+                          budgetId: "",
+                        },
+                      ])
+                    }
+                  >
+                    <Plus className="size-3.5" aria-hidden /> Add split
+                  </Button>
+                </div>
               </div>
+
+              {matchingSplitPresets.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="Saved split presets">
+                  <span className="text-[11px] font-medium text-muted">Presets:</span>
+                  {matchingSplitPresets.map((p) => (
+                    <div
+                      key={p.id}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-surface pl-2.5 pr-1 py-0.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() => applySplitPreset(p)}
+                        className="font-medium text-fg hover:text-primary transition"
+                      >
+                        {p.name}
+                      </button>
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        aria-label={`Delete preset ${p.name}`}
+                        onClick={() => {
+                          const next = removeSplitPreset(splitPresets, p.id);
+                          setSplitPresets(next);
+                          saveSavedSplitPresets(next);
+                        }}
+                        className="rounded-full p-0.5 text-muted hover:bg-danger-soft hover:text-danger transition"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {extraSplits.length > 0 && (
                 <div className="flex flex-col gap-2">
@@ -2566,6 +2728,39 @@ function WalletCalculatorForm({
             </div>
           </form>
         </ModalSheet>
+      )}
+
+      {type !== "transfer" && (
+        <PromptSheet
+          open={savePresetPromptOpen}
+          onClose={() => setSavePresetPromptOpen(false)}
+          title="Save split preset"
+          description="Save the current primary line and extra split rows so you can reuse this breakdown in one tap."
+          label="Preset name"
+          placeholder="e.g. Monthly Costco split"
+          initialValue={description.trim()}
+          submitLabel="Save preset"
+          onSubmit={(name) => {
+            const next = upsertSplitPreset(splitPresets, {
+              name,
+              type,
+              primaryDescription: description.trim(),
+              primaryAmount: liveDraftAmount,
+              primaryCategory: category.trim(),
+              primaryBudgetId: type === "withdrawal" ? budgetId : "",
+              extraSplits: extraSplits.map(({ description: d, amount: a, category: c, budgetId: b }) => ({
+                description: d,
+                amount: a,
+                category: c,
+                budgetId: b,
+              })),
+            });
+            setSplitPresets(next);
+            saveSavedSplitPresets(next);
+            setSavePresetPromptOpen(false);
+            toast(`Saved split preset “${name}”`, "success");
+          }}
+        />
       )}
     </>
   );

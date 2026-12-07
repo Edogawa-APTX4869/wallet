@@ -48,10 +48,12 @@ export function Card({
   compact = false,
   ...props
 }: React.HTMLAttributes<HTMLDivElement> & { compact?: boolean }) {
+  const isFlush = /(?:^|\s)!?p-0(?:\s|$)/.test(className ?? "");
   return (
     <div
       className={cn(
         "rounded-2xl border border-border bg-surface",
+        !isFlush && "density-card",
         compact ? "p-2.5 sm:p-3.5" : "p-3 sm:p-4 md:p-4.5",
         className,
       )}

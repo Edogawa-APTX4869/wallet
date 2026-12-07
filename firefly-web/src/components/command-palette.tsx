@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Search, X } from "lucide-react";
 import { api } from "@/lib/firefly/api";
-import { cn } from "@/lib/utils";
-import { accountHref } from "@/lib/native-wallet";
+import { cn, monthRange } from "@/lib/utils";
+import { accountHref, budgetHref } from "@/lib/native-wallet";
 
 export interface PaletteItem {
   id: string;
@@ -66,8 +66,19 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   const accountsQ = useQuery({ queryKey: ["palette-accounts"], queryFn: () => api.accounts("all"), enabled: open, staleTime: 5 * 60_000 });
+  const budgetsQ = useQuery({
+    queryKey: ["palette-budgets"],
+    queryFn: () => {
+      const { start, end } = monthRange();
+      return api.budgets(start, end);
+    },
+    enabled: open,
+    staleTime: 5 * 60_000,
+  });
+  const billsQ = useQuery({ queryKey: ["palette-bills"], queryFn: () => api.bills(), enabled: open, staleTime: 5 * 60_000 });
   const categoriesQ = useQuery({ queryKey: ["categories-list"], queryFn: () => api.categories(), enabled: open, staleTime: 5 * 60_000 });
   const tagsQ = useQuery({ queryKey: ["palette-tags"], queryFn: () => api.tags(), enabled: open, staleTime: 5 * 60_000 });
   const piggyQ = useQuery({ queryKey: ["palette-piggy"], queryFn: () => api.piggyBanks(), enabled: open, staleTime: 5 * 60_000 });
@@ -77,6 +88,20 @@ export function CommandPalette({
     for (const a of accountsQ.data ?? []) {
       if (a.attributes.type === "initial-balance" || a.attributes.type === "reconciliation") continue;
       out.push({ id: `acc-${a.id}`, label: a.attributes.name, group: "Accounts", hint: a.attributes.type, href: accountHref(a.id) });
+    }
+    for (const b of budgetsQ.data ?? []) {
+      if (b.attributes.active === false) continue;
+      out.push({ id: `bud-${b.id}`, label: b.attributes.name, group: "Budgets", href: budgetHref(b.id) });
+    }
+    for (const bill of billsQ.data ?? []) {
+      if (bill.attributes.active === false) continue;
+      out.push({
+        id: `bill-${bill.id}`,
+        label: bill.attributes.name,
+        group: "Bills & subscriptions",
+        hint: bill.attributes.repeat_freq,
+        href: "/rules?tab=bills",
+      });
     }
     for (const c of categoriesQ.data ?? []) {
       out.push({ id: `cat-${c.id}`, label: c.attributes.name, group: "Categories", href: `/transactions?category=${encodeURIComponent(c.attributes.name)}` });
@@ -88,7 +113,7 @@ export function CommandPalette({
       out.push({ id: `pig-${p.id}`, label: p.attributes.name, group: "Piggy banks", href: "/piggy-banks" });
     }
     return out;
-  }, [extraActions, accountsQ.data, categoriesQ.data, tagsQ.data, piggyQ.data]);
+  }, [extraActions, accountsQ.data, budgetsQ.data, billsQ.data, categoriesQ.data, tagsQ.data, piggyQ.data]);
 
   const results = useMemo(() => {
     const r = filterPaletteItems(items, query);
@@ -109,6 +134,12 @@ export function CommandPalette({
       return () => clearTimeout(t);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const el = listRef.current.querySelector<HTMLElement>(`[data-palette-idx="${active}"]`);
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [active, open]);
 
   if (!open) return null;
 
@@ -162,7 +193,7 @@ export function CommandPalette({
               setActive(0);
             }}
             onKeyDown={onKeyDown}
-            placeholder="Search pages, accounts, categories, tags…"
+            placeholder="Search pages, accounts, budgets, bills, categories, tags…"
             aria-label="Search"
             className="h-14 flex-1 bg-transparent text-base text-fg outline-none placeholder:text-muted"
           />
@@ -175,7 +206,7 @@ export function CommandPalette({
             <X className="size-5" />
           </button>
         </div>
-        <ul className="max-h-[60dvh] overflow-y-auto p-2" role="listbox">
+        <ul ref={listRef} className="max-h-[60dvh] overflow-y-auto p-2" role="listbox">
           {results.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">No matches</li>}
           {results.map((item, idx) => {
             const header = idx === 0 || results[idx - 1].group !== item.group ? item.group : null;
@@ -185,6 +216,7 @@ export function CommandPalette({
                 <button
                   type="button"
                   role="option"
+                  data-palette-idx={idx}
                   aria-selected={idx === active}
                   onMouseEnter={() => setActive(idx)}
                   onClick={() => run(item)}

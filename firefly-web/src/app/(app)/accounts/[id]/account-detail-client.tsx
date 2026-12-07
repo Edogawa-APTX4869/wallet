@@ -20,6 +20,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   CheckCircle2,
+  Download,
   Filter,
   HandHeart,
   Pencil,
@@ -43,6 +44,8 @@ import {
 } from "@/lib/filter-presets";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { useOfflineSync } from "@/lib/offline-sync";
+import { useUndoableDeleteTransaction } from "@/lib/use-undoable-delete";
+import { buildTransactionsCsv, downloadTextFile } from "@/lib/transaction-tools";
 import {
   buildLiabilityActionHref,
   buildLiabilityUpdatePayload,
@@ -864,17 +867,11 @@ export function AccountDetailClient({ id }: { id: string }) {
     staleTime: 30_000,
   });
 
-  const delMut = useMutation({
-    mutationFn: (txId: string) => api.deleteTransaction(txId),
-    onSuccess: () => {
-      toast("Transaction deleted", "info");
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["account", id] });
-      qc.invalidateQueries({ queryKey: ["accounts"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["account-transactions-30d", id] });
-    },
-    onError: (e) => toast((e as Error).message, "error"),
+  const { pendingDeleteIds, scheduleDelete } = useUndoableDeleteTransaction({
+    extraQueryKeys: [
+      ["account", id],
+      ["account-transactions-30d", id],
+    ],
   });
 
   const updateMut = useMutation({
@@ -909,8 +906,10 @@ export function AccountDetailClient({ id }: { id: string }) {
 
   const ledgerGroups = useMemo(() => {
     const merged = mergePendingTransactionsIntoGroups(ledgerQ.data ?? [], offlineSync.queue);
-    return merged.filter((g) => computeAccountGroupMetrics(g, id, a?.currency_code).touched);
-  }, [ledgerQ.data, offlineSync.queue, id, a?.currency_code]);
+    return merged.filter(
+      (g) => !pendingDeleteIds.has(g.id) && computeAccountGroupMetrics(g, id, a?.currency_code).touched,
+    );
+  }, [ledgerQ.data, offlineSync.queue, pendingDeleteIds, id, a?.currency_code]);
 
   const groups = ledgerGroups;
 
@@ -937,7 +936,13 @@ export function AccountDetailClient({ id }: { id: string }) {
     return [...set].sort((x, y) => x.localeCompare(y));
   }, [ledgerGroups, id, a?.currency_code]);
 
-  const sourceGroupsForFilter = needsDeepRangeFetch && deepRangeQ.data ? deepRangeQ.data : ledgerGroups;
+  const sourceGroupsForFilter = useMemo(
+    () =>
+      needsDeepRangeFetch && deepRangeQ.data
+        ? deepRangeQ.data.filter((g) => !pendingDeleteIds.has(g.id))
+        : ledgerGroups,
+    [needsDeepRangeFetch, deepRangeQ.data, ledgerGroups, pendingDeleteIds],
+  );
 
   const accountSummary = useMemo(
     () =>
@@ -1516,6 +1521,29 @@ export function AccountDetailClient({ id }: { id: string }) {
             >
               <Filter className="size-4" aria-hidden />
               <span>Filters{advancedFilterCount > 0 ? ` (${advancedFilterCount})` : ""}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={accountSummary.totalCount === 0}
+              onClick={() => {
+                const groups = accountSummary.dailySections.flatMap((s) => s.items);
+                if (groups.length === 0) return;
+                const slug = (a?.name || id || "account")
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/(^-|-$)/g, "");
+                downloadTextFile(
+                  `wallet-account-${slug || "ledger"}-${todayIso}.csv`,
+                  buildTransactionsCsv(groups),
+                );
+                toast(`Exported ${groups.length} transactions`, "success");
+              }}
+            >
+              <Download className="size-4" aria-hidden />
+              <span className="hidden sm:inline">Export CSV</span>
             </Button>
 
             {hasActiveFilters && (
@@ -2134,7 +2162,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                           }
                           compactDate
                           onEdit={(tx) => setEditingTx(tx)}
-                          onDelete={(txId) => delMut.mutate(txId)}
+                          onDelete={scheduleDelete}
                         />
                       );
                     })}

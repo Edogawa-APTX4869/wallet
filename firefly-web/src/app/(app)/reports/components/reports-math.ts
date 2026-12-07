@@ -422,3 +422,76 @@ export function computeCreditDebtGauge(
     netDebt: totalDebt.minus(owedToMe),
   };
 }
+
+function reportCsvCell(v: unknown): string {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function toCsvLines(headers: string[], rows: Array<Array<unknown>>): string {
+  return [headers.map(reportCsvCell).join(","), ...rows.map((r) => r.map(reportCsvCell).join(","))].join("\n");
+}
+
+export function buildAccountsReportCsv(
+  rows: Array<{
+    name: string;
+    type: string;
+    currency: string;
+    balance: string;
+    balancePrimary: string;
+    primaryCurrency: string;
+  }>,
+): string {
+  return toCsvLines(
+    ["Account", "Type", "Currency", "Native Balance", "Primary Balance", "Primary Currency"],
+    rows.map((r) => [r.name, r.type, r.currency, r.balance, r.balancePrimary, r.primaryCurrency]),
+  );
+}
+
+export function buildSpendingReportCsv(
+  categories: SpendingCategoryItem[],
+  primaryCurrency: string,
+  decimals = 2,
+): string {
+  return toCsvLines(
+    ["Category", "Currency", "Amount", "Share %"],
+    categories.map((c) => [
+      c.name,
+      primaryCurrency,
+      c.amount.toFixed(decimals),
+      c.percentage.toFixed(1),
+    ]),
+  );
+}
+
+export function buildBudgetsReportCsv(
+  rows: Array<{
+    name: string;
+    limit: string;
+    spent: string;
+    remaining: string;
+    pctUsed: string;
+    currency: string;
+  }>,
+): string {
+  return toCsvLines(
+    ["Budget", "Currency", "Limit", "Spent", "Remaining", "Used %"],
+    rows.map((r) => [r.name, r.currency, r.limit, r.spent, r.remaining, r.pctUsed]),
+  );
+}
+
+export function buildOutlookBillsReportCsv(
+  rows: Array<{
+    name: string;
+    frequency: string;
+    nextDue: string;
+    expectedAmount: string;
+    currency: string;
+    status: string;
+  }>,
+): string {
+  return toCsvLines(
+    ["Obligation", "Frequency", "Next Due", "Currency", "Expected Amount", "Status"],
+    rows.map((r) => [r.name, r.frequency, r.nextDue, r.currency, r.expectedAmount, r.status]),
+  );
+}

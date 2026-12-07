@@ -347,3 +347,57 @@ export function buildLiabilityActionHref(params: {
 
   return `/new?${q.toString()}`;
 }
+
+export type AccountSortMode = "default" | "balance-desc" | "balance-asc" | "name-asc";
+
+/**
+ * Filters (optional hide-zero-balance) and sorts an account list by display order.
+ */
+export function applyAccountDisplayOptions(
+  accounts: Resource<Account>[],
+  opts: {
+    hideZeroBalance?: boolean;
+    sortBy?: AccountSortMode;
+    toPrimaryBalance?: (acc: Resource<Account>) => Decimal;
+  },
+): Resource<Account>[] {
+  const { hideZeroBalance = false, sortBy = "default", toPrimaryBalance } = opts;
+
+  const list = hideZeroBalance
+    ? accounts.filter((acc) => {
+        try {
+          return new Decimal(acc.attributes.current_balance ?? 0).abs().gte("0.00001");
+        } catch {
+          return true;
+        }
+      })
+    : accounts.slice();
+
+  if (sortBy === "default") return list;
+
+  if (sortBy === "name-asc") {
+    return list.sort((a, b) =>
+      (a.attributes.name || "").localeCompare(b.attributes.name || "", undefined, {
+        sensitivity: "base",
+      }),
+    );
+  }
+
+  const getBal = (acc: Resource<Account>): Decimal => {
+    try {
+      return toPrimaryBalance ? toPrimaryBalance(acc) : new Decimal(acc.attributes.current_balance ?? 0);
+    } catch {
+      return new Decimal(0);
+    }
+  };
+
+  return list.sort((a, b) => {
+    const ba = getBal(a);
+    const bb = getBal(b);
+    const cmp = sortBy === "balance-desc" ? bb.comparedTo(ba) : ba.comparedTo(bb);
+    if (cmp !== 0) return cmp;
+    return (a.attributes.name || "").localeCompare(b.attributes.name || "", undefined, {
+      sensitivity: "base",
+    });
+  });
+}

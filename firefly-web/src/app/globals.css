@@ -902,6 +902,6 @@ html.is-dashboard-dragging {
   padding-bottom: 0.375rem;
 }
 
-[data-density="compact"] .density-card {
+[data-density="compact"] .density-card:not(.p-0) {
   padding: 0.625rem 0.75rem;
 }

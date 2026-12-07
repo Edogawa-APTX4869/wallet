@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
   Area,
@@ -23,6 +23,7 @@ import {
   ArrowLeft,
   BarChart3,
   Calendar,
+  Download,
   Filter,
   Flame,
   PiggyBank,
@@ -39,6 +40,8 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
+import { useUndoableDeleteTransaction } from "@/lib/use-undoable-delete";
+import { buildTransactionsCsv, downloadTextFile } from "@/lib/transaction-tools";
 import type {
   Budget,
   BudgetLimit,
@@ -548,7 +551,6 @@ export function analyzeAndFilterBudgetTransactions(params: {
 export function BudgetDetailClient({ id }: { id: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const qc = useQueryClient();
   const toast = useToast();
   const offlineSync = useOfflineSync();
   const domId = useId();
@@ -716,18 +718,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
     staleTime: 60_000,
   });
 
-  const delTxMut = useMutation({
-    mutationFn: (txId: string) => api.deleteTransaction(txId),
-    onSuccess: () => {
-      toast("Transaction deleted", "info");
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["budget", id] });
-      qc.invalidateQueries({ queryKey: ["budgets"] });
-      qc.invalidateQueries({ queryKey: ["budget-limits"] });
-      qc.invalidateQueries({ queryKey: ["accounts"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-    },
-    onError: (e) => toast((e as Error).message, "error"),
+  const { pendingDeleteIds, scheduleDelete } = useUndoableDeleteTransaction({
+    extraQueryKeys: [["budget", id]],
   });
 
   const budgetRes = budgetQ.data ?? null;
@@ -738,12 +730,12 @@ export function BudgetDetailClient({ id }: { id: string }) {
       allBudgetTxQ.data ?? [],
       offlineSync.queue,
     );
-    return merged.filter((g) =>
-      g.attributes.transactions.some((s) =>
-        splitBelongsToBudget(s, id, bAttr?.name),
-      ),
+    return merged.filter(
+      (g) =>
+        !pendingDeleteIds.has(g.id) &&
+        g.attributes.transactions.some((s) => splitBelongsToBudget(s, id, bAttr?.name)),
     );
-  }, [allBudgetTxQ.data, offlineSync.queue, id, bAttr?.name]);
+  }, [allBudgetTxQ.data, offlineSync.queue, pendingDeleteIds, id, bAttr?.name]);
 
   const budgetCurrencyCodes = useMemo(() => {
     const set = new Set<string>();
@@ -2045,6 +2037,29 @@ export function BudgetDetailClient({ id }: { id: string }) {
               <span>Filters{advancedFilterCount > 0 ? ` (${advancedFilterCount})` : ""}</span>
             </Button>
 
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={filteredAnalysis.txCount === 0}
+              onClick={() => {
+                const groups = filteredAnalysis.dailySections.flatMap((s) => s.items);
+                if (groups.length === 0) return;
+                const slug = (bAttr?.name || id || "budget")
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/(^-|-$)/g, "");
+                downloadTextFile(
+                  `wallet-budget-${slug || "ledger"}-${todayIso}.csv`,
+                  buildTransactionsCsv(groups),
+                );
+                toast(`Exported ${groups.length} transactions`, "success");
+              }}
+            >
+              <Download className="size-4" aria-hidden />
+              <span className="hidden sm:inline">Export CSV</span>
+            </Button>
+
             {hasLocalTxFilters && (
               <Button
                 type="button"
@@ -2354,7 +2369,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                         group={g}
                         compactDate
                         onEdit={(tx) => setEditingTx(tx)}
-                        onDelete={(txId) => delTxMut.mutate(txId)}
+                        onDelete={scheduleDelete}
                       />
                     ))}
                   </ul>

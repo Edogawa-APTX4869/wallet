@@ -218,6 +218,7 @@ function RulesSection() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
+  const [pendingDeleteRule, setPendingDeleteRule] = useState<Resource<Rule> | null>(null);
   const delRuleMut = useMutation({
     mutationFn: (id: string) => api.deleteRule(id),
     onSuccess: () => {
@@ -566,7 +567,7 @@ function RulesSection() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => delRuleMut.mutate(r.id)}
+                          onClick={() => setPendingDeleteRule(r)}
                           aria-label={`Delete ${a.title}`}
                         >
                           <Trash2 className="size-4 text-danger" />
@@ -580,6 +581,26 @@ function RulesSection() {
           </Card>
         ))
       )}
+
+      <ConfirmSheet
+        open={Boolean(pendingDeleteRule)}
+        onClose={() => setPendingDeleteRule(null)}
+        title="Delete rule?"
+        description={
+          pendingDeleteRule
+            ? `Delete automatic rule "${pendingDeleteRule.attributes.title}"? Existing transactions will not be modified.`
+            : undefined
+        }
+        confirmLabel="Delete rule"
+        confirmVariant="danger"
+        loading={delRuleMut.isPending}
+        onConfirm={() => {
+          if (!pendingDeleteRule) return;
+          delRuleMut.mutate(pendingDeleteRule.id, {
+            onSettled: () => setPendingDeleteRule(null),
+          });
+        }}
+      />
     </div>
   );
 }

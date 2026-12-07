@@ -37,6 +37,7 @@ import {
   Square,
   TrendingUp,
   Trash2,
+  X,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import { pushRecentAccountId, saveOutsideSelectedAccountIds } from "@/lib/recent-selections";
@@ -65,7 +66,7 @@ import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { companionFetch, useOfflineSync } from "@/lib/offline-sync";
 import { accountHref, budgetHref } from "@/lib/native-wallet";
 import { paddedBudgetLimitRange, resolveBudgetPeriodRow } from "@/lib/budget-periods";
-import { computeBudgetAlerts, computeMonthOverMonthComparison } from "@/lib/insights";
+import { computeBudgetAlerts, computeDueSoonBills, computeMonthOverMonthComparison } from "@/lib/insights";
 import { cn, formatMoney, isoDate, monthRange } from "@/lib/utils";
 import {
   COLOR_PALETTE,
@@ -868,6 +869,7 @@ export function DashboardClient() {
   const [showCardManager, setShowCardManager] = useState(false);
   const [previewCardKey, setPreviewCardKey] = useState<DashboardCardKey | null>(null);
   const [closingPreview, setClosingPreview] = useState(false);
+  const [alertsStripDismissed, setAlertsStripDismissed] = useState(false);
 
   useEscapeDismiss(configOpenKey !== null, () => setConfigOpenKey(null), "dashboard-card-config");
 
@@ -1391,6 +1393,14 @@ export function DashboardClient() {
     trendData,
   };
 
+  const dueSoonBills = useMemo(
+    () => computeDueSoonBills(billsQ.data ?? [], today, 7, activeSelectedAccounts[0]?.id),
+    [billsQ.data, today, activeSelectedAccounts],
+  );
+  const dashboardBudgetAlerts = computeBudgetAlerts(budgetRows);
+  const showAttentionStrip =
+    !alertsStripDismissed && (dueSoonBills.length > 0 || dashboardBudgetAlerts.length > 0);
+
   return (
     <div className="flex flex-col gap-4">
       {/* Header: title + net worth of the selected accounts + segmented switch */}
@@ -1415,6 +1425,77 @@ export function DashboardClient() {
 
 
       <ErrorBox error={accountsQ.error || summaryQ.error} />
+
+      {showAttentionStrip && (
+        <div
+          role="region"
+          aria-label="Upcoming bills and budget alerts"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-warning/35 bg-warning-soft/45 px-3.5 py-2.5 text-xs shadow-2xs"
+        >
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
+              <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
+              <span>Needs attention</span>
+            </span>
+
+            {dueSoonBills.slice(0, 3).map((b) => (
+              <div
+                key={`bill-${b.id}`}
+                className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 py-1"
+              >
+                <span className="font-semibold text-fg">{b.name}</span>
+                <span className={b.daysUntilDue < 0 ? "font-medium text-danger" : "text-muted"}>
+                  {b.daysUntilDue < 0
+                    ? `Overdue ${Math.abs(b.daysUntilDue)}d`
+                    : b.daysUntilDue === 0
+                      ? "Due today"
+                      : `Due in ${b.daysUntilDue}d`}
+                </span>
+                <span className="tabular font-mono font-semibold text-fg">
+                  <Money
+                    amount={b.expectedAmount}
+                    code={b.currencyCode}
+                    decimals={b.currencyDecimals}
+                    symbol={b.currencySymbol}
+                  />
+                </span>
+                <Link
+                  href={b.payHref}
+                  className="rounded-lg bg-primary-soft px-2 py-0.5 font-semibold text-primary hover:bg-primary/20 transition"
+                >
+                  Record payment
+                </Link>
+              </div>
+            ))}
+
+            {dashboardBudgetAlerts.slice(0, 3).map((a) => (
+              <Link
+                key={`bud-alert-${a.id}`}
+                href={budgetHref(a.id)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-medium transition hover:underline",
+                  a.severity === "over"
+                    ? "border-danger/35 bg-danger-soft/60 text-danger"
+                    : "border-warning/35 bg-surface text-warning",
+                )}
+              >
+                <span className="font-semibold">{a.name}</span>
+                <span className="font-mono">{a.pct}%</span>
+              </Link>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            data-compact-control="true"
+            onClick={() => setAlertsStripDismissed(true)}
+            aria-label="Dismiss alerts"
+            className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface hover:text-fg transition"
+          >
+            <X className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      )}
 
       {/* Top Panel: My Accounts in Wallet (Multi-Select Tiles) OR Budgets & Goals (Swipeable with dynamic blur) */}
       <SwipeableWidget

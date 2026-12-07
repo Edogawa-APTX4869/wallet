@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
   ArrowDownLeft,
@@ -32,6 +32,7 @@ import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { TransactionRow } from "@/components/transaction-row";
 import { TransactionsBulkBar } from "@/components/transactions-bulk-bar";
 import { PromptSheet } from "@/components/action-sheets";
+import { useUndoableDeleteTransaction } from "@/lib/use-undoable-delete";
 import {
   buildTransactionsCsv,
   downloadTextFile,
@@ -621,7 +622,6 @@ export function computeTransactionsOverview(params: {
 }
 
 export function TransactionsClient() {
-  const qc = useQueryClient();
   const toast = useToast();
   const searchParams = useSearchParams();
   const paramKey = searchParams.toString();
@@ -752,76 +752,7 @@ export function TransactionsClient() {
   }, [txQ]);
 
   const [exportingCsv, setExportingCsv] = useState(false);
-  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
-  const deleteTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-
-  const delMut = useMutation({
-    mutationFn: (id: string) => api.deleteTransaction(id),
-    onSuccess: (_res, id) => {
-      setPendingDeleteIds((prev) => {
-        if (!prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["accounts"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["budgets"] });
-    },
-    onError: (e, id) => {
-      setPendingDeleteIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-      toast((e as Error).message, "error");
-    },
-  });
-
-  const delMutateRef = useRef(delMut.mutate);
-  useEffect(() => {
-    delMutateRef.current = delMut.mutate;
-  }, [delMut.mutate]);
-
-  // Flush any pending un-undone deletions if user navigates away before 5s
-  useEffect(() => {
-    const timers = deleteTimersRef.current;
-    return () => {
-      for (const [id, timer] of timers.entries()) {
-        clearTimeout(timer);
-        timers.delete(id);
-        delMutateRef.current(id);
-      }
-    };
-  }, []);
-
-  function scheduleDelete(id: string) {
-    if (deleteTimersRef.current.has(id)) return;
-    setPendingDeleteIds((prev) => new Set(prev).add(id));
-    const timer = setTimeout(() => {
-      deleteTimersRef.current.delete(id);
-      delMutateRef.current(id);
-    }, 5000);
-    deleteTimersRef.current.set(id, timer);
-    toast("Transaction deleted", "info", {
-      durationMs: 5000,
-      actionLabel: "Undo",
-      onAction: () => {
-        const activeTimer = deleteTimersRef.current.get(id);
-        if (activeTimer) {
-          clearTimeout(activeTimer);
-          deleteTimersRef.current.delete(id);
-          setPendingDeleteIds((prev) => {
-            const next = new Set(prev);
-            next.delete(id);
-            return next;
-          });
-          toast("Deletion undone", "success", { durationMs: 2500 });
-        }
-      },
-    });
-  }
+  const { pendingDeleteIds, scheduleDelete } = useUndoableDeleteTransaction();
 
   const effectiveStart = filters.dateAfter || universalFilter.startDate;
   const effectiveEnd = filters.dateBefore || universalFilter.endDate;

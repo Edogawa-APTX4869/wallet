@@ -27,12 +27,14 @@ import { api } from "@/lib/firefly/api";
 import type { Account, Category, Resource } from "@/lib/firefly/types";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import {
+  applyAccountDisplayOptions,
   buildLiabilityActionHref,
   buildLiabilityUpdatePayload,
   countAccountsByStatus,
   filterAccountsByStatus,
   isLiabilityAccount,
   isLiabilitySettled,
+  type AccountSortMode,
   type AccountStatusFilter,
   type LiabilityCategoryPrefs,
 } from "@/lib/liability-actions";
@@ -45,7 +47,7 @@ import { ForgiveLoanModal } from "@/components/forgive-loan-modal";
 import { useToast } from "@/components/providers";
 import { accountHref } from "@/lib/native-wallet";
 import { formatAccountRole } from "./[id]/account-detail-client";
-import { AnimatedTabs, Badge, Button, Card, EmptyState, ErrorBox, Input, Money, PageHeader, Skeleton } from "@/components/ui";
+import { AnimatedTabs, Badge, Button, Card, EmptyState, ErrorBox, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 
 type GroupKey = "asset" | "liabilities" | "expense" | "revenue";
 
@@ -92,6 +94,8 @@ export function AccountsClient() {
   const [statusFilter, setStatusFilter] = useState<AccountStatusFilter>(
     rawStatus === "inactive" || rawStatus === "all" ? rawStatus : "active",
   );
+  const [sortBy, setSortBy] = useState<AccountSortMode>("default");
+  const [hideZeroBalance, setHideZeroBalance] = useState(false);
   const [search, setSearch] = useState("");
   const createFromQuery = searchParams.get("create") === "1" || searchParams.get("create") === "true";
   const [createOpen, setCreateOpen] = useState(false);
@@ -170,6 +174,20 @@ export function AccountsClient() {
   const ratesQ = useRatesToPrimary(codes, today);
   const primary = primaryQ.data;
 
+  const displayAccounts = useMemo(() => {
+    const primaryCode = primary?.code || "BHD";
+    return applyAccountDisplayOptions(filtered, {
+      hideZeroBalance,
+      sortBy,
+      toPrimaryBalance: (acc) => {
+        const bal = new Decimal(acc.attributes.current_balance ?? 0);
+        const code = acc.attributes.currency_code || primaryCode;
+        const rate = code !== primaryCode ? ratesQ.data?.[code]?.rate : undefined;
+        return rate ? bal.mul(rate) : bal;
+      },
+    });
+  }, [filtered, hideZeroBalance, sortBy, primary?.code, ratesQ.data]);
+
   // Totals per currency in the current group
   const totalsByCurrency = useMemo(() => {
     const m = new Map<string, { code: string; decimals: number; symbol?: string | null; sum: Decimal }>();
@@ -213,7 +231,7 @@ export function AccountsClient() {
 
     const byKey = new Map(groupsDef.map((g) => [g.key, g]));
 
-    for (const acc of filtered) {
+    for (const acc of displayAccounts) {
       const a = acc.attributes;
       const role = a.account_role || "";
       const nameLower = (a.name || "").toLowerCase();
@@ -260,7 +278,7 @@ export function AccountsClient() {
     }
 
     return groupsDef.filter((g) => g.items.length > 0);
-  }, [tab, filtered, primary?.code, ratesQ.data]);
+  }, [tab, displayAccounts, primary?.code, ratesQ.data]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -318,6 +336,33 @@ export function AccountsClient() {
               </button>
             ))}
           </div>
+
+          <Select
+            aria-label="Sort accounts"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as AccountSortMode)}
+            className="h-9 w-auto min-w-[150px] text-base md:text-xs"
+          >
+            <option value="default">Sort: Default</option>
+            <option value="balance-desc">Balance: High → Low</option>
+            <option value="balance-asc">Balance: Low → High</option>
+            <option value="name-asc">Name: A → Z</option>
+          </Select>
+
+          <button
+            type="button"
+            data-compact-control="true"
+            aria-pressed={hideZeroBalance}
+            onClick={() => setHideZeroBalance((v) => !v)}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer",
+              hideZeroBalance
+                ? "border-primary bg-primary-soft text-primary"
+                : "border-border bg-surface text-muted hover:text-fg",
+            )}
+          >
+            Hide 0-bal
+          </button>
 
           <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
@@ -394,19 +439,25 @@ export function AccountsClient() {
           <Skeleton className="h-32" />
           <Skeleton className="h-32" />
         </div>
-      ) : filtered.length === 0 ? (
-        <div key={`empty-${tab}-${statusFilter}`} className="animate-tab-enter">
+      ) : displayAccounts.length === 0 ? (
+        <div key={`empty-${tab}-${statusFilter}-${hideZeroBalance ? "nz" : "all"}`} className="animate-tab-enter">
           <EmptyState
             title={
-              statusFilter === "inactive"
-                ? `No inactive ${currentGroup.label.toLowerCase()} found`
-                : statusFilter === "active"
-                  ? `No active ${currentGroup.label.toLowerCase()} found`
-                  : `No ${currentGroup.label.toLowerCase()} found`
+              filtered.length > 0 && hideZeroBalance
+                ? "All matching accounts have a zero balance"
+                : statusFilter === "inactive"
+                  ? `No inactive ${currentGroup.label.toLowerCase()} found`
+                  : statusFilter === "active"
+                    ? `No active ${currentGroup.label.toLowerCase()} found`
+                    : `No ${currentGroup.label.toLowerCase()} found`
             }
           >
             <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-              {statusFilter === "inactive" ? (
+              {filtered.length > 0 && hideZeroBalance ? (
+                <Button size="sm" variant="secondary" onClick={() => setHideZeroBalance(false)}>
+                  Show zero-balance accounts
+                </Button>
+              ) : statusFilter === "inactive" ? (
                 <Button size="sm" variant="secondary" onClick={() => setStatusFilter("active")}>
                   Show active accounts
                 </Button>
@@ -523,8 +574,8 @@ export function AccountsClient() {
           </div>
         </div>
       ) : (
-        <div key={`grid-${tab}-${statusFilter}`} className="animate-tab-enter grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
-          {filtered.map((acc) => (
+        <div key={`grid-${tab}-${statusFilter}-${sortBy}-${hideZeroBalance ? "nz" : "all"}`} className="animate-tab-enter grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
+          {displayAccounts.map((acc) => (
             <AccountCard
               key={acc.id}
               acc={acc}

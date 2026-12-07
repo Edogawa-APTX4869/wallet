@@ -1,4 +1,6 @@
 import Decimal from "decimal.js";
+import type { Bill, Resource } from "@/lib/firefly/types";
+import { buildNewTransactionUrlForBill } from "@/lib/bill-automation";
 
 export interface PiggyMilestoneSummary {
   pct: number;
@@ -168,4 +170,75 @@ export function computeMonthOverMonthComparison(
     expenseDelta,
     expenseDeltaPct,
   };
+}
+
+export interface DueSoonBillItem {
+  id: string;
+  name: string;
+  dueDate: string;
+  daysUntilDue: number;
+  expectedAmount: string;
+  currencyCode: string;
+  currencyDecimals: number;
+  currencySymbol?: string | null;
+  payHref: string;
+}
+
+/**
+ * Extracts active unpaid bills that are overdue (up to 14 days) or due within `windowDays`,
+ * sorted earliest due date first, with prefilled `/new` payment URLs.
+ */
+export function computeDueSoonBills(
+  bills: Resource<Bill>[],
+  todayIso: string,
+  windowDays = 7,
+  defaultSourceAccountId?: string,
+): DueSoonBillItem[] {
+  const cleanToday = (todayIso || "").slice(0, 10);
+  const todayMs = Date.parse(`${cleanToday}T00:00:00Z`);
+  if (!Number.isFinite(todayMs) || !bills.length) return [];
+
+  const out: DueSoonBillItem[] = [];
+  for (const b of bills) {
+    const a = b.attributes;
+    if (a.active === false) continue;
+    if ((a.paid_dates?.length ?? 0) > 0) continue;
+
+    const rawDue = (a.next_expected_match || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDue)) continue;
+    const dueMs = Date.parse(`${rawDue}T00:00:00Z`);
+    if (!Number.isFinite(dueMs)) continue;
+
+    const daysUntilDue = Math.round((dueMs - todayMs) / 86_400_000);
+    if (daysUntilDue < -14 || daysUntilDue > windowDays) continue;
+
+    const decimals = a.currency_decimal_places ?? 2;
+    const expectedAmount = new Decimal(a.amount_min || 0)
+      .plus(a.amount_max || 0)
+      .div(2)
+      .toFixed(decimals);
+
+    out.push({
+      id: b.id,
+      name: a.name,
+      dueDate: rawDue,
+      daysUntilDue,
+      expectedAmount,
+      currencyCode: a.currency_code || "USD",
+      currencyDecimals: decimals,
+      currencySymbol: a.currency_symbol,
+      payHref: buildNewTransactionUrlForBill({
+        billId: b.id,
+        billName: a.name,
+        amount: expectedAmount,
+        currencyCode: a.currency_code,
+        sourceId: defaultSourceAccountId,
+      }),
+    });
+  }
+
+  return out.sort((x, y) => {
+    if (x.daysUntilDue !== y.daysUntilDue) return x.daysUntilDue - y.daysUntilDue;
+    return x.name.localeCompare(y.name);
+  });
 }

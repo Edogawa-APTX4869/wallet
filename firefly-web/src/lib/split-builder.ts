@@ -80,3 +80,59 @@ export function buildTransactionSplitsPayload(
   const groupTitle = (customGroupTitle || primarySplit.description || "Split transaction").trim();
   return { splits, groupTitle, totalAmount: total };
 }
+
+export interface SavedSplitPreset {
+  id: string;
+  name: string;
+  type: "withdrawal" | "deposit";
+  primaryDescription: string;
+  primaryAmount: string;
+  primaryCategory: string;
+  primaryBudgetId: string;
+  extraSplits: Array<Omit<ExtraSplitDraft, "id">>;
+}
+
+const SPLIT_PRESETS_KEY = "wallet_saved_split_presets";
+
+export function loadSavedSplitPresets(): SavedSplitPreset[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SPLIT_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSavedSplitPresets(presets: SavedSplitPreset[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SPLIT_PRESETS_KEY, JSON.stringify(presets));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function upsertSplitPreset(
+  presets: SavedSplitPreset[],
+  input: Omit<SavedSplitPreset, "id"> & { id?: string },
+): SavedSplitPreset[] {
+  const cleanName = input.name.trim();
+  if (!cleanName) return presets;
+  const id = input.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const nextItem: SavedSplitPreset = {
+    ...input,
+    id,
+    name: cleanName,
+  };
+  const rest = presets.filter(
+    (p) => p.id !== id && !(p.type === nextItem.type && p.name.toLowerCase() === cleanName.toLowerCase()),
+  );
+  return [nextItem, ...rest];
+}
+
+export function removeSplitPreset(presets: SavedSplitPreset[], id: string): SavedSplitPreset[] {
+  return presets.filter((p) => p.id !== id);
+}
