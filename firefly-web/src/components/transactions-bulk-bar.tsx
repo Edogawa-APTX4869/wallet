@@ -10,6 +10,7 @@ import { useToast } from "@/components/providers";
 import { ConfirmSheet } from "@/components/action-sheets";
 import { triggerNativeNotification } from "@/components/capacitor-bridge";
 import { Button, Select } from "@/components/ui";
+import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
 type Mode = null | "category" | "tag" | "budget";
 
@@ -35,6 +36,15 @@ export function TransactionsBulkBar({
   const [mode, setMode] = useState<Mode>(null);
   const [value, setValue] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  useEscapeDismiss(
+    selected.length > 0 && !confirmDeleteOpen,
+    () => {
+      if (mode) setMode(null);
+      else onClear();
+    },
+    "transactions-bulk-bar",
+  );
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["transactions"] });
@@ -176,7 +186,13 @@ export function TransactionsBulkBar({
         </div>
       </div>
       {mode && (
-        <div className="flex items-center gap-2">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            apply();
+          }}
+          className="flex items-center gap-2"
+        >
           {mode === "budget" ? (
             <Select
               value={value}
@@ -199,7 +215,6 @@ export function TransactionsBulkBar({
                 list={mode === "category" ? "bulk-category-options" : undefined}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && apply()}
                 placeholder={mode === "category" ? "Category name" : "Tag name"}
                 aria-label={mode === "category" ? "Category name" : "Tag name"}
                 className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3 text-base"
@@ -213,14 +228,14 @@ export function TransactionsBulkBar({
             </>
           )}
           <Button
+            type="submit"
             size="sm"
-            onClick={apply}
             loading={updateMut.isPending}
             disabled={mode === "budget" ? !value : !value.trim()}
           >
             Apply
           </Button>
-        </div>
+        </form>
       )}
       <ConfirmSheet
         open={confirmDeleteOpen}

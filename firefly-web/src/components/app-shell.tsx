@@ -38,6 +38,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { PullToRefresh } from "@/components/pull-to-refresh";
 import { isPrivacyMode, subscribePrivacyMode, togglePrivacyMode } from "@/lib/privacy-mode";
 import { useUiDensity } from "@/lib/ui-density";
+import { focusPageSearchInput } from "@/lib/keyboard";
 import { Eye, EyeOff, Keyboard, Search } from "lucide-react";
 import { ModalSheet } from "@/components/ui";
 import { PageTransition } from "@/components/page-transition";
@@ -763,7 +764,10 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
       if (e.key === "p" || e.key === "P") togglePrivacyMode();
       if (e.key === "/") {
         e.preventDefault();
-        router.push("/transactions");
+        if (!focusPageSearchInput(document)) {
+          (window as Window & { __walletFocusSearchPending?: boolean }).__walletFocusSearchPending = true;
+          router.push("/transactions");
+        }
       }
     }
     window.addEventListener("keydown", onKey);
@@ -1016,16 +1020,17 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
           >
             <dl className="divide-y divide-border text-sm">
               {[
+                { keys: "Enter", desc: "Save / confirm active form, input, or dialog" },
+                { keys: "Ctrl / Cmd + Enter", desc: "Save form from anywhere (including Notes)" },
+                { keys: "Ctrl / Cmd + Shift + Enter", desc: "Save & add another on New Transaction" },
                 { keys: "Ctrl / Cmd + K", desc: "Open global search & command palette" },
-                { keys: "N", desc: "Record new expense" },
-                { keys: "T", desc: "Record new transfer" },
-                { keys: "I", desc: "Record new income" },
-                { keys: "/", desc: "Jump to transactions search" },
+                { keys: "/", desc: "Focus page search bar (or jump to Transactions)" },
+                { keys: "N / T / I", desc: "Record new expense / transfer / income" },
                 { keys: "S", desc: "Open statistics & reports" },
                 { keys: "P", desc: "Toggle Privacy Mode (mask amounts)" },
                 { keys: "[ or Ctrl + B", desc: "Collapse / expand sidebar" },
                 { keys: "?", desc: "Show or hide this shortcuts guide" },
-                { keys: "Esc", desc: "Dismiss active modal, sheet, or drawer" },
+                { keys: "Esc", desc: "Dismiss modal/popover or unfocus active input" },
               ].map((row) => (
                 <div key={row.keys} className="flex items-center justify-between gap-4 py-2.5">
                   <dt className="text-muted">{row.desc}</dt>

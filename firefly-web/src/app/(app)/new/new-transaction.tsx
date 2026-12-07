@@ -58,6 +58,7 @@ import {
   type ExtraSplitDraft,
 } from "@/lib/split-builder";
 import { extractRecentPayeeChips, type RecentPayeeChip } from "@/lib/quick-entry";
+import { hasPendingMathOperators, resolveAmountKeyAction } from "@/lib/keyboard";
 import { triggerNativeNotification } from "@/components/capacitor-bridge";
 import {
   cn,
@@ -842,13 +843,31 @@ function WalletCalculatorForm({
     onError: (e) => setError((e as Error).message),
   });
 
-  // Physical keyboard / numpad support when not focused inside an input/textarea/select
+  function triggerSave(addAnother = false) {
+    if (mutation.isPending) return;
+    addAnotherRef.current = addAnother;
+    mutation.mutate();
+  }
+
+  // Physical keyboard / numpad support when not focused inside an interactive element
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (currencyModalOpen || activeSubView !== null) return;
+      if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        triggerSave(e.shiftKey);
+        return;
+      }
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (el?.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (
+        el?.closest(
+          "input, textarea, select, button, a, [role=button], [role=tab], [role=radio], [role=switch], [contenteditable=true]",
+        )
+      ) {
+        return;
+      }
       if (/^[0-9.]$/.test(e.key)) {
         e.preventDefault();
         onCalcPress(e.key);
@@ -863,8 +882,8 @@ function WalletCalculatorForm({
         onCalcPress("=");
       } else if (e.key === "Enter") {
         e.preventDefault();
-        if (/[+\-*/]/.test(expr)) onCalcPress("=");
-        else mutation.mutate();
+        if (hasPendingMathOperators(expr)) onCalcPress("=");
+        else triggerSave(e.shiftKey);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -1016,7 +1035,13 @@ function WalletCalculatorForm({
   }
 
   return (
-    <div
+    <>
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        triggerSave(false);
+      }}
       className={cn(
         "relative mx-auto flex min-h-dvh w-full flex-col overflow-hidden bg-surface lg:min-h-0 lg:max-w-5xl lg:rounded-2xl lg:border lg:border-border lg:shadow-sm",
         paneTransition === "from-subview" && "animate-swipe-prev",
@@ -1052,25 +1077,19 @@ function WalletCalculatorForm({
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => {
-                addAnotherRef.current = true;
-                mutation.mutate();
-              }}
+              onClick={() => triggerSave(true)}
               disabled={mutation.isPending}
               aria-label="Save and add another"
-              title="Save and stay here to add another"
+              title="Save and stay here to add another (Ctrl+Shift+Enter)"
             >
               <Plus className="size-4" /> Another
             </Button>
             <Button
-              type="button"
+              type="submit"
               size="sm"
-              onClick={() => {
-                addAnotherRef.current = false;
-                mutation.mutate();
-              }}
               loading={mutation.isPending}
               aria-label="Save transaction"
+              title="Save transaction (Enter or Ctrl+Enter)"
             >
               <Check className="size-4" /> Save
             </Button>
@@ -1611,11 +1630,22 @@ function WalletCalculatorForm({
                     }
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === "=") {
+                    const action = resolveAmountKeyAction({
+                      key: e.key,
+                      expr,
+                      ctrlOrMeta: e.ctrlKey || e.metaKey,
+                      shiftKey: e.shiftKey,
+                      isComposing: e.nativeEvent.isComposing,
+                    });
+                    if (action === "evaluate") {
                       e.preventDefault();
                       const evaluated = evaluateCalcExpression(expr);
                       setExpr(evaluated);
                       linked.controls.setFrom(evaluated);
+                    } else if (action === "submit" || action === "submit-another") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      triggerSave(action === "submit-another");
                     }
                   }}
                   placeholder="0.00"
@@ -2405,6 +2435,7 @@ function WalletCalculatorForm({
           </Field>
         </div>
       </div>
+    </form>
 
       {/* ====================================================================
           "SETUP CURRENCY" MODAL SHEET WITH TWO RATE MODE TOGGLES
@@ -2417,7 +2448,14 @@ function WalletCalculatorForm({
           subtitle={`Convert ${assetCur.code} (${assetCur.decimals} decimals) → ${otherCur.code} (${otherCur.decimals} decimals)`}
           maxWidth="max-w-md"
         >
-          <div className="flex flex-col gap-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              confirmSetupCurrencyModal();
+            }}
+            className="flex flex-col gap-4"
+          >
             <div className="grid grid-cols-2 gap-3">
               <Field label={`Source Amount (${assetCur.code})`}>
                 {(id) => (
@@ -2522,13 +2560,13 @@ function WalletCalculatorForm({
               <Button type="button" variant="ghost" onClick={() => setCurrencyModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" onClick={confirmSetupCurrencyModal}>
+              <Button type="submit">
                 Confirm
               </Button>
             </div>
-          </div>
+          </form>
         </ModalSheet>
       )}
-    </div>
+    </>
   );
 }

@@ -27,7 +27,14 @@ export function ConfirmSheet({
 }) {
   return (
     <ModalSheet open={open} onClose={onClose} title={title} maxWidth="max-w-md">
-      <div className="space-y-4">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!loading) onConfirm();
+        }}
+        className="space-y-4"
+      >
         {description && (
           <div className="flex items-start gap-3">
             {confirmVariant === "danger" && (
@@ -43,15 +50,15 @@ export function ConfirmSheet({
             {cancelLabel}
           </Button>
           <Button
-            type="button"
+            type="submit"
             variant={confirmVariant}
-            onClick={onConfirm}
             loading={loading}
+            autoFocus
           >
             {confirmLabel}
           </Button>
         </div>
-      </div>
+      </form>
     </ModalSheet>
   );
 }
@@ -93,6 +100,7 @@ export function PromptSheet({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    e.stopPropagation();
     const trimmed = value.trim();
     if (!trimmed) return;
     onSubmit(trimmed);

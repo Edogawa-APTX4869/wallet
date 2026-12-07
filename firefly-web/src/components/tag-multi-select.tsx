@@ -282,8 +282,18 @@ export function TagMultiSelect({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       if (e.nativeEvent.isComposing) return;
-      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        if (normalizedQuery.length > 0) {
+          commitQueryText(query);
+        }
+        if (open) {
+          setOpen(false);
+          setHighlightedIndex(-1);
+        }
+        return;
+      }
       if (safeHighlight >= 0) {
+        e.preventDefault();
         if (showCreateRow && safeHighlight === 0) {
           commitQueryText(normalizedQuery);
           return;
@@ -296,9 +306,13 @@ export function TagMultiSelect({
         }
       }
       if (normalizedQuery.length > 0) {
+        e.preventDefault();
         commitQueryText(query);
-      } else if (!open) {
-        openDropdown();
+        return;
+      }
+      if (open) {
+        setOpen(false);
+        setHighlightedIndex(-1);
       }
       return;
     }

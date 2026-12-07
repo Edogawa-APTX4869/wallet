@@ -657,7 +657,16 @@ export function TransactionsClient() {
   const [editingGroup, setEditingGroup] = useState<Resource<TransactionGroup> | null>(null);
   const [chatbarDockOpen, setChatbarDockOpen] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const filterId = useId();
+
+  useEffect(() => {
+    const win = window as Window & { __walletFocusSearchPending?: boolean };
+    if (win.__walletFocusSearchPending) {
+      win.__walletFocusSearchPending = false;
+      searchInputRef.current?.focus();
+    }
+  }, []);
 
   useEscapeDismiss(showFilters, () => setShowFilters(false), "transactions-filters");
 
@@ -1306,6 +1315,7 @@ export function TransactionsClient() {
           <div className="relative min-w-56 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
             <Input
+              ref={searchInputRef}
               type="search"
               value={filters.text}
               onChange={(e) => setFilters((f) => ({ ...f, text: e.target.value }))}

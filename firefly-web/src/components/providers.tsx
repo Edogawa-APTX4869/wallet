@@ -6,6 +6,12 @@ import { FireflyError } from "@/lib/firefly/api";
 import { OFFLINE_SYNCED_EVENT, startOfflineSyncMonitor } from "@/lib/offline-sync";
 import { isNativeStandalone } from "@/lib/native-wallet";
 import { cn } from "@/lib/utils";
+import {
+  findActiveDialogForm,
+  requestFormSubmit,
+  shouldSubmitFormOnCtrlEnter,
+} from "@/lib/keyboard";
+import { globalEscapeStack } from "@/lib/use-escape-dismiss";
 import { ThemeProvider } from "@/components/theme-provider";
 import { CapacitorBridge } from "@/components/capacitor-bridge";
 
@@ -80,6 +86,34 @@ export function Providers({ children }: { children: React.ReactNode }) {
         })
         .catch(() => {});
     }
+  }, []);
+
+  // Global keyboard ergonomics:
+  // 1) Ctrl/Cmd+Enter submits the active form or open modal dialog from anywhere (including textareas/selects).
+  // 2) Escape when no modal/popover overlay is open blurs active form controls so single-key shortcuts resume.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!e.defaultPrevented && shouldSubmitFormOnCtrlEnter(e)) {
+        const targetEl = e.target as HTMLElement | null;
+        const form = targetEl?.closest("form") ?? findActiveDialogForm(document);
+        if (form && requestFormSubmit(form)) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (e.key === "Escape" && !e.defaultPrevented && globalEscapeStack.getStackSize() === 0) {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active.matches("input, textarea, select")) {
+          if (active instanceof HTMLInputElement && active.type === "search" && active.value.length > 0) {
+            return;
+          }
+          active.blur();
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   // Start offline queue monitor, auto-validate auth on reconnect & refresh queries after sync.

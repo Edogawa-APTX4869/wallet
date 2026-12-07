@@ -756,6 +756,15 @@ export function SettingsClient() {
                   list={`${id}-list`}
                   value={effectiveOwedToMeCat}
                   onChange={(e) => setOwedToMeCatDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing && !saveLiabilityCatsMut.isPending) {
+                      e.preventDefault();
+                      saveLiabilityCatsMut.mutate({
+                        owedToMeCategory: effectiveOwedToMeCat.trim() || "Loan (Owed to me)",
+                        iOweCategory: effectiveIOweCat.trim() || "Loan",
+                      });
+                    }
+                  }}
                   placeholder="e.g. Loan (Owed to me)"
                 />
                 <datalist id={`${id}-list`}>
@@ -778,6 +787,15 @@ export function SettingsClient() {
                   list={`${id}-list`}
                   value={effectiveIOweCat}
                   onChange={(e) => setIOweCatDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing && !saveLiabilityCatsMut.isPending) {
+                      e.preventDefault();
+                      saveLiabilityCatsMut.mutate({
+                        owedToMeCategory: effectiveOwedToMeCat.trim() || "Loan (Owed to me)",
+                        iOweCategory: effectiveIOweCat.trim() || "Loan",
+                      });
+                    }
+                  }}
                   placeholder="e.g. Loan (Owed to me) or Debt Payment"
                 />
                 <datalist id={`${id}-list`}>
@@ -824,6 +842,17 @@ export function SettingsClient() {
             <Input
               value={newLoanCatName}
               onChange={(e) => setNewLoanCatName(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  newLoanCatName.trim() &&
+                  !createLoanCatMut.isPending
+                ) {
+                  e.preventDefault();
+                  createLoanCatMut.mutate();
+                }
+              }}
               placeholder="Or create new category in Firefly III…"
               className="h-9 min-w-[140px] flex-1 text-base md:text-xs"
             />
@@ -1065,8 +1094,19 @@ export function SettingsClient() {
               return (
                 <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
                   {isEditing ? (
-                    <div className="grid flex-1 gap-2 sm:grid-cols-4">
-                      <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Name" />
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        updateCurMut.mutate({
+                          code: a.code,
+                          name: editName,
+                          symbol: editSymbol,
+                          decimal_places: Number(editDecimals),
+                        });
+                      }}
+                      className="grid flex-1 gap-2 sm:grid-cols-4"
+                    >
+                      <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Name" autoFocus />
                       <Input value={editSymbol} onChange={(e) => setEditSymbol(e.target.value)} placeholder="Symbol" />
                       <Select value={editDecimals} onChange={(e) => setEditDecimals(e.target.value)}>
                         <option value="0">0 decimals</option>
@@ -1077,24 +1117,17 @@ export function SettingsClient() {
                       </Select>
                       <div className="flex gap-1.5">
                         <Button
+                          type="submit"
                           size="sm"
                           loading={updateCurMut.isPending}
-                          onClick={() =>
-                            updateCurMut.mutate({
-                              code: a.code,
-                              name: editName,
-                              symbol: editSymbol,
-                              decimal_places: Number(editDecimals),
-                            })
-                          }
                         >
                           <Check className="size-4" aria-hidden /> Save
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setEditingCur(null)}>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setEditingCur(null)}>
                           Cancel
                         </Button>
                       </div>
-                    </div>
+                    </form>
                   ) : (
                     <>
                       <div className="flex flex-wrap items-center gap-2">

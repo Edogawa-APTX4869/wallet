@@ -398,7 +398,16 @@ export function DesktopStickyFilterBar({
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-3">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (customStart && customEnd) {
+                      setDateRange(customStart, customEnd);
+                      setDatePopoverOpen(false);
+                    }
+                  }}
+                  className="flex flex-col gap-3"
+                >
                   <div>
                     <label htmlFor={`${dateId}-start`} className="text-[11px] font-semibold text-muted block mb-1">
                       Start Date
@@ -435,19 +444,14 @@ export function DesktopStickyFilterBar({
                       Cancel
                     </button>
                     <Button
+                      type="submit"
                       size="sm"
-                      onClick={() => {
-                        if (customStart && customEnd) {
-                          setDateRange(customStart, customEnd);
-                          setDatePopoverOpen(false);
-                        }
-                      }}
                       className="h-8 min-h-[32px] px-3 text-xs"
                     >
                       Apply Range
                     </Button>
                   </div>
-                </div>
+                </form>
               </div>
             )}
           </div>

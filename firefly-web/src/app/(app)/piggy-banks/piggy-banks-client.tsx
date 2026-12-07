@@ -395,7 +395,13 @@ export function PiggyBanksClient() {
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!adjustMut.isPending) adjustMut.mutate({ p, sign: 1 });
+                  }}
+                  className="flex flex-wrap items-center gap-2 pt-1"
+                >
                   <Input
                     inputMode="decimal"
                     value={adjustDelta[p.id] ?? ""}
@@ -404,14 +410,15 @@ export function PiggyBanksClient() {
                     className="h-9 min-w-[120px] flex-1 text-base md:text-xs"
                   />
                   <Button
+                    type="submit"
                     size="sm"
                     variant="secondary"
-                    onClick={() => adjustMut.mutate({ p, sign: 1 })}
                     disabled={adjustMut.isPending}
                   >
                     <Plus className="size-3.5" aria-hidden /> Add
                   </Button>
                   <Button
+                    type="button"
                     size="sm"
                     variant="ghost"
                     onClick={() => adjustMut.mutate({ p, sign: -1 })}
@@ -419,7 +426,7 @@ export function PiggyBanksClient() {
                   >
                     <Minus className="size-3.5" aria-hidden /> Remove
                   </Button>
-                </div>
+                </form>
               </Card>
             );
           })}

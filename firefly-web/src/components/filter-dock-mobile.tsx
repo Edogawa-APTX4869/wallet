@@ -278,7 +278,16 @@ export function MobileFilterDock({
         title="Custom Date Range"
         subtitle="Select start and end dates for universal filtering"
       >
-        <div className="flex flex-col gap-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draftStart && draftEnd) {
+              setDateRange(draftStart, draftEnd);
+              setCustomRangeOpen(false);
+            }
+          }}
+          className="flex flex-col gap-4"
+        >
           <div className="flex flex-col gap-1.5">
             <label htmlFor={startId} className="text-xs font-semibold text-muted">
               Start Date
@@ -307,6 +316,7 @@ export function MobileFilterDock({
 
           <div className="mt-2 flex gap-2">
             <Button
+              type="button"
               variant="secondary"
               className="flex-1"
               onClick={() => setCustomRangeOpen(false)}
@@ -314,19 +324,14 @@ export function MobileFilterDock({
               Cancel
             </Button>
             <Button
+              type="submit"
               variant="primary"
               className="flex-1"
-              onClick={() => {
-                if (draftStart && draftEnd) {
-                  setDateRange(draftStart, draftEnd);
-                  setCustomRangeOpen(false);
-                }
-              }}
             >
               Apply Filter
             </Button>
           </div>
-        </div>
+        </form>
       </ModalSheet>
 
       {/* Account Filters Bottom Sheet */}

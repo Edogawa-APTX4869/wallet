@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +20,7 @@ import {
   resolveEffectiveCategoryBudgetMap,
 } from "@/lib/category-budget-links";
 import { applyDenominationChip, evaluateCalcExpression } from "@/lib/math-expr";
+import { resolveAmountKeyAction } from "@/lib/keyboard";
 import type { Account, NewSplit, Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
 import { ASSET_LIKE, useAccounts, useCurrencies } from "@/lib/hooks";
 import { isLiabilityAccount, resolveLiabilityCategory } from "@/lib/liability-actions";
@@ -283,6 +284,19 @@ export function EditTransactionModal({
       return () => window.clearTimeout(timer);
     }
   }, [open, rendered]);
+
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open || activeSubView !== null) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(min-width: 1024px) and (pointer: fine)").matches
+    ) {
+      const id = window.requestAnimationFrame(() => amountInputRef.current?.focus());
+      return () => window.cancelAnimationFrame(id);
+    }
+  }, [open, activeSubView]);
 
   useEscapeDismiss(open, handleClose, "edit-tx-modal", { hidesChrome: true });
   useEscapeDismiss(activeSubView !== null, () => setActiveSubView(null), "edit-tx-subview");
@@ -704,6 +718,7 @@ export function EditTransactionModal({
 
                     <div className="relative">
                       <Input
+                        ref={amountInputRef}
                         id={`${listId}-amount`}
                         name="amount"
                         type="text"
@@ -720,12 +735,23 @@ export function EditTransactionModal({
                           }
                         }}
                         onKeyDown={(e) => {
-                          if (e.key === "=" && /[+\-*/()]/.test(draft.amount)) {
+                          const action = resolveAmountKeyAction({
+                            key: e.key,
+                            expr: draft.amount,
+                            ctrlOrMeta: e.ctrlKey || e.metaKey,
+                            shiftKey: e.shiftKey,
+                            isComposing: e.nativeEvent.isComposing,
+                          });
+                          if (action === "evaluate") {
                             e.preventDefault();
                             setDraft((d) => ({
                               ...d,
                               amount: evaluateCalcExpression(d.amount),
                             }));
+                          } else if (action === "submit" || action === "submit-another") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!updateMut.isPending) updateMut.mutate();
                           }
                         }}
                         placeholder="0.00"

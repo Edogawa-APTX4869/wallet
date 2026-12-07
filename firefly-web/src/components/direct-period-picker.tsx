@@ -273,7 +273,17 @@ export function DirectPeriodControl({
       </div>
 
       {/* Direct Custom Date Inputs */}
-      <div className="pt-2.5 flex flex-col gap-2">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draftStart && draftEnd) {
+            const ordered = draftStart <= draftEnd ? [draftStart, draftEnd] : [draftEnd, draftStart];
+            onSelectRange(ordered[0], ordered[1]);
+            setOpen(false);
+          }
+        }}
+        className="pt-2.5 flex flex-col gap-2"
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className="flex flex-col gap-1 min-w-0">
             <label htmlFor={`${domId}-from`} className="text-[11px] font-semibold text-muted">
@@ -301,20 +311,13 @@ export function DirectPeriodControl({
           </div>
         </div>
         <Button
-          type="button"
+          type="submit"
           size="sm"
-          onClick={() => {
-            if (draftStart && draftEnd) {
-              const ordered = draftStart <= draftEnd ? [draftStart, draftEnd] : [draftEnd, draftStart];
-              onSelectRange(ordered[0], ordered[1]);
-              setOpen(false);
-            }
-          }}
           className="h-9 w-full rounded-xl text-xs font-semibold"
         >
           Apply custom dates
         </Button>
-      </div>
+      </form>
     </div>
   ) : null;
 

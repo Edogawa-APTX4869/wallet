@@ -1021,6 +1021,24 @@ export function MagicChatPanel({
                         {drafts.map((d) => {
                           const kind: AiActionKind = d.action_type ?? "transaction";
                           const isTx = kind === "transaction";
+                          const allUnsavedIds = unsaved.map((u) => u.id);
+                          const onDraftKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+                            if (
+                              e.key !== "Enter" ||
+                              e.nativeEvent.isComposing ||
+                              d.saved ||
+                              saveDraftsMut.isPending
+                            ) {
+                              return;
+                            }
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if ((e.ctrlKey || e.metaKey) && allUnsavedIds.length > 0) {
+                              saveDraftsMut.mutate({ msgId: m.id, draftIds: allUnsavedIds });
+                            } else {
+                              saveDraftsMut.mutate({ msgId: m.id, draftIds: [d.id] });
+                            }
+                          };
                           return (
                             <div
                               key={d.id}
@@ -1065,6 +1083,7 @@ export function MagicChatPanel({
                                         onChange={(e) =>
                                           updateDraftField(m.id, d.id, { amount: e.target.value })
                                         }
+                                        onKeyDown={onDraftKeyDown}
                                         className="h-7 w-20 px-1.5 text-right font-mono text-base md:text-xs font-bold"
                                         aria-label="Amount"
                                       />
@@ -1076,6 +1095,7 @@ export function MagicChatPanel({
                                             currency_code: e.target.value.toUpperCase(),
                                           })
                                         }
+                                        onKeyDown={onDraftKeyDown}
                                         className="h-7 w-12 px-1 text-center font-mono text-[11px] font-semibold uppercase"
                                         aria-label="Currency"
                                       />
@@ -1117,6 +1137,7 @@ export function MagicChatPanel({
                                   onChange={(e) =>
                                     updateDraftField(m.id, d.id, { description: e.target.value })
                                   }
+                                  onKeyDown={onDraftKeyDown}
                                   placeholder="Description"
                                   className="h-7 flex-1 px-2 text-base md:text-xs"
                                   aria-label="Description"
@@ -1129,6 +1150,7 @@ export function MagicChatPanel({
                                     onChange={(e) =>
                                       updateDraftField(m.id, d.id, { date: e.target.value })
                                     }
+                                    onKeyDown={onDraftKeyDown}
                                     className="h-7 w-32 px-1.5 text-base md:text-xs"
                                     aria-label="Date"
                                   />

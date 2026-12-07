@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, FolderTree, PiggyBank, Plus, Search, Settings, Wallet, X } from "lucide-react";
 import type { Account, Budget, Category, Resource } from "@/lib/firefly/types";
 import { cn } from "@/lib/utils";
@@ -73,6 +73,7 @@ export function FullScreenAccountSelectView({
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
   const eligible = useMemo(
     () => accounts.filter((a) => a.attributes.active !== false && a.id !== excludeId),
@@ -109,6 +110,60 @@ export function FullScreenAccountSelectView({
     );
   }, [eligible, query]);
 
+  const safeHighlight =
+    filtered.length === 0 ? -1 : highlightedIndex >= filtered.length ? 0 : highlightedIndex;
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return;
+      const el = e.target as HTMLElement | null;
+      const inInput = Boolean(el?.closest("input, textarea, select, [contenteditable=true]"));
+
+      if (!searchOpen && !inInput) {
+        if (
+          e.key === "/" ||
+          (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== " ")
+        ) {
+          e.preventDefault();
+          setSearchOpen(true);
+          if (e.key !== "/") {
+            setQuery(e.key);
+            setHighlightedIndex(0);
+          }
+          return;
+        }
+      }
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setHighlightedIndex((i) => {
+          if (filtered.length === 0) return -1;
+          return i < 0 || i >= filtered.length - 1 ? 0 : i + 1;
+        });
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setHighlightedIndex((i) => {
+          if (filtered.length === 0) return -1;
+          return i <= 0 ? filtered.length - 1 : i - 1;
+        });
+        return;
+      }
+
+      if (e.key === "Enter" && (inInput || (safeHighlight >= 0 && !el?.closest("button, a")))) {
+        const pick = filtered[safeHighlight >= 0 ? safeHighlight : 0];
+        if (pick) {
+          e.preventDefault();
+          onSelect(pick.id);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [searchOpen, filtered, safeHighlight, onSelect]);
+
   return (
     <div className="flex flex-1 flex-col bg-surface min-h-dvh lg:min-h-[560px]">
       {/* Top App Header */}
@@ -139,7 +194,10 @@ export function FullScreenAccountSelectView({
             type="button"
             onClick={() => {
               setSearchOpen((o) => !o);
-              if (searchOpen) setQuery("");
+              if (searchOpen) {
+                setQuery("");
+                setHighlightedIndex(-1);
+              }
             }}
             aria-label="Search accounts"
             className="flex size-10 items-center justify-center rounded-full text-fg hover:bg-surface-2 active:scale-95 transition"
@@ -162,7 +220,10 @@ export function FullScreenAccountSelectView({
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlightedIndex(e.target.value.trim() ? 0 : -1);
+            }}
             placeholder="Search accounts by name or currency…"
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
@@ -246,6 +307,7 @@ export function FullScreenAccountSelectView({
             filtered.map((acc, idx) => {
               const style = inferAccountDefaultStyle(acc.attributes, idx);
               const isSelected = acc.id === selectedId;
+              const isHighlighted = idx === safeHighlight;
               return (
                 <button
                   key={acc.id}
@@ -254,6 +316,7 @@ export function FullScreenAccountSelectView({
                   className={cn(
                     "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                     isSelected && "bg-primary-soft/20",
+                    isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                   )}
                 >
                   <div className="flex min-w-0 items-center gap-3.5">
@@ -321,6 +384,7 @@ export function FullScreenCategorySelectView({
   const [levelAnimDir, setLevelAnimDir] = useState<"none" | "next" | "prev">("none");
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [freqPage, setFreqPage] = useState(0);
   const [freqAnimDir, setFreqAnimDir] = useState<"none" | "next" | "prev">("none");
   const [freqTouchX, setFreqTouchX] = useState<number | null>(null);
@@ -394,10 +458,121 @@ export function FullScreenCategorySelectView({
     if (activeParent !== null && !query.trim()) {
       setLevelAnimDir("prev");
       setActiveParent(null);
+      setHighlightedIndex(-1);
       return;
     }
     onBack();
   };
+
+  const trimmedQuery = query.trim();
+  const level2Items = useMemo(() => {
+    if (!currentGroup) return [];
+    return [currentGroup.parent, ...currentGroup.subcategories.map((s) => s.full)];
+  }, [currentGroup]);
+
+  const navCount = trimmedQuery
+    ? searchMatches.length
+    : activeParent !== null && currentGroup
+      ? level2Items.length
+      : tree.length;
+
+  const safeHighlight = navCount === 0 ? -1 : highlightedIndex >= navCount ? 0 : highlightedIndex;
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return;
+      const el = e.target as HTMLElement | null;
+      const inInput = Boolean(el?.closest("input, textarea, select, [contenteditable=true]"));
+
+      if (!searchOpen && !inInput) {
+        if (
+          e.key === "/" ||
+          (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== " ")
+        ) {
+          e.preventDefault();
+          setSearchOpen(true);
+          if (e.key !== "/") {
+            setQuery(e.key);
+            setHighlightedIndex(0);
+          }
+          return;
+        }
+      }
+
+      if ((e.key === "Backspace" || e.key === "ArrowLeft") && !inInput && activeParent !== null && !trimmedQuery) {
+        e.preventDefault();
+        setLevelAnimDir("prev");
+        setActiveParent(null);
+        setHighlightedIndex(-1);
+        return;
+      }
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setHighlightedIndex((i) => {
+          if (navCount === 0) return -1;
+          return i < 0 || i >= navCount - 1 ? 0 : i + 1;
+        });
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setHighlightedIndex((i) => {
+          if (navCount === 0) return -1;
+          return i <= 0 ? navCount - 1 : i - 1;
+        });
+        return;
+      }
+
+      if (e.key === "Enter") {
+        if (trimmedQuery) {
+          if (!inInput && el?.closest("button, a")) return;
+          e.preventDefault();
+          if (searchMatches.length > 0) {
+            const pick = searchMatches[safeHighlight >= 0 ? safeHighlight : 0];
+            if (pick) onSelect(pick.full);
+          } else if (allowCreate) {
+            onSelect(trimmedQuery);
+          }
+          return;
+        }
+
+        if (safeHighlight >= 0 && !el?.closest("button, a")) {
+          e.preventDefault();
+          if (activeParent !== null && currentGroup) {
+            const pick = level2Items[safeHighlight];
+            if (pick) onSelect(pick);
+          } else {
+            const grp = tree[safeHighlight];
+            if (grp) {
+              if (grp.subcategories.length > 0) {
+                setLevelAnimDir("next");
+                setActiveParent(grp.parent);
+                setHighlightedIndex(0);
+              } else {
+                onSelect(grp.parent);
+              }
+            }
+          }
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    searchOpen,
+    trimmedQuery,
+    navCount,
+    safeHighlight,
+    searchMatches,
+    allowCreate,
+    activeParent,
+    currentGroup,
+    level2Items,
+    tree,
+    onSelect,
+  ]);
 
   return (
     <div className="flex flex-1 flex-col bg-surface min-h-dvh lg:min-h-[560px]">
@@ -431,7 +606,10 @@ export function FullScreenCategorySelectView({
             type="button"
             onClick={() => {
               setSearchOpen((o) => !o);
-              if (searchOpen) setQuery("");
+              if (searchOpen) {
+                setQuery("");
+                setHighlightedIndex(-1);
+              }
             }}
             aria-label="Search categories"
             className="flex size-10 items-center justify-center rounded-full text-fg hover:bg-surface-2 active:scale-95 transition"
@@ -454,7 +632,10 @@ export function FullScreenCategorySelectView({
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlightedIndex(e.target.value.trim() ? 0 : -1);
+            }}
             placeholder="Search categories or subcategories…"
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
@@ -462,7 +643,10 @@ export function FullScreenCategorySelectView({
           {query && (
             <button
               type="button"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("");
+                setHighlightedIndex(-1);
+              }}
               aria-label="Clear search"
               className="text-muted hover:text-fg"
             >
@@ -482,8 +666,9 @@ export function FullScreenCategorySelectView({
               {searchMatches.length === 0 && !allowCreate ? (
                 <p className="px-4 py-8 text-center text-sm text-muted">No matching categories found.</p>
               ) : (
-                searchMatches.map((item) => {
+                searchMatches.map((item, idx) => {
                   const isSelected = selectedCategory.toLowerCase() === item.full.toLowerCase();
+                  const isHighlighted = idx === safeHighlight;
                   return (
                     <button
                       key={item.full}
@@ -492,6 +677,7 @@ export function FullScreenCategorySelectView({
                       className={cn(
                         "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                         isSelected && "bg-primary-soft/20",
+                        isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
@@ -539,6 +725,7 @@ export function FullScreenCategorySelectView({
                 const parentEntityId = currentGroup.parentResource?.id || currentGroup.parent;
                 const isSelected =
                   selectedCategory.toLowerCase() === currentGroup.parent.toLowerCase();
+                const isHighlighted = safeHighlight === 0;
                 return (
                   <button
                     type="button"
@@ -546,6 +733,7 @@ export function FullScreenCategorySelectView({
                     className={cn(
                       "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                       isSelected && "bg-primary-soft/20",
+                      isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
@@ -571,11 +759,12 @@ export function FullScreenCategorySelectView({
                   SUBCATEGORIES
                 </div>
                 <div className="divide-y divide-border bg-surface">
-                  {currentGroup.subcategories.map((sub) => {
+                  {currentGroup.subcategories.map((sub, subIdx) => {
                     const parentStyle = inferCategoryDefaultStyle(currentGroup.parent);
                     const subStyle = inferCategoryDefaultStyle(sub.full);
                     const isSelected =
                       selectedCategory.toLowerCase() === sub.full.toLowerCase();
+                    const isHighlighted = safeHighlight === subIdx + 1;
                     return (
                       <button
                         key={sub.full}
@@ -584,6 +773,7 @@ export function FullScreenCategorySelectView({
                         className={cn(
                           "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                           isSelected && "bg-primary-soft/20",
+                          isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                         )}
                       >
                         <div className="flex min-w-0 items-center gap-3.5">
@@ -721,6 +911,7 @@ export function FullScreenCategorySelectView({
                   const parsedSelected = parseCategoryName(selectedCategory);
                   const isParentOrChildSelected =
                     parsedSelected.parent.toLowerCase() === group.parent.toLowerCase();
+                  const isHighlighted = idx === safeHighlight;
 
                   return (
                     <button
@@ -730,6 +921,7 @@ export function FullScreenCategorySelectView({
                         if (hasSubs) {
                           setLevelAnimDir("next");
                           setActiveParent(group.parent);
+                          setHighlightedIndex(-1);
                         } else {
                           onSelect(group.parent);
                         }
@@ -737,6 +929,7 @@ export function FullScreenCategorySelectView({
                       className={cn(
                         "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                         isParentOrChildSelected && "bg-primary-soft/15",
+                        isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-3.5">
@@ -794,6 +987,7 @@ export function FullScreenCounterpartySelectView({
   onBack: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const trimmedQuery = query.trim();
   const qLower = trimmedQuery.toLowerCase();
 
@@ -822,6 +1016,28 @@ export function FullScreenCounterpartySelectView({
       counterpartyAccounts.some((a) => a.attributes.name.toLowerCase() === qLower)
     );
   }, [liabilities, counterpartyAccounts, qLower]);
+
+  const showCustomRow = Boolean(trimmedQuery && !exactMatchExists);
+  const navigableItems = useMemo(() => {
+    const items: Array<{ name: string; liabilityAccount: Resource<Account> | null }> = [];
+    if (showCustomRow) {
+      items.push({ name: trimmedQuery, liabilityAccount: null });
+    }
+    for (const acc of filteredLiabilities) {
+      items.push({ name: acc.attributes.name, liabilityAccount: acc });
+    }
+    for (const acc of filteredCounterparties) {
+      items.push({ name: acc.attributes.name, liabilityAccount: null });
+    }
+    return items;
+  }, [showCustomRow, trimmedQuery, filteredLiabilities, filteredCounterparties]);
+
+  const safeHighlight =
+    navigableItems.length === 0
+      ? -1
+      : highlightedIndex >= navigableItems.length
+        ? 0
+        : highlightedIndex;
 
   return (
     <div className="flex flex-1 flex-col bg-surface min-h-dvh lg:min-h-[560px]">
@@ -865,16 +1081,42 @@ export function FullScreenCounterpartySelectView({
         <input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setHighlightedIndex(-1);
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && trimmedQuery) {
+            if (e.key === "ArrowDown") {
               e.preventDefault();
-              const matchedLiab =
-                liabilities.find((a) => a.attributes.name.toLowerCase() === qLower) ?? null;
-              onSelect({
-                name: matchedLiab ? matchedLiab.attributes.name : trimmedQuery,
-                liabilityAccount: matchedLiab,
-              });
+              if (navigableItems.length === 0) return;
+              setHighlightedIndex((i) =>
+                i < 0 || i >= navigableItems.length - 1 ? 0 : i + 1,
+              );
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              if (navigableItems.length === 0) return;
+              setHighlightedIndex((i) =>
+                i <= 0 ? navigableItems.length - 1 : i - 1,
+              );
+              return;
+            }
+            if (e.key === "Enter") {
+              if (safeHighlight >= 0 && navigableItems[safeHighlight]) {
+                e.preventDefault();
+                onSelect(navigableItems[safeHighlight]);
+                return;
+              }
+              if (trimmedQuery) {
+                e.preventDefault();
+                const matchedLiab =
+                  liabilities.find((a) => a.attributes.name.toLowerCase() === qLower) ?? null;
+                onSelect({
+                  name: matchedLiab ? matchedLiab.attributes.name : trimmedQuery,
+                  liabilityAccount: matchedLiab,
+                });
+              }
             }
           }}
           placeholder={
@@ -888,7 +1130,10 @@ export function FullScreenCounterpartySelectView({
         {query && (
           <button
             type="button"
-            onClick={() => setQuery("")}
+            onClick={() => {
+              setQuery("");
+              setHighlightedIndex(-1);
+            }}
             aria-label="Clear search"
             className="text-muted hover:text-fg"
           >
@@ -899,12 +1144,15 @@ export function FullScreenCounterpartySelectView({
 
       <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
         {/* Custom merchant/payer quick-use row when typing a new name */}
-        {trimmedQuery && !exactMatchExists && (
+        {showCustomRow && (
           <div className="border-b border-border bg-surface">
             <button
               type="button"
               onClick={() => onSelect({ name: trimmedQuery, liabilityAccount: null })}
-              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2"
+              className={cn(
+                "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
+                safeHighlight === 0 && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
+              )}
             >
               <div className="flex min-w-0 items-center gap-3.5">
                 <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
@@ -932,10 +1180,12 @@ export function FullScreenCounterpartySelectView({
             </div>
             <div className="divide-y divide-border bg-surface">
               {filteredLiabilities.map((acc, idx) => {
+                const navIdx = (showCustomRow ? 1 : 0) + idx;
                 const style = inferAccountDefaultStyle(acc.attributes, idx);
                 const isSelected =
                   selectedLiabilityId === acc.id ||
                   selectedName.trim().toLowerCase() === acc.attributes.name.toLowerCase();
+                const isHighlighted = safeHighlight === navIdx;
                 const isCredit = acc.attributes.liability_direction === "credit";
                 return (
                   <button
@@ -945,6 +1195,7 @@ export function FullScreenCounterpartySelectView({
                     className={cn(
                       "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                       isSelected && "bg-primary-soft/20",
+                      isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
@@ -1008,10 +1259,12 @@ export function FullScreenCounterpartySelectView({
               </p>
             ) : (
               filteredCounterparties.map((acc, idx) => {
+                const navIdx = (showCustomRow ? 1 : 0) + filteredLiabilities.length + idx;
                 const style = inferAccountDefaultStyle(acc.attributes, idx);
                 const isSelected =
                   !selectedLiabilityId &&
                   selectedName.trim().toLowerCase() === acc.attributes.name.toLowerCase();
+                const isHighlighted = safeHighlight === navIdx;
                 return (
                   <button
                     key={acc.id}
@@ -1020,6 +1273,7 @@ export function FullScreenCounterpartySelectView({
                     className={cn(
                       "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                       isSelected && "bg-primary-soft/20",
+                      isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
@@ -1075,6 +1329,7 @@ export function FullScreenBudgetSelectView({
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const qLower = query.trim().toLowerCase();
 
   const activeBudgets = useMemo(
@@ -1088,6 +1343,64 @@ export function FullScreenBudgetSelectView({
       b.attributes.name.toLowerCase().includes(qLower),
     );
   }, [activeBudgets, qLower]);
+
+  const safeHighlight =
+    filteredBudgets.length === 0
+      ? -1
+      : highlightedIndex >= filteredBudgets.length
+        ? 0
+        : highlightedIndex;
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return;
+      const el = e.target as HTMLElement | null;
+      const inInput = Boolean(el?.closest("input, textarea, select, [contenteditable=true]"));
+
+      if (!searchOpen && !inInput) {
+        if (
+          e.key === "/" ||
+          (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== " ")
+        ) {
+          e.preventDefault();
+          setSearchOpen(true);
+          if (e.key !== "/") {
+            setQuery(e.key);
+            setHighlightedIndex(0);
+          }
+          return;
+        }
+      }
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setHighlightedIndex((i) => {
+          if (filteredBudgets.length === 0) return -1;
+          return i < 0 || i >= filteredBudgets.length - 1 ? 0 : i + 1;
+        });
+        return;
+      }
+
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setHighlightedIndex((i) => {
+          if (filteredBudgets.length === 0) return -1;
+          return i <= 0 ? filteredBudgets.length - 1 : i - 1;
+        });
+        return;
+      }
+
+      if (e.key === "Enter" && (inInput || (safeHighlight >= 0 && !el?.closest("button, a")))) {
+        const pick = filteredBudgets[safeHighlight >= 0 ? safeHighlight : 0];
+        if (pick) {
+          e.preventDefault();
+          onSelect(pick.id);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [searchOpen, filteredBudgets, safeHighlight, onSelect]);
 
   return (
     <div className="flex flex-1 flex-col bg-surface min-h-dvh lg:min-h-[560px]">
@@ -1119,7 +1432,10 @@ export function FullScreenBudgetSelectView({
             type="button"
             onClick={() => {
               setSearchOpen((o) => !o);
-              if (searchOpen) setQuery("");
+              if (searchOpen) {
+                setQuery("");
+                setHighlightedIndex(-1);
+              }
             }}
             aria-label="Search budgets"
             className="flex size-10 items-center justify-center rounded-full text-fg hover:bg-surface-2 active:scale-95 transition"
@@ -1142,7 +1458,10 @@ export function FullScreenBudgetSelectView({
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlightedIndex(e.target.value.trim() ? 0 : -1);
+            }}
             placeholder="Search budgets…"
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
@@ -1150,7 +1469,10 @@ export function FullScreenBudgetSelectView({
           {query && (
             <button
               type="button"
-              onClick={() => setQuery("")}
+              onClick={() => {
+                setQuery("");
+                setHighlightedIndex(-1);
+              }}
               aria-label="Clear search"
               className="text-muted hover:text-fg"
             >
@@ -1195,6 +1517,7 @@ export function FullScreenBudgetSelectView({
             ) : (
               filteredBudgets.map((b, idx) => {
                 const isSelected = selectedBudgetId === b.id;
+                const isHighlighted = idx === safeHighlight;
                 const spentEntry = b.attributes.spent?.[0];
                 const spentAmt = spentEntry ? Math.abs(Number(spentEntry.sum || 0)) : null;
                 return (
@@ -1205,6 +1528,7 @@ export function FullScreenBudgetSelectView({
                     className={cn(
                       "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-surface-2/70 active:bg-surface-2",
                       isSelected && "bg-primary-soft/20",
+                      isHighlighted && "ring-2 ring-inset ring-primary/45 bg-primary-soft/25",
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3.5">

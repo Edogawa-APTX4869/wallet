@@ -201,7 +201,16 @@ export function LinkedAmountFields({
               defaultValue={controls.rateOverride ?? (controls.stored ? controls.stored.rate.toString() : "")}
               onChange={(e) => controls.setRateOverride(e.target.value || null)}
               onBlur={() => setEditingRate(false)}
-              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && setEditingRate(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  setEditingRate(false);
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setEditingRate(false);
+                }
+              }}
             />
             <span className="text-muted">{to?.code}</span>
           </span>
