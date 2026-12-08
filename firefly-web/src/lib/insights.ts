@@ -848,3 +848,212 @@ export function buildSmartDigestItems(params: {
   return items.slice(0, 4);
 }
 
+// ============================================================================
+// PIGGY BANKS PORTFOLIO SUMMARY & AUTO-DISTRIBUTION
+// ============================================================================
+
+export interface PiggyAccountAllocation {
+  accountId: string;
+  accountName: string;
+  currencyCode: string;
+  decimals: number;
+  accountBalance: Decimal;
+  allocatedTotal: Decimal;
+  freeBalance: Decimal;
+  isOverAllocated: boolean;
+}
+
+export interface PiggyPortfolioSummary {
+  totalSavedPrimary: Decimal;
+  totalTargetPrimary: Decimal;
+  totalRemainingPrimary: Decimal;
+  overallPct: number;
+  completedCount: number;
+  activeGoalCount: number;
+  allocationByAccountId: Record<string, PiggyAccountAllocation>;
+  overAllocatedAccounts: PiggyAccountAllocation[];
+}
+
+/**
+ * Summarizes all piggy bank goals in primary currency and checks per-account allocation
+ * so users immediately see free unallocated cash and over-allocation warnings.
+ */
+export function computePiggyPortfolioSummary(params: {
+  piggies: Resource<{
+    name: string;
+    account_id?: string | null;
+    account_name?: string | null;
+    current_amount?: string | null;
+    target_amount?: string | null;
+    currency_code?: string | null;
+    currency_decimal_places?: number | null;
+  }>[];
+  accounts: Resource<{
+    name: string;
+    current_balance?: string | null;
+    currency_code?: string | null;
+    currency_decimal_places?: number | null;
+  }>[];
+  toPrimary: (amount: string | number | Decimal, code?: string | null) => Decimal;
+}): PiggyPortfolioSummary {
+  const { piggies, accounts, toPrimary } = params;
+  let totalSavedPrimary = new Decimal(0);
+  let totalTargetPrimary = new Decimal(0);
+  let completedCount = 0;
+
+  const accountMap = new Map(accounts.map((a) => [String(a.id), a]));
+  const allocMap = new Map<string, PiggyAccountAllocation>();
+
+  for (const p of piggies) {
+    const a = p.attributes;
+    const saved = Decimal.max(0, new Decimal(a.current_amount || 0));
+    const target = Decimal.max(0, new Decimal(a.target_amount || 0));
+    const code = a.currency_code || "USD";
+    const decimals = a.currency_decimal_places ?? 2;
+
+    totalSavedPrimary = totalSavedPrimary.plus(toPrimary(saved, code));
+    totalTargetPrimary = totalTargetPrimary.plus(toPrimary(target, code));
+    if (target.gt(0) && saved.gte(target)) completedCount++;
+
+    const accId = a.account_id ? String(a.account_id) : "";
+    if (accId) {
+      const linkedAcc = accountMap.get(accId);
+      const existing = allocMap.get(accId) ?? {
+        accountId: accId,
+        accountName: linkedAcc?.attributes.name || a.account_name || `Account #${accId}`,
+        currencyCode: linkedAcc?.attributes.currency_code || code,
+        decimals: linkedAcc?.attributes.currency_decimal_places ?? decimals,
+        accountBalance: new Decimal(linkedAcc?.attributes.current_balance || 0),
+        allocatedTotal: new Decimal(0),
+        freeBalance: new Decimal(0),
+        isOverAllocated: false,
+      };
+      existing.allocatedTotal = existing.allocatedTotal.plus(saved);
+      existing.freeBalance = existing.accountBalance.minus(existing.allocatedTotal);
+      existing.isOverAllocated = existing.freeBalance.lt(0);
+      allocMap.set(accId, existing);
+    }
+  }
+
+  const totalRemainingPrimary = Decimal.max(0, totalTargetPrimary.minus(totalSavedPrimary));
+  const overallPct = totalTargetPrimary.gt(0)
+    ? Math.min(100, Math.round(totalSavedPrimary.div(totalTargetPrimary).mul(100).toNumber()))
+    : 0;
+
+  const allocationByAccountId: Record<string, PiggyAccountAllocation> = {};
+  const overAllocatedAccounts: PiggyAccountAllocation[] = [];
+  for (const [k, v] of allocMap.entries()) {
+    allocationByAccountId[k] = v;
+    if (v.isOverAllocated) overAllocatedAccounts.push(v);
+  }
+
+  return {
+    totalSavedPrimary,
+    totalTargetPrimary,
+    totalRemainingPrimary,
+    overallPct,
+    completedCount,
+    activeGoalCount: piggies.length,
+    allocationByAccountId,
+    overAllocatedAccounts,
+  };
+}
+
+export interface PiggyDistributionItem {
+  piggyId: string;
+  name: string;
+  currencyCode: string;
+  decimals: number;
+  currentAmount: Decimal;
+  targetAmount: Decimal;
+  remainingBefore: Decimal;
+  addAmount: Decimal;
+  newCurrentAmount: Decimal;
+}
+
+/**
+ * Distributes a surplus amount across incomplete piggy banks matching `currencyCode`
+ * either proportionally to remaining target (`proportional`) or evenly (`equal`),
+ * capping every goal at 100% and redistributing overflow cleanly.
+ */
+export function computePiggyAutoDistribution(params: {
+  piggies: Resource<{
+    name: string;
+    current_amount?: string | null;
+    target_amount?: string | null;
+    currency_code?: string | null;
+    currency_decimal_places?: number | null;
+  }>[];
+  surplusAmount: Decimal.Value;
+  mode: "proportional" | "equal";
+  currencyCode?: string;
+}): { items: PiggyDistributionItem[]; totalAllocated: Decimal; unallocatedRemainder: Decimal } {
+  const surplus = Decimal.max(0, new Decimal(params.surplusAmount || 0));
+  if (surplus.lte(0)) {
+    return { items: [], totalAllocated: new Decimal(0), unallocatedRemainder: new Decimal(0) };
+  }
+
+  const targetCode = params.currencyCode?.trim().toUpperCase();
+  const eligible = params.piggies
+    .map((p) => {
+      const a = p.attributes;
+      const code = (a.currency_code || "USD").trim().toUpperCase();
+      const decimals = a.currency_decimal_places ?? 2;
+      const current = Decimal.max(0, new Decimal(a.current_amount || 0));
+      const target = Decimal.max(0, new Decimal(a.target_amount || 0));
+      const remaining = Decimal.max(0, target.minus(current));
+      return { id: p.id, name: a.name, code, decimals, current, target, remaining, add: new Decimal(0) };
+    })
+    .filter((g) => g.remaining.gt(0) && (!targetCode || g.code === targetCode));
+
+  if (eligible.length === 0) {
+    return { items: [], totalAllocated: new Decimal(0), unallocatedRemainder: surplus };
+  }
+
+  let pool = surplus;
+  // Iterative cap-and-redistribute loop guarantees no goal exceeds 100%
+  for (let pass = 0; pass < eligible.length + 1 && pool.gt("0.001"); pass++) {
+    const open = eligible.filter((g) => g.remaining.minus(g.add).gt("0.001"));
+    if (open.length === 0) break;
+
+    const totalWeight =
+      params.mode === "proportional"
+        ? open.reduce((s, g) => s.plus(g.remaining.minus(g.add)), new Decimal(0))
+        : new Decimal(open.length);
+
+    let distributedThisPass = new Decimal(0);
+    for (const g of open) {
+      const cap = g.remaining.minus(g.add);
+      const weight = params.mode === "proportional" ? cap : new Decimal(1);
+      const rawShare = pool.mul(weight).div(totalWeight).toDecimalPlaces(g.decimals, Decimal.ROUND_DOWN);
+      const grant = Decimal.min(cap, rawShare);
+      if (grant.gt(0)) {
+        g.add = g.add.plus(grant);
+        distributedThisPass = distributedThisPass.plus(grant);
+      }
+    }
+    pool = pool.minus(distributedThisPass);
+    if (distributedThisPass.lte(0)) break;
+  }
+
+  const items: PiggyDistributionItem[] = eligible
+    .filter((g) => g.add.gt(0))
+    .map((g) => ({
+      piggyId: g.id,
+      name: g.name,
+      currencyCode: g.code,
+      decimals: g.decimals,
+      currentAmount: g.current,
+      targetAmount: g.target,
+      remainingBefore: g.remaining,
+      addAmount: g.add.toDecimalPlaces(g.decimals),
+      newCurrentAmount: g.current.plus(g.add).toDecimalPlaces(g.decimals),
+    }));
+
+  const totalAllocated = items.reduce((s, i) => s.plus(i.addAmount), new Decimal(0));
+  const unallocatedRemainder = Decimal.max(0, surplus.minus(totalAllocated));
+
+  return { items, totalAllocated, unallocatedRemainder };
+}
+
+

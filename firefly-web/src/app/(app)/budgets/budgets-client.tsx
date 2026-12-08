@@ -28,6 +28,7 @@ import {
   analyzeUnbudgetedSpending,
   buildTargetedBudgetAssignmentPatch,
   computeBudgetPace,
+  computeBudgetRebalancePlan,
   computeMissingLimitSeeds,
   isBudgetRowOverspent,
   sortAndFilterBudgetRows,
@@ -48,6 +49,7 @@ import { ResourceIconBadge } from "@/components/resource-icon";
 import { BudgetConfigModal } from "@/components/budget-config-modal";
 import { BudgetAdjustModal } from "@/components/budget-adjust-modal";
 import { BudgetTransferModal } from "@/components/budget-transfer-modal";
+import { BudgetRebalanceModal } from "@/components/budget-rebalance-modal";
 import {
   Badge,
   Button,
@@ -136,6 +138,7 @@ export function BudgetsClient() {
     sourceId: string | null;
     destId: string | null;
   }>({ open: false, sourceId: null, destId: null });
+  const [rebalanceOpen, setRebalanceOpen] = useState(false);
   const [editingAvail, setEditingAvail] = useState(false);
   const [availAmount, setAvailAmount] = useState("");
 
@@ -607,6 +610,8 @@ export function BudgetsClient() {
     setConfigOpen(true);
   };
 
+  const rebalancePlan = useMemo(() => computeBudgetRebalancePlan(rows), [rows]);
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -614,6 +619,16 @@ export function BudgetsClient() {
         subtitle={`${range.start} → ${range.end}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {rebalancePlan.transfers.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setRebalanceOpen(true)}
+                title="Automatically rebalance overspent budgets from under-spent ones"
+              >
+                <Sparkles className="size-4 text-primary" aria-hidden /> Smart Rebalance
+              </Button>
+            )}
             <Button
               size="sm"
               variant="secondary"
@@ -1480,6 +1495,16 @@ export function BudgetsClient() {
         end={range.end}
         periodLabel={range.label}
       />
+
+      {rebalanceOpen && (
+        <BudgetRebalanceModal
+          open={rebalanceOpen}
+          onClose={() => setRebalanceOpen(false)}
+          plan={rebalancePlan}
+          rangeStart={range.start}
+          rangeEnd={range.end}
+        />
+      )}
     </div>
   );
 }

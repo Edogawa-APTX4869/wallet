@@ -33,14 +33,18 @@ import type {
   RulePayload,
   TransactionGroup,
 } from "@/lib/firefly/types";
-import { ASSET_LIKE, useAccounts, useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
+import Decimal from "decimal.js";
+import { ASSET_LIKE, useAccounts, useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
 import { pushRecentAccountId, resolveDefaultAccountForList } from "@/lib/recent-selections";
-import { cn, formatDate, isoDate, isoDateTimeWithOffset, isoTime, monthRange, parseAmount } from "@/lib/utils";
+import { isLiabilityAccount } from "@/lib/liability-actions";
+import { cn, formatDate, formatMoney, isoDate, isoDateTimeWithOffset, isoTime, monthRange, parseAmount } from "@/lib/utils";
 import {
   buildBillRulePayload,
   buildNewTransactionUrlForBill,
   buildQuickPaySplit,
+  computeSubscriptionBurnSummary,
+  detectUntrackedSubscriptions,
   findMatchingRuleForBill,
 } from "@/lib/bill-automation";
 import { ConfirmSheet } from "@/components/action-sheets";
@@ -165,6 +169,59 @@ export function RulesClient() {
 // 1. AUTOMATIC RULES & RULE GROUPS
 // ============================================================================
 
+interface RuleStarterTemplate {
+  id: string;
+  label: string;
+  title: string;
+  description: string;
+  triggers: Array<{ type: string; value: string; prohibited: boolean }>;
+  actions: Array<{ type: string; value: string }>;
+}
+
+const RULE_STARTER_TEMPLATES: RuleStarterTemplate[] = [
+  {
+    id: "merchant-category",
+    label: "Auto-categorize Merchant",
+    title: "Auto-categorize Coffee & Dining",
+    description: "Assign a category whenever the description matches a merchant keyword.",
+    triggers: [{ type: "description_contains", value: "Starbucks", prohibited: false }],
+    actions: [{ type: "set_category", value: "Dining" }],
+  },
+  {
+    id: "salary-deposit",
+    label: "Tag Salary Deposit",
+    title: "Auto-tag Salary Income",
+    description: "Tag incoming salary deposits automatically for reporting.",
+    triggers: [
+      { type: "transaction_type", value: "deposit", prohibited: false },
+      { type: "description_contains", value: "Salary", prohibited: false },
+    ],
+    actions: [{ type: "add_tag", value: "salary" }],
+  },
+  {
+    id: "large-withdrawal",
+    label: "Flag Large Expense",
+    title: "Flag Large Withdrawals for Review",
+    description: "Add a review tag on withdrawals above a threshold amount.",
+    triggers: [
+      { type: "transaction_type", value: "withdrawal", prohibited: false },
+      { type: "amount_more", value: "100", prohibited: false },
+    ],
+    actions: [{ type: "add_tag", value: "review" }],
+  },
+  {
+    id: "subscription-budget",
+    label: "Budget & Tag Subscription",
+    title: "Auto-tag & Budget Subscription",
+    description: "Tag recurring streaming or SaaS charges and attach a budget.",
+    triggers: [{ type: "description_contains", value: "Netflix", prohibited: false }],
+    actions: [
+      { type: "add_tag", value: "subscription" },
+      { type: "set_budget", value: "" },
+    ],
+  },
+];
+
 function RulesSection() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -184,6 +241,7 @@ function RulesSection() {
 
   const [showBuilder, setShowBuilder] = useState(false);
   const [editingRule, setEditingRule] = useState<Resource<Rule> | null>(null);
+  const [templateSeed, setTemplateSeed] = useState<RuleStarterTemplate | null>(null);
   const [newGroupTitle, setNewGroupTitle] = useState("");
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [previewResult, setPreviewResult] = useState<{ title: string; matches: Resource<TransactionGroup>[] } | null>(null);
@@ -193,6 +251,7 @@ function RulesSection() {
     () => {
       setShowBuilder(false);
       setEditingRule(null);
+      setTemplateSeed(null);
     },
     "rules-builder",
   );
@@ -331,12 +390,37 @@ function RulesSection() {
             size="sm"
             onClick={() => {
               setEditingRule(null);
+              setTemplateSeed(null);
               setShowBuilder(true);
             }}
           >
             <Plus className="size-4" aria-hidden /> New Rule
           </Button>
         </div>
+      </div>
+
+      {/* Quick Starter Templates */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-surface-2/40 px-3 py-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 font-medium text-muted">
+          <Sparkles className="size-3.5 text-primary" aria-hidden />
+          Quick templates:
+        </span>
+        {RULE_STARTER_TEMPLATES.map((tpl) => (
+          <button
+            key={tpl.id}
+            type="button"
+            data-compact-control="true"
+            onClick={() => {
+              setEditingRule(null);
+              setTemplateSeed(tpl);
+              setShowBuilder(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:border-primary/50 hover:bg-primary/5"
+          >
+            <Plus className="size-3 text-primary" aria-hidden />
+            {tpl.label}
+          </button>
+        ))}
       </div>
 
       {showNewGroup && (
@@ -372,8 +456,10 @@ function RulesSection() {
 
       {(showBuilder || editingRule) && (
         <RuleBuilderCard
+          key={editingRule?.id ?? templateSeed?.id ?? "new-rule"}
           groups={groups}
           initial={editingRule}
+          template={editingRule ? null : templateSeed}
           accounts={(accountsQ.data ?? []).map((a) => a.attributes.name)}
           categories={categoriesQ.data ?? []}
           budgets={(budgetsQ.data ?? []).map((b) => b.attributes.name)}
@@ -382,6 +468,7 @@ function RulesSection() {
           onClose={() => {
             setShowBuilder(false);
             setEditingRule(null);
+            setTemplateSeed(null);
           }}
         />
       )}
@@ -608,6 +695,7 @@ function RulesSection() {
 function RuleBuilderCard({
   groups,
   initial,
+  template,
   accounts,
   categories,
   budgets,
@@ -617,6 +705,7 @@ function RuleBuilderCard({
 }: {
   groups: Resource<RuleGroup>[];
   initial: Resource<Rule> | null;
+  template?: RuleStarterTemplate | null;
   accounts: string[];
   categories: Array<Resource<Category>>;
   budgets: string[];
@@ -628,8 +717,8 @@ function RuleBuilderCard({
   const toast = useToast();
   const initAttr = initial?.attributes;
 
-  const [title, setTitle] = useState(initAttr?.title ?? "");
-  const [description, setDescription] = useState(initAttr?.description ?? "");
+  const [title, setTitle] = useState(initAttr?.title ?? template?.title ?? "");
+  const [description, setDescription] = useState(initAttr?.description ?? template?.description ?? "");
   const [groupId, setGroupId] = useState(initAttr?.rule_group_id ?? String(groups[0]?.id ?? ""));
   const [groupTitle, setGroupTitle] = useState(groups.length === 0 ? "Default rules" : "");
   const [moment, setMoment] = useState<RuleMoment>(initAttr?.trigger ?? "store-journal");
@@ -640,13 +729,17 @@ function RuleBuilderCard({
   const [triggers, setTriggers] = useState<Array<{ type: string; value: string; prohibited: boolean }>>(
     initAttr?.triggers.length
       ? initAttr.triggers.map((t) => ({ type: t.type, value: t.value, prohibited: !!t.prohibited }))
-      : [{ type: "description_contains", value: "", prohibited: false }],
+      : template?.triggers.length
+        ? template.triggers.map((t) => ({ ...t }))
+        : [{ type: "description_contains", value: "", prohibited: false }],
   );
 
   const [actions, setActions] = useState<Array<{ type: string; value: string }>>(
     initAttr?.actions.length
       ? initAttr.actions.map((a) => ({ type: a.type, value: a.value ?? "" }))
-      : [{ type: "set_category", value: "" }],
+      : template?.actions.length
+        ? template.actions.map((a) => ({ ...a }))
+        : [{ type: "set_category", value: "" }],
   );
 
   const saveMut = useMutation({
@@ -1750,17 +1843,31 @@ function BillsSection() {
   const toast = useToast();
   const router = useRouter();
   const month = useMemo(() => monthRange(0), []);
+  const { todayIso, ninetyDaysAgoIso } = useMemo(() => {
+    const now = new Date();
+    const past = new Date(now);
+    past.setDate(past.getDate() - 90);
+    return { todayIso: isoDate(now), ninetyDaysAgoIso: isoDate(past) };
+  }, []);
+
   const billsQ = useQuery({ queryKey: ["bills", month.start, month.end], queryFn: () => api.bills(month.start, month.end) });
   const rulesQ = useQuery({ queryKey: ["rules"], queryFn: api.rules });
   const ruleGroupsQ = useQuery({ queryKey: ["rule-groups"], queryFn: api.ruleGroups });
   const categoriesQ = useQuery({ queryKey: ["categories-list"], queryFn: () => api.categories(), staleTime: 5 * 60_000 });
   const budgetsQ = useQuery({ queryKey: ["budgets-list"], queryFn: () => api.budgets(month.start, month.end), staleTime: 5 * 60_000 });
   const accountsQ = useAccounts("asset");
+  const allAccountsQ = useAccounts("all");
   const currenciesQ = useCurrencies();
   const primaryQ = usePrimaryCurrency();
+  const recentWithdrawalsQ = useQuery({
+    queryKey: ["bills-untracked-scan", ninetyDaysAgoIso, todayIso],
+    queryFn: () => api.transactionsInRange(ninetyDaysAgoIso, todayIso, "withdrawal"),
+    staleTime: 5 * 60_000,
+  });
 
   const [payingBill, setPayingBill] = useState<Resource<Bill> | null>(null);
   const [rulingBill, setRulingBill] = useState<Resource<Bill> | null>(null);
+  const [editingBill, setEditingBill] = useState<Resource<Bill> | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
   const [showNew, setShowNew] = useState(false);
@@ -1775,7 +1882,40 @@ function BillsSection() {
   const [matchKeyword, setMatchKeyword] = useState("");
 
   const enabledCurrencies = (currenciesQ.data ?? []).filter((c) => c.attributes.enabled !== false);
-  const selectedCode = code || primaryQ.data?.code || enabledCurrencies[0]?.attributes.code || "BHD";
+  const primaryCode = primaryQ.data?.code || enabledCurrencies[0]?.attributes.code || "BHD";
+  const primaryDecimals = primaryQ.data?.decimal_places ?? 2;
+  const selectedCode = code || primaryCode;
+
+  const billCurrencyCodes = useMemo(
+    () => (billsQ.data ?? []).map((b) => b.attributes.currency_code).filter((c): c is string => Boolean(c)),
+    [billsQ.data],
+  );
+  const ratesQ = useRatesToPrimary(billCurrencyCodes, todayIso);
+
+  const burnSummary = useMemo(() => {
+    const rates = ratesQ.data ?? {};
+    return computeSubscriptionBurnSummary({
+      bills: billsQ.data ?? [],
+      toPrimary: (amount, curCode) => {
+        const val = new Decimal(amount || 0);
+        if (!curCode || curCode === primaryCode) return val;
+        const r = rates[curCode];
+        return r ? val.mul(r.rate) : val;
+      },
+    });
+  }, [billsQ.data, ratesQ.data, primaryCode]);
+
+  const untrackedCandidates = useMemo(() => {
+    const liabilityIds = new Set(
+      (allAccountsQ.data ?? []).filter((a) => isLiabilityAccount(a)).map((a) => String(a.id)),
+    );
+    return detectUntrackedSubscriptions({
+      groups: recentWithdrawalsQ.data ?? [],
+      existingBills: billsQ.data ?? [],
+      liabilityAccountIds: liabilityIds,
+      maxItems: 6,
+    });
+  }, [recentWithdrawalsQ.data, billsQ.data, allAccountsQ.data]);
 
   const createMut = useMutation({
     mutationFn: async () => {
@@ -1854,6 +1994,43 @@ function BillsSection() {
         </Button>
       </div>
 
+      {/* Subscription Burn KPI Strip */}
+      {items.length > 0 && (
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-xl border border-border/80 bg-surface p-3 shadow-2xs">
+            <p className="text-[11px] font-medium text-muted">Monthly Burn</p>
+            <p className="mt-0.5 text-base font-bold tabular">
+              {formatMoney(burnSummary.monthlyTotal.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+            </p>
+            <p className="text-[11px] text-muted">
+              {burnSummary.activeCount} active
+              {burnSummary.pausedCount > 0 ? ` · ${burnSummary.pausedCount} paused` : ""}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-surface p-3 shadow-2xs">
+            <p className="text-[11px] font-medium text-muted">Annualized Total</p>
+            <p className="mt-0.5 text-base font-bold tabular">
+              {formatMoney(burnSummary.annualTotal.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+            </p>
+            <p className="text-[11px] text-muted">Normalized 12-month cost</p>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-surface p-3 shadow-2xs">
+            <p className="text-[11px] font-medium text-muted">Paid This Period</p>
+            <p className="mt-0.5 text-base font-bold tabular text-success">
+              {formatMoney(burnSummary.paidThisPeriod.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+            </p>
+            <p className="text-[11px] text-muted">{burnSummary.paidCount} paid</p>
+          </div>
+          <div className="rounded-xl border border-border/80 bg-surface p-3 shadow-2xs">
+            <p className="text-[11px] font-medium text-muted">Remaining Due</p>
+            <p className="mt-0.5 text-base font-bold tabular text-amber-600 dark:text-amber-400">
+              {formatMoney(burnSummary.remainingThisPeriod.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+            </p>
+            <p className="text-[11px] text-muted">{burnSummary.unpaidCount} upcoming</p>
+          </div>
+        </div>
+      )}
+
       {showNew && (
         <Card>
           <form
@@ -1929,6 +2106,63 @@ function BillsSection() {
         </Card>
       )}
 
+      {/* Untracked Recurring Charges Discovery */}
+      {untrackedCandidates.length > 0 && (
+        <Card className="border-primary/25 bg-primary/[0.03]">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-4 text-primary" aria-hidden />
+              <div>
+                <h3 className="text-sm font-semibold">Untracked Recurring Charges Detected</h3>
+                <p className="text-xs text-muted">
+                  Repeating withdrawals found in your last 90 days that aren&apos;t tracked as bills yet
+                </p>
+              </div>
+            </div>
+            <Badge tone="neutral">{untrackedCandidates.length} found</Badge>
+          </div>
+          <ul className="divide-y divide-border/70">
+            {untrackedCandidates.map((cand) => (
+              <li
+                key={`${cand.payee}-${cand.currencyCode}`}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-sm font-semibold">{cand.payee}</span>
+                    <Badge tone="neutral">{cand.inferredFreq}</Badge>
+                    <span className="text-xs text-muted">{cand.occurrences} charges</span>
+                  </div>
+                  <p className="text-xs text-muted">
+                    Avg{" "}
+                    <span className="font-mono font-medium text-fg">
+                      {formatMoney(cand.avgAmount.toFixed(cand.decimals), cand.currencyCode, cand.decimals)}
+                    </span>{" "}
+                    · Last charged {formatDate(cand.lastDate)}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setName(cand.payee);
+                    setMinAmt(cand.minAmount.toFixed(cand.decimals));
+                    setMaxAmt(cand.maxAmount.toFixed(cand.decimals));
+                    setCode(cand.currencyCode);
+                    setFreq(cand.inferredFreq);
+                    setDate(cand.lastDate || isoDate());
+                    setMatchKeyword(cand.payee);
+                    setShowNew(true);
+                  }}
+                >
+                  <Plus className="size-3.5" aria-hidden /> Track as Bill
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <ErrorBox error={billsQ.error} />
 
       <Card>
@@ -1963,22 +2197,30 @@ function BillsSection() {
           <ul className="divide-y divide-border">
             {items.map((b: Resource<Bill>) => {
               const a = b.attributes;
+              const isPaused = a.active === false;
               const paidThisPeriod = (a.paid_dates?.length ?? 0) > 0;
               const matchingRule = findMatchingRuleForBill(rulesList, a.name);
 
               return (
                 <li
                   key={b.id}
-                  className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between transition-colors hover:bg-surface-2/40 -mx-4 px-4 rounded-xl"
+                  className={cn(
+                    "flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between transition-colors hover:bg-surface-2/40 -mx-4 px-4 rounded-xl",
+                    isPaused && "opacity-70",
+                  )}
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <ResourceIconBadge entityType="bill" entityId={b.id} defaultIcon="Sparkles" />
                     <div className="flex flex-col gap-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-base truncate">{a.name}</span>
-                        <Badge tone={paidThisPeriod ? "success" : "warning"}>
-                          {paidThisPeriod ? "Paid this period" : "Unpaid / Upcoming"}
-                        </Badge>
+                        {isPaused ? (
+                          <Badge tone="neutral">Paused</Badge>
+                        ) : (
+                          <Badge tone={paidThisPeriod ? "success" : "warning"}>
+                            {paidThisPeriod ? "Paid this period" : "Unpaid / Upcoming"}
+                          </Badge>
+                        )}
                         <Badge tone="neutral">{a.repeat_freq}</Badge>
                         {matchingRule ? (
                           <span
@@ -2012,7 +2254,7 @@ function BillsSection() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
                         onClick={() => {
@@ -2041,6 +2283,16 @@ function BillsSection() {
                       >
                         <Wand2 className="size-4 text-primary" />
                         {matchingRule ? "Edit Rule" : "Auto-Rule"}
+                      </Button>
+
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setEditingBill(b)}
+                        aria-label={`Edit ${a.name}`}
+                        className="min-h-[38px] min-w-[38px]"
+                      >
+                        <Pencil className="size-4" />
                       </Button>
 
                       <Button
@@ -2085,6 +2337,16 @@ function BillsSection() {
         />
       )}
 
+      {/* Edit / Pause Bill Modal */}
+      {editingBill && (
+        <EditBillModal
+          key={editingBill.id}
+          bill={editingBill}
+          currencies={enabledCurrencies}
+          onClose={() => setEditingBill(null)}
+        />
+      )}
+
       <ConfirmSheet
         open={pendingDelete !== null}
         onClose={() => setPendingDelete(null)}
@@ -2098,5 +2360,142 @@ function BillsSection() {
         loading={delMut.isPending}
       />
     </div>
+  );
+}
+
+function EditBillModal({
+  bill,
+  currencies,
+  onClose,
+}: {
+  bill: Resource<Bill>;
+  currencies: NonNullable<ReturnType<typeof useCurrencies>["data"]>;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const a = bill.attributes;
+
+  const [name, setName] = useState(a.name ?? "");
+  const [minAmt, setMinAmt] = useState(a.amount_min ?? "");
+  const [maxAmt, setMaxAmt] = useState(a.amount_max ?? a.amount_min ?? "");
+  const [code, setCode] = useState(a.currency_code ?? currencies[0]?.attributes.code ?? "BHD");
+  const [freq, setFreq] = useState<Bill["repeat_freq"]>(a.repeat_freq ?? "monthly");
+  const [skip, setSkip] = useState(String(a.skip ?? 0));
+  const [date, setDate] = useState((a.date ?? isoDate()).slice(0, 10));
+  const [active, setActive] = useState(a.active !== false);
+  const [notes, setNotes] = useState(a.notes ?? "");
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      const min = parseAmount(minAmt);
+      const max = parseAmount(maxAmt || minAmt);
+      if (!name.trim() || !min || !max) throw new Error("Enter bill name and expected amount.");
+      return api.updateBill(bill.id, {
+        name: name.trim(),
+        amount_min: min,
+        amount_max: max,
+        currency_code: code,
+        date,
+        repeat_freq: freq,
+        skip: Math.max(0, Number.parseInt(skip, 10) || 0),
+        active,
+        notes: notes.trim() || null,
+      });
+    },
+    onSuccess: () => {
+      toast("Bill updated", "success");
+      qc.invalidateQueries({ queryKey: ["bills"] });
+      onClose();
+    },
+    onError: (e) => toast((e as Error).message, "error"),
+  });
+
+  return (
+    <ModalSheet
+      open
+      onClose={onClose}
+      title={`Edit “${a.name}”`}
+      subtitle="Update expected amount, cadence, or pause tracking without deleting history."
+      maxWidth="max-w-lg"
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveMut.mutate();
+        }}
+        className="flex flex-col gap-3"
+      >
+        <Field label="Bill name">
+          {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} required />}
+        </Field>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Min amount">
+            {(id) => <Input id={id} inputMode="decimal" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} required />}
+          </Field>
+          <Field label="Max amount">
+            {(id) => <Input id={id} inputMode="decimal" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} />}
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Currency">
+            {(id) => (
+              <Select id={id} value={code} onChange={(e) => setCode(e.target.value)}>
+                {currencies.map((c) => (
+                  <option key={c.id} value={c.attributes.code}>
+                    {c.attributes.code} · {c.attributes.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Repeat frequency">
+            {(id) => (
+              <Select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Bill["repeat_freq"])}>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="half-year">Every 6 months</option>
+                <option value="yearly">Yearly</option>
+              </Select>
+            )}
+          </Field>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Bill date">
+            {(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />}
+          </Field>
+          <Field label="Skip periods" hint="0 = every period">
+            {(id) => <Input id={id} type="number" min={0} max={12} value={skip} onChange={(e) => setSkip(e.target.value)} />}
+          </Field>
+        </div>
+
+        <Field label="Notes (optional)">
+          {(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Account number, renewal details..." />}
+        </Field>
+
+        <label className="flex items-center gap-2 rounded-xl border border-border/80 bg-surface-2/50 px-3 py-2.5 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+            className="size-4"
+          />
+          Active (uncheck to pause tracking &amp; exclude from monthly burn)
+        </label>
+
+        <div className="mt-1 flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={saveMut.isPending}>
+            Save changes
+          </Button>
+        </div>
+      </form>
+    </ModalSheet>
   );
 }

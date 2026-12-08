@@ -645,6 +645,20 @@ export const api = {
     active?: boolean;
     notes?: string;
   }) => ff.post<SingleResponse<Bill>>("bills", payload),
+  updateBill: (
+    id: string,
+    payload: {
+      name: string;
+      amount_min: string;
+      amount_max: string;
+      currency_code?: string;
+      date: string;
+      repeat_freq: Bill["repeat_freq"];
+      skip?: number;
+      active?: boolean;
+      notes?: string | null;
+    },
+  ) => ff.put<SingleResponse<Bill>>(`bills/${encodeURIComponent(id)}`, payload),
   deleteBill: (id: string) => ff.del(`bills/${id}`),
 
   // ---------- Server Configuration, Currencies & Webhooks ----------

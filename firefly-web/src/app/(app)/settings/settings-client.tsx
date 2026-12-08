@@ -78,6 +78,7 @@ import {
 import { useToast } from "@/components/providers";
 import { useTheme } from "@/components/theme-provider";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
+import { CompanionBackupCard } from "@/components/companion-backup-card";
 
 const CONFIG_LABELS: Record<string, { label: string; desc: string }> = {
   "configuration.enable_exchange_rates": {
@@ -729,6 +730,8 @@ export function SettingsClient() {
 
       {/* Privacy Mode & Display */}
       <PrivacySettingsCard />
+
+      <CompanionBackupCard dashboardPrefs={dashboardPrefsQ.data} />
 
       {/* Liability & Loan Categories Mapping */}
       <Card id="liability-categories" className="scroll-mt-6 flex flex-col gap-4">

@@ -29,9 +29,12 @@ import { AccountPicker } from "@/components/account-picker";
 import { CategoryCascadeSelect } from "@/components/category-cascade";
 import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
+import { CsvImportModal } from "@/components/csv-import-modal";
+import { QuickAssignModal } from "@/components/quick-assign-modal";
 import { TransactionRow } from "@/components/transaction-row";
 import { TransactionsBulkBar } from "@/components/transactions-bulk-bar";
 import { PromptSheet } from "@/components/action-sheets";
+import { loadLocalCategoryBudgetMap } from "@/lib/category-budget-links";
 import { useUndoableDeleteTransaction } from "@/lib/use-undoable-delete";
 import {
   buildTransactionsCsv,
@@ -41,7 +44,7 @@ import {
   upsertView,
   type SavedView,
 } from "@/lib/transaction-tools";
-import { Bookmark, CheckSquare, Download } from "lucide-react";
+import { Bookmark, CheckSquare, Download, Upload } from "lucide-react";
 import {
   Badge,
   Button,
@@ -655,6 +658,8 @@ export function TransactionsClient() {
   };
   const [sortBy, setSortBy] = useState<TransactionSortOption>("date_desc");
   const [editingGroup, setEditingGroup] = useState<Resource<TransactionGroup> | null>(null);
+  const [importCsvOpen, setImportCsvOpen] = useState(false);
+  const [quickAssignGroup, setQuickAssignGroup] = useState<Resource<TransactionGroup> | null>(null);
   const [chatbarDockOpen, setChatbarDockOpen] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -964,6 +969,14 @@ export function TransactionsClient() {
               title="Export all matching filtered transactions to CSV"
             >
               <Download className="size-4" aria-hidden /> <span>CSV</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setImportCsvOpen(true)}
+              title="Import transactions from a bank statement CSV"
+            >
+              <Upload className="size-4" aria-hidden /> <span>Import</span>
             </Button>
             {hasActiveFilters && (
               <Button
@@ -1810,6 +1823,7 @@ export function TransactionsClient() {
                       group={g}
                       perspectiveAccountId={perspectiveAccountId}
                       onEdit={(item) => setEditingGroup(item)}
+                      onQuickAssign={(item) => setQuickAssignGroup(item)}
                       onDelete={(id) => scheduleDelete(id)}
                       selectable={selectMode}
                       selected={selectedIds.has(g.id)}
@@ -1872,10 +1886,11 @@ export function TransactionsClient() {
                             perspectiveAccountId={perspectiveAccountId}
                             compactDate
                             onEdit={(item) => setEditingGroup(item)}
+                            onQuickAssign={(item) => setQuickAssignGroup(item)}
                             onDelete={(id) => scheduleDelete(id)}
-                      selectable={selectMode}
-                      selected={selectedIds.has(g.id)}
-                      onToggleSelect={toggleSelect}
+                            selectable={selectMode}
+                            selected={selectedIds.has(g.id)}
+                            onToggleSelect={toggleSelect}
                           />
                         ))}
                       </ul>
@@ -1934,6 +1949,23 @@ export function TransactionsClient() {
           onClose={() => setEditingGroup(null)}
         />
       )}
+
+      <CsvImportModal
+        open={importCsvOpen}
+        onClose={() => setImportCsvOpen(false)}
+        accounts={assetAccounts}
+        recentGroups={sortedGroups}
+        defaultAccountId={perspectiveAccountId || assetAccounts[0]?.id}
+      />
+
+      <QuickAssignModal
+        key={quickAssignGroup?.id ?? "quick-assign"}
+        group={quickAssignGroup}
+        onClose={() => setQuickAssignGroup(null)}
+        categories={categoriesQ.data ?? []}
+        budgets={budgetsQ.data ?? []}
+        categoryBudgetMap={loadLocalCategoryBudgetMap()}
+      />
 
       <PromptSheet
         open={saveViewOpen}

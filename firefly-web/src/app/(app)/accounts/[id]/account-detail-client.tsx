@@ -27,6 +27,7 @@ import {
   Plus,
   Receipt,
   RotateCcw,
+  Scale,
   Search,
   Sparkles,
   TrendingDown,
@@ -57,6 +58,7 @@ import { CategoryCascadeSelect } from "@/components/category-cascade";
 import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { EditAccountModal } from "@/components/edit-account-modal";
 import { ForgiveLoanModal } from "@/components/forgive-loan-modal";
+import { ReconcileAccountModal } from "@/components/reconcile-account-modal";
 import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 
@@ -721,6 +723,7 @@ export function AccountDetailClient({ id }: { id: string }) {
   const filterDomId = useId();
   const [editing, setEditing] = useState(false);
   const [forgiveOpen, setForgiveOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Resource<TransactionGroup> | null>(null);
   const [txFilters, setTxFilters] = useState<AccountTxFilters>(EMPTY_ACCOUNT_TX_FILTERS);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
@@ -1137,6 +1140,16 @@ export function AccountDetailClient({ id }: { id: string }) {
               >
                 <Pencil className="size-4" aria-hidden /> Edit
               </Button>
+              {accQ.data && !isLiabilityAccount(accQ.data) && a.active !== false && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setReconcileOpen(true)}
+                  title="Reconcile balance with bank statement"
+                >
+                  <Scale className="size-4" aria-hidden /> Reconcile
+                </Button>
+              )}
               <Link href={buildContextualNewTxHref("transfer", id)}>
                 <Button variant="secondary" size="sm">
                   <ArrowLeftRight className="size-4" aria-hidden /> Transfer
@@ -2209,6 +2222,14 @@ export function AccountDetailClient({ id }: { id: string }) {
         account={accQ.data ?? null}
         onClose={() => setForgiveOpen(false)}
       />
+
+      {accQ.data && reconcileOpen && (
+        <ReconcileAccountModal
+          open={reconcileOpen}
+          account={accQ.data}
+          onClose={() => setReconcileOpen(false)}
+        />
+      )}
 
       {editingTx && (
         <EditTransactionModal

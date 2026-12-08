@@ -847,3 +847,109 @@ export function splitFixedVsDiscretionarySpend(params: {
     discretionaryCount,
   };
 }
+
+export interface BudgetRebalanceTransfer {
+  id: string;
+  fromBudgetId: string;
+  fromBudgetName: string;
+  fromLimitId: string | null;
+  fromOldLimit: Decimal;
+  fromNewLimit: Decimal;
+  toBudgetId: string;
+  toBudgetName: string;
+  toLimitId: string | null;
+  toOldLimit: Decimal;
+  toNewLimit: Decimal;
+  amount: Decimal;
+  currencyCode: string;
+  decimals: number;
+}
+
+export interface BudgetRebalancePlan {
+  transfers: BudgetRebalanceTransfer[];
+  overspentCount: number;
+  totalDeficit: Decimal;
+  totalCovered: Decimal;
+  remainingDeficit: Decimal;
+}
+
+/**
+ * Generates an automatic same-currency limit rebalance plan pairing overspent active budgets
+ * (`limit > 0 && left < 0`) with under-spent donor budgets (`limit > 0 && left > 0`, largest cushion first).
+ */
+export function computeBudgetRebalancePlan(rows: BudgetPeriodRow[]): BudgetRebalancePlan {
+  const deficits = rows
+    .filter((r) => r.active !== false && r.limit.gt(0) && r.left.lt(0))
+    .map((r) => ({
+      row: r,
+      code: (r.code || "USD").trim().toUpperCase(),
+      decimals: r.decimals ?? 2,
+      needed: r.left.abs(),
+      currentLimit: r.limit,
+    }))
+    .sort((a, b) => b.needed.comparedTo(a.needed));
+
+  const donors = rows
+    .filter((r) => r.active !== false && r.limit.gt(0) && r.left.gt(0))
+    .map((r) => ({
+      row: r,
+      code: (r.code || "USD").trim().toUpperCase(),
+      decimals: r.decimals ?? 2,
+      surplus: r.left,
+      currentLimit: r.limit,
+    }))
+    .sort((a, b) => b.surplus.comparedTo(a.surplus));
+
+  const totalDeficit = deficits.reduce((s, d) => s.plus(d.needed), new Decimal(0));
+  const transfers: BudgetRebalanceTransfer[] = [];
+  let totalCovered = new Decimal(0);
+
+  for (const def of deficits) {
+    let stillNeeded = def.needed;
+    const matchingDonors = donors.filter((d) => d.code === def.code && d.surplus.gt(0));
+    matchingDonors.sort((a, b) => b.surplus.comparedTo(a.surplus));
+
+    for (const donor of matchingDonors) {
+      if (stillNeeded.lte(0)) break;
+      const move = Decimal.min(stillNeeded, donor.surplus).toDecimalPlaces(def.decimals);
+      if (move.lte(0)) continue;
+
+      const fromOld = donor.currentLimit;
+      const fromNew = fromOld.minus(move).toDecimalPlaces(def.decimals);
+      const toOld = def.currentLimit;
+      const toNew = toOld.plus(move).toDecimalPlaces(def.decimals);
+
+      donor.surplus = donor.surplus.minus(move);
+      donor.currentLimit = fromNew;
+      def.currentLimit = toNew;
+      stillNeeded = stillNeeded.minus(move);
+      totalCovered = totalCovered.plus(move);
+
+      transfers.push({
+        id: `${donor.row.id}->${def.row.id}`,
+        fromBudgetId: donor.row.id,
+        fromBudgetName: donor.row.name,
+        fromLimitId: donor.row.limitId ?? null,
+        fromOldLimit: fromOld,
+        fromNewLimit: fromNew,
+        toBudgetId: def.row.id,
+        toBudgetName: def.row.name,
+        toLimitId: def.row.limitId ?? null,
+        toOldLimit: toOld,
+        toNewLimit: toNew,
+        amount: move,
+        currencyCode: def.code,
+        decimals: def.decimals,
+      });
+    }
+  }
+
+  return {
+    transfers,
+    overspentCount: deficits.length,
+    totalDeficit,
+    totalCovered,
+    remainingDeficit: Decimal.max(0, totalDeficit.minus(totalCovered)),
+  };
+}
+

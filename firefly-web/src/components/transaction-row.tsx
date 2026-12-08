@@ -233,6 +233,7 @@ export function TransactionRow({
   compactDate = false,
   onEdit,
   onDelete,
+  onQuickAssign,
   selectable = false,
   selected = false,
   onToggleSelect,
@@ -245,6 +246,7 @@ export function TransactionRow({
   compactDate?: boolean;
   onEdit?: (group: Resource<TransactionGroup>) => void;
   onDelete?: (id: string) => void;
+  onQuickAssign?: (group: Resource<TransactionGroup>) => void;
   selectable?: boolean;
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
@@ -473,7 +475,7 @@ export function TransactionRow({
               {first.destination_name}
             </Link>
           </span>
-          {first.category_name && (
+          {first.category_name ? (
             <>
               <span aria-hidden>·</span>
               <Link
@@ -483,8 +485,28 @@ export function TransactionRow({
                 {first.category_name.replace(/\s*:\s*/g, " › ")}
               </Link>
             </>
+          ) : (
+            onQuickAssign &&
+            !isOfflinePending &&
+            (first.type === "withdrawal" || first.type === "deposit") && (
+              <>
+                <span aria-hidden>·</span>
+                <button
+                  type="button"
+                  data-compact-control="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onQuickAssign(group);
+                  }}
+                  className="rounded-md border border-dashed border-border px-1.5 py-0.25 text-[10px] sm:text-[11px] font-medium text-muted hover:border-primary/50 hover:bg-primary-soft/50 hover:text-primary transition-colors cursor-pointer"
+                  title="Quick-assign category or budget"
+                >
+                  + Categorize
+                </button>
+              </>
+            )
           )}
-          {first.budget_name && (
+          {first.budget_name ? (
             <Link
               href={
                 first.budget_id
@@ -495,6 +517,24 @@ export function TransactionRow({
             >
               {first.budget_name}
             </Link>
+          ) : (
+            onQuickAssign &&
+            !isOfflinePending &&
+            first.type === "withdrawal" &&
+            Boolean(first.category_name) && (
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickAssign(group);
+                }}
+                className="rounded-md border border-dashed border-border px-1.5 py-0.25 text-[10px] sm:text-[11px] font-medium text-muted hover:border-primary/50 hover:bg-primary-soft/50 hover:text-primary transition-colors cursor-pointer"
+                title="Quick-assign budget"
+              >
+                + Budget
+              </button>
+            )
           )}
           {first.bill_name && (
             <span className="rounded-md bg-warning-soft/70 px-1.5 py-0.25 text-[10px] font-medium text-warning">
