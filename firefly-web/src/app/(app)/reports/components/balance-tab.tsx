@@ -575,7 +575,8 @@ export function BalanceTab({
                   strokeWidth={2.5}
                   fill="url(#balanceTrendGrad)"
                   isAnimationActive
-                  animationDuration={800}
+                  animationDuration={600}
+                  animationEasing="ease-out"
                 />
               </AreaChart>
             </ResponsiveContainer>

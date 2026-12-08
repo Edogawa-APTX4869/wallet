@@ -199,7 +199,7 @@ export function MobileFilterDock({
 
         {/* Expandable Preset Carousel & Custom Range Inputs */}
         {expanded && (
-          <div className="mt-3 flex flex-col gap-2.5 border-t border-border pt-2.5 animate-in fade-in slide-in-from-top-1">
+          <div className="mt-3 flex flex-col gap-2.5 border-t border-border pt-2.5 popover-in">
             {/* Presets Horizontal Scroll Carousel */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
               {MOBILE_PRIMARY_PRESETS.map((p) => {

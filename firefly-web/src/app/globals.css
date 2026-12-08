@@ -19,6 +19,8 @@
   --bg: light-dark(oklch(0.985 0.004 260), oklch(0.17 0.015 265));
   --surface: light-dark(oklch(1 0 0), oklch(0.215 0.018 265));
   --surface-2: light-dark(oklch(0.965 0.006 260), oklch(0.26 0.02 265));
+  --surface-3: light-dark(oklch(0.935 0.008 260), oklch(0.305 0.022 265));
+  --chart-budgeted: light-dark(oklch(0.78 0.03 260), oklch(0.44 0.03 265));
   --border: light-dark(oklch(0.91 0.008 260), oklch(0.32 0.02 265));
   --fg: light-dark(oklch(0.22 0.02 265), oklch(0.95 0.008 260));
   --muted: light-dark(oklch(0.52 0.02 265), oklch(0.7 0.015 260));
@@ -41,6 +43,7 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-border: var(--border);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
@@ -216,36 +219,38 @@ dialog.sheet::backdrop {
 }
 
 /* Universal tactile click & tap micro-feedback across all interactive controls */
-@media (prefers-reduced-motion: no-preference) {
-  button:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]),
-  [role="tab"]:not([aria-disabled="true"]),
-  [role="option"]:not([aria-disabled="true"]),
-  [role="menuitem"]:not([aria-disabled="true"]),
-  [role="radio"]:not([aria-disabled="true"]),
-  .interactive-tap,
-  .interactive-row,
-  .interactive-chip,
-  .interactive-card {
-    transition: transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
-                background-color 150ms ease,
-                border-color 150ms ease,
-                box-shadow 150ms ease,
-                opacity 150ms ease;
-  }
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    button:not(:disabled),
+    [role="button"]:not([aria-disabled="true"]),
+    [role="tab"]:not([aria-disabled="true"]),
+    [role="option"]:not([aria-disabled="true"]),
+    [role="menuitem"]:not([aria-disabled="true"]),
+    [role="radio"]:not([aria-disabled="true"]),
+    .interactive-tap,
+    .interactive-row,
+    .interactive-chip,
+    .interactive-card {
+      transition: transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+                  background-color 150ms ease,
+                  border-color 150ms ease,
+                  box-shadow 150ms ease,
+                  opacity 150ms ease;
+    }
 
-  button:active:not(:disabled),
-  [role="button"]:active:not([aria-disabled="true"]),
-  [role="tab"]:active:not([aria-disabled="true"]),
-  [role="option"]:active:not([aria-disabled="true"]),
-  [role="menuitem"]:active:not([aria-disabled="true"]),
-  [role="radio"]:active:not([aria-disabled="true"]),
-  .interactive-tap:active,
-  .interactive-row:active,
-  .interactive-chip:active,
-  .interactive-card:active {
-    transform: scale(0.97);
-    transition-duration: 75ms;
+    button:active:not(:disabled),
+    [role="button"]:active:not([aria-disabled="true"]),
+    [role="tab"]:active:not([aria-disabled="true"]),
+    [role="option"]:active:not([aria-disabled="true"]),
+    [role="menuitem"]:active:not([aria-disabled="true"]),
+    [role="radio"]:active:not([aria-disabled="true"]),
+    .interactive-tap:active,
+    .interactive-row:active,
+    .interactive-chip:active,
+    .interactive-card:active {
+      transform: scale(0.97);
+      transition-duration: 75ms;
+    }
   }
 }
 
@@ -262,8 +267,7 @@ dialog.sheet::backdrop {
 }
 
 .animate-tab-enter {
-  animation: tab-content-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+  animation: tab-content-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Voice pulse wave animation for Ramble AI */
@@ -285,37 +289,36 @@ dialog.sheet::backdrop {
   animation: voice-ripple 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
-/* Selection Pop Spring Animation */
+/* Selection & Dialog Pop Spring Animation */
 @keyframes pop-in {
   0% {
-    transform: scale(0);
+    transform: scale3d(0.92, 0.92, 1);
     opacity: 0;
   }
   70% {
-    transform: scale(1.2);
+    transform: scale3d(1.015, 1.015, 1);
     opacity: 1;
   }
   100% {
-    transform: scale(1);
+    transform: scale3d(1, 1, 1);
     opacity: 1;
   }
 }
 @keyframes pop-out {
   0% {
-    transform: scale(1);
+    transform: scale3d(1, 1, 1);
     opacity: 1;
   }
   100% {
-    transform: scale(0.92);
+    transform: scale3d(0.94, 0.94, 1);
     opacity: 0;
   }
 }
 .animate-pop-in {
-  animation: pop-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: pop-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .animate-pop-out {
-  animation: pop-out 180ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
-  will-change: transform, opacity;
+  animation: pop-out 160ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -323,13 +326,13 @@ dialog.sheet::backdrop {
     navigation: auto;
   }
   ::view-transition-old(root) {
-    animation: 160ms cubic-bezier(0.4, 0, 1, 1) both view-fade-out;
+    animation: 150ms cubic-bezier(0.4, 0, 1, 1) both view-fade-out;
   }
   ::view-transition-new(root) {
     animation: 200ms cubic-bezier(0.16, 1, 0.3, 1) both page-enter;
   }
   ::view-transition-old(page-content) {
-    animation: 160ms cubic-bezier(0.4, 0, 1, 1) both view-fade-out;
+    animation: 150ms cubic-bezier(0.4, 0, 1, 1) both view-fade-out;
   }
   ::view-transition-new(page-content) {
     animation: 200ms cubic-bezier(0.16, 1, 0.3, 1) both page-enter;
@@ -344,68 +347,73 @@ dialog.sheet::backdrop {
   }
 
   .fade-in {
-    animation: fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .sheet-up {
-    animation: sheet-up 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: sheet-up 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .sheet-down {
-    animation: sheet-down 200ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    animation: sheet-down 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
   }
   .drawer-slide-in {
-    animation: drawer-slide-in 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: drawer-slide-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .drawer-slide-out {
-    animation: drawer-slide-out 220ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    animation: drawer-slide-out 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
   }
   .drawer-backdrop-in {
-    animation: drawer-backdrop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: drawer-backdrop-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .drawer-backdrop-out {
-    animation: drawer-backdrop-out 200ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    animation: drawer-backdrop-out 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
   }
 
   /* Speed Dial FAB Staggered Pill Pop Animations */
   .fab-pill-in {
-    animation: fab-pill-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
-    will-change: transform, opacity;
+    animation: fab-pill-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .fab-pill-out {
     animation: fab-pill-out 180ms cubic-bezier(0.4, 0, 0.2, 1) both;
-    will-change: transform, opacity;
   }
 
   /* Popover / Dropdown Menu Fluid Enter */
   .popover-in {
     animation: popover-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
-    will-change: transform, opacity;
   }
 
   /* Page / Route Change Smooth Screen Transitions */
   .page-enter {
-    animation: page-enter 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: page-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   @keyframes fade-in {
     from {
       opacity: 0;
-      transform: translateY(4px);
+      transform: translate3d(0, 4px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
     }
   }
   @keyframes sheet-up {
     from {
       opacity: 0;
-      transform: translateY(16px);
+      transform: translate3d(0, 16px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
     }
   }
   @keyframes sheet-down {
     from {
       opacity: 1;
-      transform: translateY(0);
+      transform: translate3d(0, 0, 0);
     }
     to {
       opacity: 0;
-      transform: translateY(16px);
+      transform: translate3d(0, 16px, 0);
     }
   }
   @keyframes drawer-slide-in {
@@ -644,16 +652,16 @@ html.is-dashboard-dragging {
 @keyframes placeholder-enter {
   0% {
     opacity: 0;
-    transform: scale(0.98);
+    transform: scale3d(0.98, 0.98, 1);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
+    transform: scale3d(1, 1, 1);
   }
 }
 
 .animate-placeholder-enter {
-  animation: placeholder-enter 150ms ease-out forwards;
+  animation: placeholder-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 :where(.dark) .widget-card-dragging {
@@ -727,12 +735,10 @@ html.is-dashboard-dragging {
 
 .animate-swipe-next {
   animation: swipe-view-enter-next 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
 }
 
 .animate-swipe-prev {
   animation: swipe-view-enter-prev 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
 }
 
 .swipeable-card.is-rubber-banding {

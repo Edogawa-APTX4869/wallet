@@ -553,6 +553,7 @@ export function DebtTab({
                     }}
                   />
                   <Tooltip
+                    cursor={{ stroke: "var(--primary)", strokeWidth: 1.5, strokeDasharray: "3 3" }}
                     content={
                       <PayoffTooltip
                         primaryCode={primaryCode}
@@ -560,7 +561,7 @@ export function DebtTab({
                       />
                     }
                   />
-                  <Legend wrapperStyle={{ fontSize: 12, paddingBottom: 4 }} />
+                  <Legend iconType="plainline" wrapperStyle={{ fontSize: 12, paddingBottom: 4 }} />
                   {extraMonthly > 0 && (
                     <Area
                       type="monotone"

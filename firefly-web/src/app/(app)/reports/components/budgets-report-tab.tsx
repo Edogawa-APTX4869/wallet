@@ -555,6 +555,7 @@ export function BudgetsReportTab({
                   }}
                 />
                 <Tooltip
+                  cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
                   content={
                     <BudgetComparisonTooltip
                       primaryCode={primaryCode}
@@ -562,13 +563,23 @@ export function BudgetsReportTab({
                     />
                   }
                 />
-                <Legend wrapperStyle={{ fontSize: 12, paddingBottom: 8 }} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12, paddingBottom: 8 }} />
                 <Bar
                   dataKey="Budgeted"
-                  fill="color-mix(in srgb, var(--primary) 30%, var(--surface-3))"
+                  fill="var(--chart-budgeted)"
                   radius={[6, 6, 0, 0]}
+                  isAnimationActive
+                  animationDuration={600}
+                  animationEasing="ease-out"
                 />
-                <Bar dataKey="Actual" radius={[6, 6, 0, 0]}>
+                <Bar
+                  dataKey="Actual"
+                  fill="var(--primary)"
+                  radius={[6, 6, 0, 0]}
+                  isAnimationActive
+                  animationDuration={600}
+                  animationEasing="ease-out"
+                >
                   {reportData.chartItems.map((entry) => (
                     <Cell
                       key={entry.fullName}

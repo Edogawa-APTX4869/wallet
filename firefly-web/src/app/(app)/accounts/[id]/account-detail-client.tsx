@@ -1320,12 +1320,15 @@ export function AccountDetailClient({ id }: { id: string }) {
                   tickLine={false}
                 />
                 <Tooltip
+                  cursor={{ stroke: inferred.color || "var(--primary)", strokeWidth: 1.5, strokeDasharray: "3 3" }}
                   contentStyle={{
                     background: "var(--surface)",
                     borderColor: "var(--border)",
+                    color: "var(--fg)",
                     borderRadius: "0.75rem",
                     fontSize: "0.8125rem",
                   }}
+                  labelStyle={{ color: "var(--fg)", fontWeight: 600 }}
                 />
                 <Area
                   type="monotone"
@@ -1334,7 +1337,8 @@ export function AccountDetailClient({ id }: { id: string }) {
                   strokeWidth={2.5}
                   fill={`url(#accGrad-${id})`}
                   isAnimationActive
-                  animationDuration={700}
+                  animationDuration={600}
+                  animationEasing="ease-out"
                 />
               </AreaChart>
             </ResponsiveContainer>

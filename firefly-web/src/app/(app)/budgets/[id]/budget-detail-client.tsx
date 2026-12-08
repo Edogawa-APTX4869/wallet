@@ -1510,8 +1510,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
               <ComposedChart data={burnDownSeries} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                 <defs>
                   <linearGradient id="budgetBurnUpGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="var(--primary)" stopOpacity={0.02} />
+                    <stop offset="5%" stopColor={periodPct > 100 ? "var(--danger)" : "var(--primary)"} stopOpacity={0.35} />
+                    <stop offset="95%" stopColor={periodPct > 100 ? "var(--danger)" : "var(--primary)"} stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
@@ -1528,14 +1528,17 @@ export function BudgetDetailClient({ id }: { id: string }) {
                   tickLine={false}
                 />
                 <Tooltip
+                  cursor={{ stroke: periodPct > 100 ? "var(--danger)" : "var(--primary)", strokeWidth: 1.5, strokeDasharray: "3 3" }}
                   contentStyle={{
                     background: "var(--surface)",
                     borderColor: "var(--border)",
+                    color: "var(--fg)",
                     borderRadius: "0.75rem",
                     fontSize: "0.8125rem",
                   }}
+                  labelStyle={{ color: "var(--fg)", fontWeight: 600 }}
                 />
-                <Legend wrapperStyle={{ fontSize: "0.75rem" }} />
+                <Legend iconType="plainline" wrapperStyle={{ fontSize: "0.75rem" }} />
                 {periodHeadlineLimit.gt(0) && (
                   <Line
                     type="monotone"
@@ -1545,6 +1548,9 @@ export function BudgetDetailClient({ id }: { id: string }) {
                     strokeWidth={1.75}
                     strokeDasharray="4 4"
                     dot={false}
+                    isAnimationActive
+                    animationDuration={600}
+                    animationEasing="ease-out"
                   />
                 )}
                 <Area
@@ -1555,6 +1561,9 @@ export function BudgetDetailClient({ id }: { id: string }) {
                   strokeWidth={2.5}
                   fill="url(#budgetBurnUpGrad)"
                   connectNulls={false}
+                  isAnimationActive
+                  animationDuration={600}
+                  animationEasing="ease-out"
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -1634,21 +1643,35 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 tickLine={false}
               />
               <Tooltip
+                cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
                 contentStyle={{
                   background: "var(--surface)",
                   borderColor: "var(--border)",
+                  color: "var(--fg)",
                   borderRadius: "0.75rem",
                   fontSize: "0.8125rem",
                 }}
+                labelStyle={{ color: "var(--fg)", fontWeight: 600 }}
               />
-              <Legend wrapperStyle={{ fontSize: "0.75rem" }} />
+              <Legend iconType="circle" wrapperStyle={{ fontSize: "0.75rem" }} />
               <Bar
                 dataKey="Budgeted"
                 name="Budgeted limit"
-                fill="color-mix(in srgb, var(--primary) 28%, var(--surface-3))"
+                fill="var(--chart-budgeted)"
                 radius={[6, 6, 0, 0]}
+                isAnimationActive
+                animationDuration={600}
+                animationEasing="ease-out"
               />
-              <Bar dataKey="Spent" name="Actual spent" radius={[6, 6, 0, 0]}>
+              <Bar
+                dataKey="Spent"
+                name="Actual spent"
+                fill="var(--primary)"
+                radius={[6, 6, 0, 0]}
+                isAnimationActive
+                animationDuration={600}
+                animationEasing="ease-out"
+              >
                 {chartData.map((entry) => (
                   <Cell
                     key={entry.monthKey}

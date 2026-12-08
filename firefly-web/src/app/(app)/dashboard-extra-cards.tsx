@@ -17,6 +17,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -415,14 +416,17 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
                 tickLine={false}
               />
               <Tooltip
+                cursor={{ stroke: "var(--primary)", strokeWidth: 1.5, strokeDasharray: "3 3" }}
                 contentStyle={{
                   background: "var(--surface)",
                   borderColor: "var(--border)",
+                  color: "var(--fg)",
                   borderRadius: "0.75rem",
                   fontSize: "0.875rem",
                 }}
+                labelStyle={{ color: "var(--fg)", fontWeight: 600 }}
               />
-              <Area type="monotone" dataKey="Balance" stroke="var(--primary)" strokeWidth={2} fill="var(--primary-soft)" isAnimationActive animationDuration={900} animationEasing="ease-out" />
+              <Area type="monotone" dataKey="Balance" stroke="var(--primary)" strokeWidth={2} fill="var(--primary-soft)" isAnimationActive animationDuration={600} animationEasing="ease-out" />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -449,15 +453,19 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
                 tickLine={false}
               />
               <Tooltip
+                cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
                 contentStyle={{
                   background: "var(--surface)",
                   borderColor: "var(--border)",
+                  color: "var(--fg)",
                   borderRadius: "0.75rem",
                   fontSize: "0.875rem",
                 }}
+                labelStyle={{ color: "var(--fg)", fontWeight: 600 }}
               />
-              <Bar dataKey="Income" fill="var(--success)" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={800} animationEasing="ease-out" />
-              <Bar dataKey="Expense" fill="var(--danger)" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={800} animationEasing="ease-out" />
+              <Legend iconType="circle" wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
+              <Bar dataKey="Income" fill="var(--success)" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={600} animationEasing="ease-out" />
+              <Bar dataKey="Expense" fill="var(--danger)" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={600} animationEasing="ease-out" />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -753,15 +761,19 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
                   tick={{ fontSize: 11, fill: "var(--fg)" }}
                 />
                 <Tooltip
+                  cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
                   contentStyle={{
                     backgroundColor: "var(--surface)",
                     borderColor: "var(--border)",
+                    color: "var(--fg)",
                     borderRadius: "0.75rem",
                     fontSize: "12px",
                   }}
+                  labelStyle={{ color: "var(--fg)", fontWeight: 600 }}
                 />
-                <Bar dataKey="paidPrimary" name={`Paid / Collected (${ctx.primaryCode})`} stackId="debt" fill="var(--success)" radius={[4, 0, 0, 4]} isAnimationActive animationDuration={800} animationEasing="ease-out" />
-                <Bar dataKey="remainingPrimary" name={`Remaining (${ctx.primaryCode})`} stackId="debt" fill="var(--danger)" radius={[0, 4, 4, 0]} isAnimationActive animationDuration={800} animationEasing="ease-out" />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
+                <Bar dataKey="paidPrimary" name={`Paid / Collected (${ctx.primaryCode})`} stackId="debt" fill="var(--success)" radius={[4, 0, 0, 4]} isAnimationActive animationDuration={600} animationEasing="ease-out" />
+                <Bar dataKey="remainingPrimary" name={`Remaining (${ctx.primaryCode})`} stackId="debt" fill="var(--danger)" radius={[0, 4, 4, 0]} isAnimationActive animationDuration={600} animationEasing="ease-out" />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -71,7 +71,7 @@ export function useAnimatedNumber(
       const rounded = typeof decimals === "number" ? Number(nextVal.toFixed(decimals)) : nextVal;
 
       if (progress < 1) {
-        if (now - lastEmitTime >= 40 && rounded !== lastEmittedVal) {
+        if (now - lastEmitTime >= 16 && rounded !== lastEmittedVal) {
           lastEmitTime = now;
           lastEmittedVal = rounded;
           setDisplayValue(rounded);

@@ -652,7 +652,8 @@ export function SpendingTab({
                         }
                       }}
                       isAnimationActive
-                      animationDuration={800}
+                      animationDuration={600}
+                      animationEasing="ease-out"
                     >
                       {spendingData.categories.map((entry) => (
                         <Cell key={entry.name} fill={entry.color} />
@@ -828,6 +829,7 @@ export function SpendingTab({
                       }}
                     />
                     <Tooltip
+                      cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
                       content={
                         <RhythmTooltip
                           primaryCode={primaryCode}
@@ -836,7 +838,7 @@ export function SpendingTab({
                         />
                       }
                     />
-                    <Bar dataKey="amount" radius={[6, 6, 0, 0]} isAnimationActive animationDuration={600}>
+                    <Bar dataKey="amount" fill="var(--primary)" radius={[6, 6, 0, 0]} isAnimationActive animationDuration={600} animationEasing="ease-out">
                       {weekdayChartData.map((entry) => (
                         <Cell
                           key={entry.label}
@@ -885,6 +887,7 @@ export function SpendingTab({
                       }}
                     />
                     <Tooltip
+                      cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
                       content={
                         <RhythmTooltip
                           primaryCode={primaryCode}
@@ -893,7 +896,7 @@ export function SpendingTab({
                         />
                       }
                     />
-                    <Bar dataKey="amount" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={600}>
+                    <Bar dataKey="amount" fill="var(--primary)" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={600} animationEasing="ease-out">
                       {domChartData.map((entry) => (
                         <Cell
                           key={entry.label}

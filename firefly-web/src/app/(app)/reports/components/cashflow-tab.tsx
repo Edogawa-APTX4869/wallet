@@ -626,6 +626,7 @@ export function CashFlowTab({
                   />
                 )}
                 <Tooltip
+                  cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
                   content={
                     <CashFlowTooltip
                       primaryCode={primaryCode}
@@ -654,7 +655,8 @@ export function CashFlowTab({
                     }
                   }}
                   isAnimationActive
-                  animationDuration={800}
+                  animationDuration={600}
+                  animationEasing="ease-out"
                 />
                 <Bar
                   yAxisId="amount"
@@ -671,7 +673,8 @@ export function CashFlowTab({
                     }
                   }}
                   isAnimationActive
-                  animationDuration={800}
+                  animationDuration={600}
+                  animationEasing="ease-out"
                 />
                 {trendOverlay === "rate" && (
                   <Line
@@ -683,7 +686,8 @@ export function CashFlowTab({
                     strokeWidth={2.5}
                     dot={{ r: 3.5, fill: "var(--primary)" }}
                     isAnimationActive
-                    animationDuration={800}
+                    animationDuration={600}
+                    animationEasing="ease-out"
                   />
                 )}
                 {trendOverlay === "net" && (
@@ -696,7 +700,8 @@ export function CashFlowTab({
                     strokeWidth={2.5}
                     dot={{ r: 3.5, fill: "var(--primary)" }}
                     isAnimationActive
-                    animationDuration={800}
+                    animationDuration={600}
+                    animationEasing="ease-out"
                   />
                 )}
               </ComposedChart>

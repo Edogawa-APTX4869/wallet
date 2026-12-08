@@ -7,6 +7,7 @@ import {
   Area,
   CartesianGrid,
   ComposedChart,
+  Legend,
   Line,
   ReferenceLine,
   ResponsiveContainer,
@@ -817,6 +818,7 @@ export function OutlookTab({
                   }}
                 />
                 <Tooltip
+                  cursor={{ stroke: "var(--primary)", strokeWidth: 1.5, strokeDasharray: "3 3" }}
                   content={
                     <OutlookTooltip
                       primaryCode={primaryCode}
@@ -825,6 +827,9 @@ export function OutlookTab({
                     />
                   }
                 />
+                {isRealistic && (
+                  <Legend iconType="plainline" wrapperStyle={{ fontSize: 12, paddingBottom: 6 }} />
+                )}
                 {safetyBuffer.gt(0) && (
                   <ReferenceLine
                     y={safetyBuffer.toNumber()}
@@ -845,22 +850,26 @@ export function OutlookTab({
                 <Area
                   type="monotone"
                   dataKey="balance"
+                  name={isRealistic ? "Realistic balance" : "Projected balance"}
                   stroke="var(--primary)"
                   strokeWidth={2.5}
                   fill="url(#outlookGrad)"
                   isAnimationActive
-                  animationDuration={700}
+                  animationDuration={600}
+                  animationEasing="ease-out"
                 />
                 {isRealistic && (
                   <Line
                     type="monotone"
                     dataKey="scheduledBalance"
+                    name="Scheduled only"
                     stroke="var(--muted)"
                     strokeWidth={1.75}
                     strokeDasharray="4 4"
                     dot={false}
                     isAnimationActive
-                    animationDuration={700}
+                    animationDuration={600}
+                    animationEasing="ease-out"
                   />
                 )}
               </ComposedChart>

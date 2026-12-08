@@ -115,5 +115,43 @@ describe("CSS Motion & Reduced-Motion Contracts", () => {
     expect(cssContent).toContain(".animate-pop-out");
     expect(cssContent).toContain("::view-transition-group(*)");
     expect(cssContent).toContain("opacity: 0 !important");
+    expect(cssContent).toContain("--surface-3:");
+    expect(cssContent).toContain("--chart-budgeted:");
+    expect(cssContent).toContain("animation: sheet-up 240ms cubic-bezier(0.16, 1, 0.3, 1) both;");
+    expect(cssContent).toContain("animation: fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;");
+    expect(cssContent).toContain("animation: pop-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;");
+  });
+
+  it("ensures every Recharts <Bar> has an explicit fill and no nonexistent animate-in utilities exist", () => {
+    const srcRoot = path.resolve(process.cwd(), "src");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) walk(full);
+        else if (/\.tsx$/.test(ent.name) && !ent.name.includes(".test.")) files.push(full);
+      }
+    };
+    walk(srcRoot);
+
+    const barsMissingFill: string[] = [];
+    const brokenAnimateIn: string[] = [];
+
+    for (const file of files) {
+      const content = fs.readFileSync(file, "utf-8");
+      const rel = path.relative(srcRoot, file);
+      if (/\banimate-in\b|\bslide-in-from-/.test(content)) {
+        brokenAnimateIn.push(rel);
+      }
+      for (const m of content.matchAll(/<Bar\b([\s\S]*?)>/g)) {
+        if (!/\bfill=/.test(m[1])) {
+          barsMissingFill.push(rel);
+        }
+      }
+    }
+
+    expect(barsMissingFill).toEqual([]);
+    expect(brokenAnimateIn).toEqual([]);
   });
 });
+

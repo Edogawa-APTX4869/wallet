@@ -38,12 +38,14 @@ export function AnimatedTabs<T extends string = string>({
     width: number;
     height: number;
     ready: boolean;
+    animate: boolean;
   }>({
     left: 0,
     top: 0,
     width: 0,
     height: 0,
     ready: false,
+    animate: false,
   });
 
   const updateIndicator = useCallback(() => {
@@ -52,13 +54,14 @@ export function AnimatedTabs<T extends string = string>({
     const activeButton = container.querySelector<HTMLElement>(`[data-tab-key="${activeTab}"]`);
     if (!activeButton) return;
 
-    setIndicator({
+    setIndicator((prev) => ({
       left: activeButton.offsetLeft,
       top: activeButton.offsetTop,
       width: activeButton.offsetWidth,
       height: activeButton.offsetHeight,
       ready: true,
-    });
+      animate: prev.ready,
+    }));
   }, [activeTab]);
 
   useIsomorphicLayoutEffect(() => {
@@ -96,7 +99,10 @@ export function AnimatedTabs<T extends string = string>({
       {indicator.ready ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 z-0 rounded-xl bg-surface shadow-xs transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+          className={cn(
+            "pointer-events-none absolute top-0 left-0 z-0 rounded-xl bg-surface shadow-xs motion-reduce:transition-none",
+            indicator.animate && "transition-[transform,width,height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
+          )}
           style={{
             transform: `translate3d(${indicator.left}px, ${indicator.top}px, 0)`,
             width: `${indicator.width}px`,
