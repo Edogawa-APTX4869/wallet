@@ -3,7 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import Decimal from "decimal.js";
-import { Pencil } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronRight,
+  Flame,
+  Pencil,
+  ShieldCheck,
+  TrendingUp,
+} from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -17,6 +24,11 @@ import {
 } from "recharts";
 import type { Account, Bill, PiggyBank, Resource, TransactionGroup } from "@/lib/firefly/types";
 import type { DashboardCardConfig } from "@/lib/dashboard-cards";
+import {
+  buildSmartDigestItems,
+  type BudgetAlertItem,
+  type DueSoonBillItem,
+} from "@/lib/insights";
 import { cn, formatDate, isoDate } from "@/lib/utils";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { ResourceIconBadge } from "@/components/resource-icon";
@@ -37,6 +49,9 @@ export interface ExtraCardContext {
   piggies: Array<Resource<PiggyBank>>;
   barData: Array<{ name: string; Income: number; Expense: number }>;
   trendData: Array<{ date: string; Balance: number }>;
+  budgetAlerts?: BudgetAlertItem[];
+  dueSoonBills?: DueSoonBillItem[];
+  liquidBalance?: Decimal;
 }
 
 export const LIABILITY_TYPES = new Set(["liability", "liabilities", "loan", "debt", "mortgage"]);
@@ -832,6 +847,98 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
               </Link>
             ))}
           </div>
+        </div>
+      );
+    }
+
+    case "smart_digest": {
+      const liquidBal =
+        ctx.liquidBalance ??
+        ctx.balancesByCurrency.reduce(
+          (sum, b) => sum.plus(ctx.toPrimary(b.total, b.code)),
+          new Decimal(0),
+        );
+      const digestItems = buildSmartDigestItems({
+        liquidBalance: liquidBal,
+        barData: ctx.barData,
+        budgetAlerts: ctx.budgetAlerts ?? [],
+        dueSoonBills: ctx.dueSoonBills ?? [],
+        primaryCode: ctx.primaryCode,
+        primaryDecimals: ctx.primaryDecimals,
+        toPrimary: ctx.toPrimary,
+      });
+
+      if (digestItems.length === 0) {
+        return <EmptyState title="Insights will appear as activity builds" />;
+      }
+
+      const toneClasses: Record<
+        (typeof digestItems)[number]["tone"],
+        { wrap: string; icon: string }
+      > = {
+        danger: {
+          wrap: "border-danger/30 bg-danger-soft/30 hover:border-danger/55",
+          icon: "bg-danger/15 text-danger",
+        },
+        warning: {
+          wrap: "border-warning/30 bg-warning-soft/30 hover:border-warning/55",
+          icon: "bg-warning/15 text-warning",
+        },
+        success: {
+          wrap: "border-success/30 bg-success-soft/25 hover:border-success/55",
+          icon: "bg-success/15 text-success",
+        },
+        primary: {
+          wrap: "border-primary/30 bg-primary-soft/25 hover:border-primary/55",
+          icon: "bg-primary/15 text-primary",
+        },
+      };
+
+      const renderIcon = (kind: (typeof digestItems)[number]["icon"]) => {
+        if (kind === "runway") return <ShieldCheck className="size-4" aria-hidden />;
+        if (kind === "budget") return <Flame className="size-4" aria-hidden />;
+        if (kind === "outlook") return <CalendarClock className="size-4" aria-hidden />;
+        return <TrendingUp className="size-4" aria-hidden />;
+      };
+
+      return (
+        <div className="grid flex-1 grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {digestItems.map((item) => {
+            const cls = toneClasses[item.tone];
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                className={cn(
+                  "group flex items-center justify-between gap-2.5 rounded-xl border p-3 transition hover:shadow-xs active:scale-[0.98] min-w-0",
+                  cls.wrap,
+                )}
+              >
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <div
+                    className={cn(
+                      "flex size-8 shrink-0 items-center justify-center rounded-xl mt-0.5",
+                      cls.icon,
+                    )}
+                  >
+                    {renderIcon(item.icon)}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                      {item.label}
+                    </span>
+                    <span className="block truncate text-xs sm:text-sm font-bold text-fg group-hover:text-primary transition-colors">
+                      {item.headline}
+                    </span>
+                    <span className="block truncate text-[11px] text-muted">
+                      {item.subtext}
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="size-4 shrink-0 text-muted group-hover:text-primary transition-colors" />
+              </Link>
+            );
+          })}
         </div>
       );
     }

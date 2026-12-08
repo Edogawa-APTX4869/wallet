@@ -47,7 +47,7 @@ const REPORT_TABS: TabItem<ReportTabKey>[] = [
   { key: "cash-flow", label: "Cash-flow", icon: BarChart3 },
   { key: "spending", label: "Spending", icon: PieChart },
   { key: "budgets", label: "Budgets", icon: Target },
-  { key: "outlook", label: "30-Day Outlook", icon: Calendar },
+  { key: "outlook", label: "Cash Outlook", icon: Calendar },
   { key: "debt", label: "Credit & Debt", icon: CreditCard },
 ];
 
@@ -587,6 +587,8 @@ export function ReportsClient() {
           {currentTab === "outlook" && (
             <OutlookTab
               accounts={filteredAssetAccounts}
+              allAccounts={accountsQ.data ?? []}
+              selectedAccountIds={selectedAccountIds}
               primaryCode={primaryCode}
               primaryDecimals={primaryDecimals}
               toPrimary={toPrimary}

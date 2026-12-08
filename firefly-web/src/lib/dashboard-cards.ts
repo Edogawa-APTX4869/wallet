@@ -3,6 +3,7 @@
 
 export type DashboardCardKey =
   | "gauges"
+  | "smart_digest"
   | "cashflow_table"
   | "recent_records"
   | "charts"
@@ -64,6 +65,7 @@ export const CARD_GROUP_LABELS: Record<CardGroup, string> = {
 
 export const CARD_CATALOG: CardCatalogEntry[] = [
   { key: "gauges", title: "Financial Health", description: "Balance, cash flow, outlook, spending, credit & debt gauges", group: "overview", defaultSpan: 2, usesPeriod: true, usesLimit: false },
+  { key: "smart_digest", title: "Smart Insights Digest", description: "Runway, budget pace warnings, upcoming cash lows, and spending shifts", group: "overview", defaultSpan: 2, usesPeriod: false, usesLimit: false },
   { key: "quick_stats", title: "Quick Stats", description: "Spent today, last 7 days, this period and daily average", group: "overview", defaultSpan: 2, usesPeriod: true, usesLimit: false },
   { key: "recent_records", title: "Last Records Overview", description: "Most recent transactions of selected accounts", group: "overview", defaultSpan: 1, usesPeriod: true, usesLimit: true },
   { key: "cashflow_table", title: "Cash Flow Table", description: "Income vs expenses: count, daily/record averages, totals", group: "overview", defaultSpan: 1, usesPeriod: true, usesLimit: false },
@@ -98,7 +100,7 @@ export function makeCard(key: DashboardCardKey): DashboardCardConfig {
 export const DEFAULT_DASHBOARD_PREFS: DashboardPreferences = {
   selectedAccountIds: [],
   cards: (
-    ["gauges", "recent_records", "cashflow_table", "liabilities", "top_categories", "charts", "budgets_goals"] as DashboardCardKey[]
+    ["gauges", "smart_digest", "recent_records", "cashflow_table", "liabilities", "top_categories", "charts", "budgets_goals"] as DashboardCardKey[]
   ).map(makeCard),
 };
 

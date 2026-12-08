@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Area,
@@ -12,14 +12,18 @@ import {
   YAxis,
 } from "recharts";
 import Decimal from "decimal.js";
-import { TrendingDown, TrendingUp, Minus } from "lucide-react";
+import { Globe, Minus, Scale, TrendingDown, TrendingUp } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { ChartDataSet, Resource, Account } from "@/lib/firefly/types";
-import { formatMoney } from "@/lib/utils";
+import { cn, formatMoney, isoDate } from "@/lib/utils";
 import { Badge, Card, CardTitle, Skeleton } from "@/components/ui";
-import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
+import { COLOR_PALETTE, inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { getLiabilityRemainingAmount, isLiabilityAccount } from "@/lib/liability-actions";
-import { computeBalanceTrend } from "./reports-math";
+import {
+  buildNetWorthTrajectory,
+  computeBalanceTrend,
+  computeCurrencyExposure,
+} from "./reports-math";
 
 function normaliseChartEntries(ds: ChartDataSet): Array<{ date: string; value: number }> {
   const entries = ds.entries;
@@ -38,20 +42,56 @@ function normaliseChartEntries(ds: ChartDataSet): Array<{ date: string; value: n
 
 interface BalanceTooltipProps {
   active?: boolean;
-  payload?: Array<{ value?: number }>;
+  payload?: Array<{
+    value?: number;
+    payload?: { balance: number; assets?: number; liabilitiesNet?: number };
+  }>;
   label?: string;
   primaryCode: string;
+  primaryDecimals: number;
+  includeLiabilities: boolean;
 }
 
-function BalanceTooltip({ active, payload, label, primaryCode }: BalanceTooltipProps) {
+function BalanceTooltip({
+  active,
+  payload,
+  label,
+  primaryCode,
+  primaryDecimals,
+  includeLiabilities,
+}: BalanceTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
+  const pt = payload[0]?.payload;
   const val = payload[0]?.value ?? 0;
   return (
-    <div className="rounded-xl border border-border bg-surface px-3 py-2 shadow-lg text-xs">
-      <div className="font-medium text-muted mb-1">{label}</div>
-      <div className="font-semibold text-fg">
-        {formatMoney(val, primaryCode)}
+    <div className="rounded-xl border border-border bg-surface px-3 py-2 shadow-lg text-xs flex flex-col gap-1 min-w-[155px]">
+      <div className="font-medium text-muted border-b border-border pb-1">{label}</div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-muted">{includeLiabilities ? "Net Worth:" : "Assets:"}</span>
+        <span className="font-mono font-semibold text-fg">
+          {formatMoney(val, primaryCode, primaryDecimals)}
+        </span>
       </div>
+      {includeLiabilities && pt?.assets !== undefined && pt?.liabilitiesNet !== undefined && (
+        <>
+          <div className="flex items-center justify-between gap-3 text-[11px] text-muted">
+            <span>Liquid Assets:</span>
+            <span className="font-mono">{formatMoney(pt.assets, primaryCode, primaryDecimals)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-3 text-[11px] text-muted">
+            <span>Liabilities Net:</span>
+            <span
+              className={cn(
+                "font-mono",
+                pt.liabilitiesNet < 0 ? "text-danger" : "text-success",
+              )}
+            >
+              {pt.liabilitiesNet >= 0 ? "+" : ""}
+              {formatMoney(pt.liabilitiesNet, primaryCode, primaryDecimals)}
+            </span>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -88,6 +128,9 @@ export function BalanceTab({
   selectedAccountIds = [],
   isAccountIncluded,
 }: BalanceTabProps) {
+  const todayIso = useMemo(() => isoDate(), []);
+  const [includeLiabilitiesInChart, setIncludeLiabilitiesInChart] = useState(false);
+
   // Query chart datasets for current period
   const currentChartQ = useQuery({
     queryKey: ["reports", "balance-chart", startDate, endDate],
@@ -100,6 +143,28 @@ export function BalanceTab({
     queryKey: ["reports", "balance-chart", priorPeriod.startDate, priorPeriod.endDate],
     queryFn: () => api.accountChart(priorPeriod.startDate, priorPeriod.endDate),
     staleTime: 60_000,
+  });
+
+  // Filtered liability accounts eligible for True Net Worth
+  const includedLiabilities = useMemo(() => {
+    const selectedSet = selectedAccountIds.length > 0 ? new Set(selectedAccountIds) : null;
+    return allAccounts.filter((acc) => {
+      if (!isLiabilityAccount(acc) || acc.attributes.active === false) return false;
+      if (selectedSet) return selectedSet.has(String(acc.id));
+      if (isAccountIncluded && !isAccountIncluded(acc, acc.id)) return false;
+      if (acc.attributes.include_net_worth === false) return false;
+      return true;
+    });
+  }, [allAccounts, selectedAccountIds, isAccountIncluded]);
+
+  // Lazily fetch transactions for backward liability balance reconstruction when True Net Worth chart is toggled on
+  const reconstructEnd = endDate > todayIso ? endDate : todayIso;
+  const reconstructStart = priorPeriod.startDate < startDate ? priorPeriod.startDate : startDate;
+  const liabilityHistoryTxQ = useQuery({
+    queryKey: ["reports", "net-worth-liab-tx", reconstructStart, reconstructEnd],
+    enabled: includeLiabilitiesInChart && includedLiabilities.length > 0,
+    queryFn: () => api.transactionsInRange(reconstructStart, reconstructEnd),
+    staleTime: 5 * 60_000,
   });
 
   const accountNamesSet = useMemo(
@@ -141,7 +206,6 @@ export function BalanceTab({
       new Decimal(0),
     );
 
-    // Add portfolio share %
     const items = rows.map((r) => {
       const sharePct =
         portfolioTotal.gt(0) && r.primaryBalance.gt(0)
@@ -150,8 +214,9 @@ export function BalanceTab({
       return { ...r, sharePct };
     });
 
-    // Sort descending by primary balance
-    items.sort((a, b) => (b.primaryBalance.gt(a.primaryBalance) ? 1 : b.primaryBalance.lt(a.primaryBalance) ? -1 : 0));
+    items.sort((a, b) =>
+      b.primaryBalance.gt(a.primaryBalance) ? 1 : b.primaryBalance.lt(a.primaryBalance) ? -1 : 0,
+    );
 
     return {
       portfolioTotal,
@@ -159,22 +224,23 @@ export function BalanceTab({
     };
   }, [accounts, primaryCode, toPrimary]);
 
+  // Multi-currency portfolio exposure & +/-5% FX sensitivity
+  const currencyExposure = useMemo(
+    () =>
+      computeCurrencyExposure({
+        accounts,
+        primaryCode,
+        toPrimary,
+      }),
+    [accounts, primaryCode, toPrimary],
+  );
+
   // Liability receivables ('Owed to me') vs debts ('I owe') for True Net Worth
   const netWorthSummary = useMemo(() => {
-    const selectedSet = selectedAccountIds.length > 0 ? new Set(selectedAccountIds) : null;
     let debtIOwe = new Decimal(0);
     let owedToMe = new Decimal(0);
 
-    for (const acc of allAccounts) {
-      if (!isLiabilityAccount(acc) || acc.attributes.active === false) continue;
-      if (selectedSet) {
-        if (!selectedSet.has(String(acc.id))) continue;
-      } else if (isAccountIncluded && !isAccountIncluded(acc, acc.id)) {
-        continue;
-      } else if (acc.attributes.include_net_worth === false) {
-        continue;
-      }
-
+    for (const acc of includedLiabilities) {
       const remainingNative = getLiabilityRemainingAmount(acc);
       if (remainingNative.lte(0)) continue;
       const remainingPrimary = toPrimary(remainingNative, acc.attributes.currency_code);
@@ -196,10 +262,10 @@ export function BalanceTab({
       trueNetWorth,
       hasLiabilities,
     };
-  }, [allAccounts, selectedAccountIds, isAccountIncluded, toPrimary, accountBreakdown.portfolioTotal]);
+  }, [includedLiabilities, toPrimary, accountBreakdown.portfolioTotal]);
 
   // Transform current period chart datasets into primary-currency timeline points
-  const chartPoints = useMemo(() => {
+  const assetChartPoints = useMemo(() => {
     const sets = currentChartQ.data ?? [];
     const filteredSets = sets.filter((s) => accountNamesSet.has((s.label || "").toLowerCase()));
     const effectiveSets = filteredSets.length > 0 ? filteredSets : sets;
@@ -222,8 +288,8 @@ export function BalanceTab({
     }));
   }, [currentChartQ.data, accountNamesSet, accountCurrencyByName, primaryCode, toPrimary]);
 
-  // Prior period chart timeline points in primary currency for delta computation
-  const priorChartPoints = useMemo(() => {
+  // Prior period asset chart timeline points
+  const priorAssetPoints = useMemo(() => {
     const sets = priorChartQ.data ?? [];
     const filteredSets = sets.filter((s) => accountNamesSet.has((s.label || "").toLowerCase()));
     const effectiveSets = filteredSets.length > 0 ? filteredSets : sets;
@@ -238,29 +304,100 @@ export function BalanceTab({
       }
     }
 
-    return [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b));
+    return [...byDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([fullDate, balance]) => ({
+        fullDate,
+        displayDate: fullDate.slice(5),
+        balance: Math.round(balance * 100) / 100,
+      }));
   }, [priorChartQ.data, accountNamesSet, accountCurrencyByName, primaryCode, toPrimary]);
+
+  // Active plotted series (either Liquid Assets or True Net Worth trajectory)
+  const chartPoints = useMemo(() => {
+    if (!includeLiabilitiesInChart || !netWorthSummary.hasLiabilities) {
+      return assetChartPoints;
+    }
+    const nw = buildNetWorthTrajectory({
+      assetSeries: assetChartPoints,
+      liabilityAccounts: includedLiabilities,
+      liabilityChartSets: currentChartQ.data ?? [],
+      transactions: liabilityHistoryTxQ.data ?? [],
+      todayIso,
+      toPrimary,
+    });
+    return nw.map((pt) => ({
+      fullDate: pt.fullDate,
+      displayDate: pt.displayDate,
+      balance: pt.netWorth,
+      assets: pt.assets,
+      liabilitiesNet: pt.liabilitiesNet,
+    }));
+  }, [
+    includeLiabilitiesInChart,
+    netWorthSummary.hasLiabilities,
+    assetChartPoints,
+    includedLiabilities,
+    currentChartQ.data,
+    liabilityHistoryTxQ.data,
+    todayIso,
+    toPrimary,
+  ]);
+
+  const priorChartEndBalance = useMemo(() => {
+    if (priorAssetPoints.length === 0) return null;
+    if (!includeLiabilitiesInChart || !netWorthSummary.hasLiabilities) {
+      return priorAssetPoints[priorAssetPoints.length - 1].balance;
+    }
+    const priorNw = buildNetWorthTrajectory({
+      assetSeries: [priorAssetPoints[priorAssetPoints.length - 1]],
+      liabilityAccounts: includedLiabilities,
+      liabilityChartSets: priorChartQ.data ?? [],
+      transactions: liabilityHistoryTxQ.data ?? [],
+      todayIso,
+      toPrimary,
+    });
+    return priorNw[0]?.netWorth ?? null;
+  }, [
+    priorAssetPoints,
+    includeLiabilitiesInChart,
+    netWorthSummary.hasLiabilities,
+    includedLiabilities,
+    priorChartQ.data,
+    liabilityHistoryTxQ.data,
+    todayIso,
+    toPrimary,
+  ]);
 
   // Trend calculation vs past period
   const trendResult = useMemo(() => {
-    // Current total: last point in chart or portfolioTotal
     const currentTotal =
       chartPoints.length > 0
         ? chartPoints[chartPoints.length - 1].balance
-        : accountBreakdown.portfolioTotal;
+        : includeLiabilitiesInChart
+          ? netWorthSummary.trueNetWorth
+          : accountBreakdown.portfolioTotal;
 
-    // Previous total: last point in prior period chart, or first point in current period
     let previousTotal: Decimal | number = 0;
-    if (priorChartPoints.length > 0) {
-      previousTotal = priorChartPoints[priorChartPoints.length - 1][1];
+    if (priorChartEndBalance !== null) {
+      previousTotal = priorChartEndBalance;
     } else if (chartPoints.length > 0) {
       previousTotal = chartPoints[0].balance;
     }
 
     return computeBalanceTrend({ currentTotal, previousTotal });
-  }, [chartPoints, priorChartPoints, accountBreakdown.portfolioTotal]);
+  }, [
+    chartPoints,
+    priorChartEndBalance,
+    includeLiabilitiesInChart,
+    netWorthSummary.trueNetWorth,
+    accountBreakdown.portfolioTotal,
+  ]);
 
-  const isLoading = currentChartQ.isLoading || priorChartQ.isLoading;
+  const isLoading =
+    currentChartQ.isLoading ||
+    priorChartQ.isLoading ||
+    (includeLiabilitiesInChart && liabilityHistoryTxQ.isLoading);
 
   return (
     <div className="flex flex-col gap-5">
@@ -274,8 +411,28 @@ export function BalanceTab({
             </p>
           </div>
 
-          {/* Past-period comparison metric */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {netWorthSummary.hasLiabilities && (
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setIncludeLiabilitiesInChart((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                  includeLiabilitiesInChart
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-border bg-surface-2 text-muted hover:text-fg",
+                )}
+              >
+                <Scale className="size-3.5" aria-hidden />
+                <span>
+                  {includeLiabilitiesInChart
+                    ? "Chart: True Net Worth"
+                    : "Include liabilities (Net Worth)"}
+                </span>
+              </button>
+            )}
+
             <Badge
               tone={
                 trendResult.trend === "up"
@@ -316,7 +473,9 @@ export function BalanceTab({
               )}
             </span>
             <span className="text-xs text-muted">
-              {netWorthSummary.hasLiabilities ? "true net worth (assets + owed to me − debt)" : "total asset balance"}
+              {netWorthSummary.hasLiabilities
+                ? "true net worth (assets + owed to me − debt)"
+                : "total asset balance"}
             </span>
           </div>
 
@@ -325,14 +484,22 @@ export function BalanceTab({
               <Badge tone="neutral">
                 Liquid Assets:{" "}
                 <span className="font-mono font-semibold">
-                  {formatMoney(netWorthSummary.liquidAssets.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                  {formatMoney(
+                    netWorthSummary.liquidAssets.toFixed(primaryDecimals),
+                    primaryCode,
+                    primaryDecimals,
+                  )}
                 </span>
               </Badge>
               {netWorthSummary.owedToMe.gt(0) && (
                 <Badge tone="success">
                   + Owed to Me:{" "}
                   <span className="font-mono font-semibold">
-                    {formatMoney(netWorthSummary.owedToMe.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                    {formatMoney(
+                      netWorthSummary.owedToMe.toFixed(primaryDecimals),
+                      primaryCode,
+                      primaryDecimals,
+                    )}
                   </span>
                 </Badge>
               )}
@@ -340,7 +507,11 @@ export function BalanceTab({
                 <Badge tone="danger">
                   − Debt I Owe:{" "}
                   <span className="font-mono font-semibold">
-                    {formatMoney(netWorthSummary.debtIOwe.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                    {formatMoney(
+                      netWorthSummary.debtIOwe.toFixed(primaryDecimals),
+                      primaryCode,
+                      primaryDecimals,
+                    )}
                   </span>
                 </Badge>
               )}
@@ -348,7 +519,7 @@ export function BalanceTab({
           )}
         </div>
 
-        {/* Recharts spline Area Chart with smooth gradient fill and crosshair tooltip */}
+        {/* Recharts spline Area Chart */}
         <div data-no-swipe="true" className="h-72 w-full">
           {isLoading ? (
             <Skeleton className="h-full w-full rounded-xl" />
@@ -388,7 +559,13 @@ export function BalanceTab({
                   }}
                 />
                 <Tooltip
-                  content={<BalanceTooltip primaryCode={primaryCode} />}
+                  content={
+                    <BalanceTooltip
+                      primaryCode={primaryCode}
+                      primaryDecimals={primaryDecimals}
+                      includeLiabilities={includeLiabilitiesInChart && netWorthSummary.hasLiabilities}
+                    />
+                  }
                   cursor={{ stroke: "var(--primary)", strokeWidth: 1.5, strokeDasharray: "3 3" }}
                 />
                 <Area
@@ -405,6 +582,96 @@ export function BalanceTab({
           )}
         </div>
       </Card>
+
+      {/* Currency Exposure & FX Sensitivity Card */}
+      {currencyExposure.rows.length > 0 && (
+        <Card className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div>
+              <CardTitle>Currency Exposure &amp; FX Sensitivity</CardTitle>
+              <p className="text-xs text-muted">
+                Asset allocation by currency and primary-currency impact of a ±5% exchange-rate move.
+              </p>
+            </div>
+            <Badge tone={currencyExposure.foreignSharePct > 0 ? "primary" : "neutral"} className="text-xs">
+              <Globe className="size-3.5" aria-hidden />
+              <span>
+                {currencyExposure.rows.length} currenc{currencyExposure.rows.length === 1 ? "y" : "ies"}
+                {currencyExposure.foreignSharePct > 0
+                  ? ` · ${currencyExposure.foreignSharePct}% FX`
+                  : " · 100% home"}
+              </span>
+            </Badge>
+          </div>
+
+          {/* Stacked Currency Proportion Bar */}
+          {currencyExposure.rows.length > 1 && (
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-2">
+              {currencyExposure.rows.map((row, idx) => (
+                <div
+                  key={row.code}
+                  className="h-full transition-all duration-500"
+                  style={{
+                    width: `${Math.max(0, row.sharePct)}%`,
+                    backgroundColor: COLOR_PALETTE[idx % COLOR_PALETTE.length],
+                  }}
+                  title={`${row.code}: ${row.sharePct}%`}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {currencyExposure.rows.map((row, idx) => (
+              <div
+                key={row.code}
+                className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-surface-2/40 p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="size-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: COLOR_PALETTE[idx % COLOR_PALETTE.length] }}
+                    />
+                    <span className="text-sm font-bold text-fg">{row.code}</span>
+                    {row.isPrimary && (
+                      <Badge tone="primary" className="text-[10px]">
+                        Primary
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="font-mono text-xs font-semibold text-muted">{row.sharePct}%</span>
+                </div>
+                <div className="font-mono text-sm font-bold text-fg">
+                  {formatMoney(
+                    row.nativeTotal.toFixed(row.decimals),
+                    row.code,
+                    row.decimals,
+                    row.symbol,
+                  )}
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-muted">
+                  <span>
+                    {row.accountCount} account{row.accountCount === 1 ? "" : "s"}
+                  </span>
+                  {!row.isPrimary ? (
+                    <span className="font-mono">
+                      ±5% FX: ±
+                      {formatMoney(
+                        row.fxSensitivity5Pct.toFixed(primaryDecimals),
+                        primaryCode,
+                        primaryDecimals,
+                      )}
+                    </span>
+                  ) : (
+                    <span>No FX risk</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Balance by Accounts Proportional Bars Card */}
       <Card className="flex flex-col gap-4">
@@ -452,9 +719,7 @@ export function BalanceTab({
                       <span className="text-sm font-semibold text-fg block truncate">
                         {item.name}
                       </span>
-                      <span className="text-[11px] text-muted">
-                        {item.currencyCode}
-                      </span>
+                      <span className="text-[11px] text-muted">{item.currencyCode}</span>
                     </div>
                   </div>
 
@@ -469,13 +734,17 @@ export function BalanceTab({
                     </div>
                     {item.currencyCode !== primaryCode && (
                       <div className="font-mono text-[11px] text-muted">
-                        ≈ {formatMoney(item.primaryBalance.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                        ≈{" "}
+                        {formatMoney(
+                          item.primaryBalance.toFixed(primaryDecimals),
+                          primaryCode,
+                          primaryDecimals,
+                        )}
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Proportional Colored Progress Bar */}
                 <div className="flex items-center gap-3 pt-1">
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2 border border-border/40">
                     <div

@@ -1377,6 +1377,16 @@ export function DashboardClient() {
   const shownKeys = new Set(cards.filter((c) => c.visible).map((c) => c.key));
   const availableCards = CARD_CATALOG.filter((c) => !shownKeys.has(c.key));
 
+  const dueSoonBills = useMemo(
+    () => computeDueSoonBills(billsQ.data ?? [], today, 7, activeSelectedAccounts[0]?.id),
+    [billsQ.data, today, activeSelectedAccounts],
+  );
+  const dashboardBudgetAlerts = computeBudgetAlerts(budgetRows, {
+    rangeStart: currentMonth.start,
+    rangeEnd: currentMonth.end,
+    todayIso: today,
+  });
+
   const extraCtx: ExtraCardContext = {
     transactions: filteredTransactions,
     allTransactions: recentTxQ.data?.data ?? [],
@@ -1391,13 +1401,11 @@ export function DashboardClient() {
     piggies: piggyQ.data ?? [],
     barData,
     trendData,
+    budgetAlerts: dashboardBudgetAlerts,
+    dueSoonBills,
+    liquidBalance: selectedBalancePrimary,
   };
 
-  const dueSoonBills = useMemo(
-    () => computeDueSoonBills(billsQ.data ?? [], today, 7, activeSelectedAccounts[0]?.id),
-    [billsQ.data, today, activeSelectedAccounts],
-  );
-  const dashboardBudgetAlerts = computeBudgetAlerts(budgetRows);
   const showAttentionStrip =
     !alertsStripDismissed && (dueSoonBills.length > 0 || dashboardBudgetAlerts.length > 0);
 
@@ -1480,7 +1488,11 @@ export function DashboardClient() {
                 )}
               >
                 <span className="font-semibold">{a.name}</span>
-                <span className="font-mono">{a.pct}%</span>
+                <span className="font-mono">
+                  {a.severity === "pace"
+                    ? `${a.pct}% · pacing${a.daysUntilExhausted !== null && a.daysUntilExhausted !== undefined ? ` (~${a.daysUntilExhausted}d)` : ""}`
+                    : `${a.pct}%`}
+                </span>
               </Link>
             ))}
           </div>
@@ -3237,7 +3249,12 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
 }: {
   budgetRows: Array<{ id: string; name: string; spent: number; limit: number; code: string; decimals?: number }>;
 }) {
-  const alerts = computeBudgetAlerts(budgetRows);
+  const mr = monthRange();
+  const alerts = computeBudgetAlerts(budgetRows, {
+    rangeStart: mr.start,
+    rangeEnd: mr.end,
+    todayIso: isoDate(),
+  });
   if (budgetRows.length === 0) {
     return (
       <EmptyState title="No active budgets this month">
@@ -3247,6 +3264,8 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
       </EmptyState>
     );
   }
+  const overCount = alerts.filter((a) => a.severity === "over").length;
+  const paceCount = alerts.filter((a) => a.severity === "pace").length;
   return (
     <div className="flex flex-1 flex-col justify-between gap-3">
       {alerts.length > 0 && (
@@ -3256,9 +3275,11 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
         >
           <AlertTriangle className="size-3.5 shrink-0 text-danger" aria-hidden />
           <span className="font-semibold text-fg">
-            {alerts.filter((a) => a.severity === "over").length > 0
-              ? `${alerts.filter((a) => a.severity === "over").length} over budget`
-              : `${alerts.length} near limit`}
+            {overCount > 0
+              ? `${overCount} over budget`
+              : paceCount > 0
+                ? `${paceCount} pacing over`
+                : `${alerts.length} near limit`}
             :
           </span>
           {alerts.slice(0, 3).map((a) => (
@@ -3272,7 +3293,7 @@ const BudgetsGoalsCard = React.memo(function BudgetsGoalsCard({
                   : "bg-warning-soft text-warning",
               )}
             >
-              {a.name} ({a.pct}%)
+              {a.name} ({a.severity === "pace" ? `${a.pct}% · fast` : `${a.pct}%`})
             </Link>
           ))}
         </div>

@@ -5,14 +5,29 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
   Cell,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip,
+  XAxis,
+  YAxis,
 } from "recharts";
 import Decimal from "decimal.js";
-import { Building2, ChevronRight, Repeat, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  Building2,
+  CalendarDays,
+  ChevronRight,
+  Flame,
+  Repeat,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+} from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { Resource, Account } from "@/lib/firefly/types";
 import {
@@ -20,6 +35,10 @@ import {
   rollupCategoriesHierarchy,
   splitFixedVsDiscretionarySpend,
 } from "@/lib/budget-analytics";
+import {
+  computeWeekdaySpendPattern,
+  detectSpendingAnomalies,
+} from "@/lib/insights";
 import { isLiabilityAccount } from "@/lib/liability-actions";
 import { cn, formatMoney } from "@/lib/utils";
 import { Badge, Card, CardTitle, Skeleton } from "@/components/ui";
@@ -56,7 +75,17 @@ interface PayeeRow {
   avgPerTx: Decimal;
 }
 
-function DonutTooltip({ active, payload, primaryCode }: {
+function shiftIso(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+function DonutTooltip({
+  active,
+  payload,
+  primaryCode,
+}: {
   active?: boolean;
   payload?: Array<{ payload: CategorySlice }>;
   primaryCode: string;
@@ -82,6 +111,41 @@ function DonutTooltip({ active, payload, primaryCode }: {
   );
 }
 
+function RhythmTooltip({
+  active,
+  payload,
+  label,
+  primaryCode,
+  primaryDecimals,
+  mode,
+}: {
+  active?: boolean;
+  payload?: Array<{ value?: number; payload?: { count?: number; sharePct?: number } }>;
+  label?: string;
+  primaryCode: string;
+  primaryDecimals: number;
+  mode: "weekday" | "dom";
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const val = payload[0]?.value ?? 0;
+  const count = payload[0]?.payload?.count ?? 0;
+  const share = payload[0]?.payload?.sharePct;
+  return (
+    <div className="rounded-xl border border-border bg-surface px-3 py-2 shadow-lg text-xs">
+      <div className="font-semibold text-fg mb-0.5">
+        {mode === "dom" ? `Day ${label} of month` : label}
+      </div>
+      <div className="font-mono font-bold text-fg">
+        {formatMoney(val, primaryCode, primaryDecimals)}
+      </div>
+      <div className="text-[11px] text-muted">
+        {count} txn{count === 1 ? "" : "s"}
+        {share !== undefined ? ` · ${share}% of spend` : ""}
+      </div>
+    </div>
+  );
+}
+
 function categoryTxHref(filterName: string, startDate: string, endDate: string): string {
   const catParam = filterName === "Uncategorized" ? "__none__" : filterName;
   return `/transactions?type=withdrawal&category=${encodeURIComponent(catParam)}&dateAfter=${encodeURIComponent(startDate)}&dateBefore=${encodeURIComponent(endDate)}`;
@@ -99,10 +163,21 @@ export function SpendingTab({
 }: SpendingTabProps) {
   const router = useRouter();
   const [hierarchyMode, setHierarchyMode] = useState<"parent" | "sub">("sub");
+  const [rhythmMode, setRhythmMode] = useState<"weekday" | "dom">("weekday");
 
   const liabilityAccountIds = useMemo(
     () => new Set(allAccounts.filter(isLiabilityAccount).map((a) => String(a.id))),
     [allAccounts],
+  );
+
+  // Trailing 90-day baseline window immediately preceding active startDate
+  const baselineRange = useMemo(
+    () => ({
+      start: shiftIso(startDate, -90),
+      end: shiftIso(startDate, -1),
+      days: 90,
+    }),
+    [startDate],
   );
 
   // Query insight expense by category
@@ -148,11 +223,18 @@ export function SpendingTab({
     staleTime: 60_000,
   });
 
-  // Query all withdrawal transactions in period for top payees, fixed/discretionary split, and drilldown (paginated)
+  // Query all withdrawal transactions in period for top payees, fixed/discretionary split, rhythm & anomalies
   const transactionsQ = useQuery({
     queryKey: ["reports", "spending-transactions", startDate, endDate],
     queryFn: () => api.transactionsInRange(startDate, endDate, "withdrawal"),
     staleTime: 60_000,
+  });
+
+  // Query trailing 90-day baseline withdrawals for anomaly & price-creep detection
+  const baselineTxQ = useQuery({
+    queryKey: ["reports", "spending-baseline-90d", baselineRange.start, baselineRange.end],
+    queryFn: () => api.transactionsInRange(baselineRange.start, baselineRange.end, "withdrawal"),
+    staleTime: 5 * 60_000,
   });
 
   // Query bills & recurrences to classify Committed vs Flexible spending
@@ -173,6 +255,69 @@ export function SpendingTab({
     const diff = Math.round((e - s) / (1000 * 60 * 60 * 24)) + 1;
     return Math.max(1, diff);
   }, [startDate, endDate]);
+
+  // Automated Spending Anomaly Detection (Category Spikes, Merchant Price Creep, Outliers)
+  const anomalies = useMemo(
+    () =>
+      detectSpendingAnomalies({
+        currentGroups: transactionsQ.data ?? [],
+        baselineGroups: baselineTxQ.data ?? [],
+        currentDays: periodDays,
+        baselineDays: baselineRange.days,
+        startDate,
+        endDate,
+        toPrimary,
+        selectedAccountIds,
+        liabilityAccountIds,
+      }),
+    [
+      transactionsQ.data,
+      baselineTxQ.data,
+      periodDays,
+      baselineRange.days,
+      startDate,
+      endDate,
+      toPrimary,
+      selectedAccountIds,
+      liabilityAccountIds,
+    ],
+  );
+
+  // Weekday vs Weekend & Day-of-Month Spending Rhythm
+  const spendRhythm = useMemo(
+    () =>
+      computeWeekdaySpendPattern({
+        groups: transactionsQ.data ?? [],
+        toPrimary,
+        selectedAccountIds,
+        liabilityAccountIds,
+      }),
+    [transactionsQ.data, toPrimary, selectedAccountIds, liabilityAccountIds],
+  );
+
+  const weekdayChartData = useMemo(
+    () =>
+      spendRhythm.byWeekday.map((w) => ({
+        label: w.label,
+        amount: w.total.toDecimalPlaces(2).toNumber(),
+        count: w.count,
+        sharePct: w.sharePct,
+        isWeekend: w.isWeekend,
+        isPeak: w.isPeak,
+      })),
+    [spendRhythm.byWeekday],
+  );
+
+  const domChartData = useMemo(
+    () =>
+      spendRhythm.byDayOfMonth.map((d) => ({
+        label: String(d.day),
+        amount: d.total.toDecimalPlaces(2).toNumber(),
+        count: d.count,
+        isPeak: d.isPeak,
+      })),
+    [spendRhythm.byDayOfMonth],
+  );
 
   // Aggregate & roll up category spending (with prior period delta & hierarchy mode)
   const spendingData = useMemo(() => {
@@ -337,6 +482,93 @@ export function SpendingTab({
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Smart Insights & Anomaly Detection Card */}
+      {anomalies.length > 0 ? (
+        <Card className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div>
+              <CardTitle>Spending Anomalies &amp; Price-Creep Alerts</CardTitle>
+              <p className="text-xs text-muted">
+                Automatically compared against your trailing 90-day baseline ({baselineRange.start} – {baselineRange.end}).
+              </p>
+            </div>
+            <Badge tone="warning" className="text-xs">
+              <AlertTriangle className="size-3.5" aria-hidden />
+              <span>
+                {anomalies.length} alert{anomalies.length === 1 ? "" : "s"}
+              </span>
+            </Badge>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {anomalies.map((item) => {
+              const kindLabel =
+                item.kind === "price_creep"
+                  ? "Price Creep"
+                  : item.kind === "category_spike"
+                    ? "Category Spike"
+                    : "Outlier";
+              return (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  className={cn(
+                    "group flex items-start justify-between gap-3 rounded-xl border p-3 transition hover:shadow-xs",
+                    item.severity === "high"
+                      ? "border-danger/35 bg-danger-soft/25 hover:border-danger/60"
+                      : "border-warning/35 bg-warning-soft/25 hover:border-warning/60",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <Badge
+                        tone={item.severity === "high" ? "danger" : "warning"}
+                        className="text-[10px]"
+                      >
+                        {item.kind === "category_spike" ? (
+                          <Flame className="size-2.5" aria-hidden />
+                        ) : (
+                          <TrendingUp className="size-2.5" aria-hidden />
+                        )}
+                        <span>{kindLabel}</span>
+                      </Badge>
+                      <span className="truncate text-xs font-semibold text-fg group-hover:text-primary transition-colors">
+                        {item.title}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted">{item.detail}</p>
+                    <p className="mt-1 font-mono text-[11px] text-muted">
+                      Now:{" "}
+                      <strong className="text-fg">
+                        {formatMoney(item.amount.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                      </strong>{" "}
+                      vs typical{" "}
+                      {formatMoney(
+                        item.baselineAmount.toFixed(primaryDecimals),
+                        primaryCode,
+                        primaryDecimals,
+                      )}
+                    </p>
+                  </div>
+                  <ChevronRight className="size-4 shrink-0 text-muted group-hover:text-primary mt-0.5" />
+                </Link>
+              );
+            })}
+          </div>
+        </Card>
+      ) : (
+        !baselineTxQ.isLoading &&
+        (baselineTxQ.data?.length ?? 0) > 0 &&
+        spendingData.totalSpend.gt(0) && (
+          <div className="flex items-center gap-2 rounded-2xl border border-success/30 bg-success-soft/20 px-3.5 py-2.5 text-xs text-fg">
+            <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
+            <span>
+              <strong>No spending anomalies detected</strong> — categories, recurring merchants, and ticket sizes are steady vs your 90-day baseline.
+            </span>
+          </div>
+        )
+      )}
+
       {/* Top Section: Category Donut Chart & Spending Summary */}
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
@@ -429,7 +661,6 @@ export function SpendingTab({
                   </PieChart>
                 </ResponsiveContainer>
 
-                {/* Center Label inside Donut */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none text-center">
                   <span className="text-[11px] font-medium text-muted uppercase tracking-wider">
                     Total
@@ -485,6 +716,198 @@ export function SpendingTab({
           </div>
         </div>
       </Card>
+
+      {/* Spending Rhythm (Weekday vs Weekend & Day of Month) */}
+      {spendRhythm.totalSpend.gt(0) && (
+        <Card className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            <div>
+              <CardTitle>Spending Rhythm &amp; Timing</CardTitle>
+              <p className="text-xs text-muted">
+                Spot weekend spikes or post-payday surges across the selected period.
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5 text-xs">
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setRhythmMode("weekday")}
+                className={cn(
+                  "rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  rhythmMode === "weekday" ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
+                )}
+              >
+                Day of Week
+              </button>
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setRhythmMode("dom")}
+                className={cn(
+                  "rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  rhythmMode === "dom" ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
+                )}
+              >
+                Day of Month (1–31)
+              </button>
+            </div>
+          </div>
+
+          {rhythmMode === "weekday" ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Badge tone="neutral">
+                  <CalendarDays className="size-3" aria-hidden />
+                  <span>
+                    Weekday avg:{" "}
+                    <strong className="font-mono">
+                      {formatMoney(
+                        spendRhythm.weekdayAvgPerDay.toFixed(primaryDecimals),
+                        primaryCode,
+                        primaryDecimals,
+                      )}
+                    </strong>
+                    /day
+                  </span>
+                </Badge>
+                <Badge tone="neutral">
+                  <span>
+                    Weekend avg:{" "}
+                    <strong className="font-mono">
+                      {formatMoney(
+                        spendRhythm.weekendAvgPerDay.toFixed(primaryDecimals),
+                        primaryCode,
+                        primaryDecimals,
+                      )}
+                    </strong>
+                    /day
+                  </span>
+                </Badge>
+                {spendRhythm.weekendPremiumPct !== null && (
+                  <Badge
+                    tone={
+                      spendRhythm.weekendPremiumPct >= 20
+                        ? "warning"
+                        : spendRhythm.weekendPremiumPct <= -15
+                          ? "success"
+                          : "primary"
+                    }
+                    className="font-mono"
+                  >
+                    Weekends {spendRhythm.weekendPremiumPct >= 0 ? "+" : ""}
+                    {spendRhythm.weekendPremiumPct}% vs weekdays
+                  </Badge>
+                )}
+                {spendRhythm.peakWeekday && (
+                  <Badge tone="danger">
+                    Peak day: {spendRhythm.peakWeekday.label} ({spendRhythm.peakWeekday.sharePct}%)
+                  </Badge>
+                )}
+              </div>
+
+              <div data-no-swipe="true" className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weekdayChartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      width={44}
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v) => {
+                        const n = Number(v);
+                        if (!Number.isFinite(n)) return "";
+                        if (Math.abs(n) >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+                        return String(Math.round(n));
+                      }}
+                    />
+                    <Tooltip
+                      content={
+                        <RhythmTooltip
+                          primaryCode={primaryCode}
+                          primaryDecimals={primaryDecimals}
+                          mode="weekday"
+                        />
+                      }
+                    />
+                    <Bar dataKey="amount" radius={[6, 6, 0, 0]} isAnimationActive animationDuration={600}>
+                      {weekdayChartData.map((entry) => (
+                        <Cell
+                          key={entry.label}
+                          fill={
+                            entry.isPeak
+                              ? "var(--danger)"
+                              : entry.isWeekend
+                                ? "var(--warning)"
+                                : "var(--primary)"
+                          }
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Badge tone="neutral">Early (1–10): {spendRhythm.earlyMonthPct}%</Badge>
+                <Badge tone="neutral">Mid (11–20): {spendRhythm.midMonthPct}%</Badge>
+                <Badge tone="neutral">Late (21–31): {spendRhythm.lateMonthPct}%</Badge>
+              </div>
+              <div data-no-swipe="true" className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={domChartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      interval={2}
+                      tick={{ fontSize: 10, fill: "var(--muted)" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      width={44}
+                      tick={{ fontSize: 11, fill: "var(--muted)" }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v) => {
+                        const n = Number(v);
+                        if (!Number.isFinite(n)) return "";
+                        if (Math.abs(n) >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+                        return String(Math.round(n));
+                      }}
+                    />
+                    <Tooltip
+                      content={
+                        <RhythmTooltip
+                          primaryCode={primaryCode}
+                          primaryDecimals={primaryDecimals}
+                          mode="dom"
+                        />
+                      }
+                    />
+                    <Bar dataKey="amount" radius={[4, 4, 0, 0]} isAnimationActive animationDuration={600}>
+                      {domChartData.map((entry) => (
+                        <Cell
+                          key={entry.label}
+                          fill={entry.isPeak ? "var(--danger)" : "var(--primary)"}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
+        </Card>
+      )}
 
       {/* Committed (Bills & Recurring) vs Flexible (Discretionary) Split */}
       {fixedVsDiscretionary.total.gt(0) && (
@@ -632,7 +1055,6 @@ export function SpendingTab({
           <div className="py-6 text-center text-sm text-muted">No merchant records available in this range.</div>
         ) : (
           <>
-            {/* Mobile stacked card list */}
             <div className="flex flex-col divide-y divide-border/60 sm:hidden">
               {topPayees.map((payee, idx) => (
                 <Link
@@ -659,7 +1081,6 @@ export function SpendingTab({
               ))}
             </div>
 
-            {/* Desktop table */}
             <div data-no-swipe="true" className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-border text-muted">

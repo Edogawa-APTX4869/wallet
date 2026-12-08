@@ -1,22 +1,42 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   AlertCircle,
+  CalendarCheck,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   ExternalLink,
+  Flame,
   Receipt,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import type { Resource, Account } from "@/lib/firefly/types";
-import { cn, formatMoney } from "@/lib/utils";
+import { cn, formatMoney, isoDate } from "@/lib/utils";
 import { Badge, Card, CardTitle } from "@/components/ui";
 import { ResourceIconBadge } from "@/components/resource-icon";
 import { getLiabilityRemainingAmount } from "@/lib/liability-actions";
-import { computeCreditDebtGauge } from "./reports-math";
+import {
+  computeCreditDebtGauge,
+  normalizeAnnualApr,
+  simulateDebtPayoff,
+} from "./reports-math";
 
 export interface DebtTabProps {
   allAccounts: Resource<Account>[];
@@ -25,12 +45,49 @@ export interface DebtTabProps {
   toPrimary: (amount: string | number | Decimal, code?: string | null) => Decimal;
 }
 
+function PayoffTooltip({
+  active,
+  payload,
+  label,
+  primaryCode,
+  primaryDecimals,
+}: {
+  active?: boolean;
+  payload?: Array<{ name?: string; value?: number; color?: string }>;
+  label?: string;
+  primaryCode: string;
+  primaryDecimals: number;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  return (
+    <div className="min-w-[160px] rounded-xl border border-border bg-surface p-2.5 text-xs shadow-lg flex flex-col gap-1">
+      <div className="border-b border-border pb-1 font-semibold text-fg">{label}</div>
+      {payload.map((entry) => (
+        <div key={entry.name} className="flex items-center justify-between gap-3">
+          <span className="text-muted">{entry.name}:</span>
+          <span className="font-mono font-semibold text-fg">
+            {formatMoney(entry.value ?? 0, primaryCode, primaryDecimals)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function DebtTab({
   allAccounts,
   primaryCode,
   primaryDecimals,
   toPrimary,
 }: DebtTabProps) {
+  const todayIso = useMemo(() => isoDate(), []);
+  const [strategy, setStrategy] = useState<"avalanche" | "snowball">("avalanche");
+  const [extraMonthly, setExtraMonthly] = useState<number>(0);
+  const [showAssumptions, setShowAssumptions] = useState(false);
+  const [localOverrides, setLocalOverrides] = useState<
+    Record<string, { apr?: string; min?: string }>
+  >({});
+
   // Extract all liabilities & credit cards
   const liabilityAccounts = useMemo(() => {
     return allAccounts.filter((a) => {
@@ -56,18 +113,23 @@ export function DebtTab({
         a.attributes.liability_type === "credit card" ||
         a.attributes.account_role === "ccAsset";
       const isCredit = a.attributes.liability_direction === "credit";
-      const nativeBal = isCc && !a.attributes.liability_direction
-        ? new Decimal(a.attributes.current_balance || 0).abs()
-        : getLiabilityRemainingAmount(a);
+      const nativeBal =
+        isCc && !a.attributes.liability_direction
+          ? new Decimal(a.attributes.current_balance || 0).abs()
+          : getLiabilityRemainingAmount(a);
       const primaryBal = toPrimary(nativeBal, a.attributes.currency_code);
 
-      // Note: credit_limit might be on account attributes or liability_amount
       const rawLimit = new Decimal(
         (a.attributes as unknown as { credit_limit?: string }).credit_limit ||
-        a.attributes.liability_amount ||
-        0,
+          a.attributes.liability_amount ||
+          0,
       ).abs();
       const primaryLimit = toPrimary(rawLimit, a.attributes.currency_code);
+      const defaultApr = normalizeAnnualApr(a.attributes.interest, a.attributes.interest_period);
+      const defaultMin = Decimal.max(
+        primaryBal.mul("0.02"),
+        Decimal.min(primaryBal, 25),
+      ).toDecimalPlaces(primaryDecimals);
 
       return {
         id: a.id,
@@ -79,6 +141,9 @@ export function DebtTab({
         current_balance: primaryBal.toString(),
         credit_limit: primaryLimit.toString(),
         nativeBal,
+        primaryBal,
+        defaultApr,
+        defaultMin,
         currencyCode: a.attributes.currency_code || primaryCode,
         currencySymbol: a.attributes.currency_symbol || "",
         decimals: a.attributes.currency_decimal_places ?? 2,
@@ -97,11 +162,47 @@ export function DebtTab({
       metrics,
       availableCredit,
     };
-  }, [liabilityAccounts, primaryCode, toPrimary]);
+  }, [liabilityAccounts, primaryCode, primaryDecimals, toPrimary]);
 
   const { metrics, rawList, availableCredit } = gaugeData;
   const owedToMe = metrics.owedToMe ?? new Decimal(0);
   const utilPct = Math.min(100, Math.max(0, metrics.utilizationPercent));
+
+  // Debt accounts I owe with positive remaining balance for Payoff Simulator
+  const owedDebts = useMemo(
+    () => rawList.filter((item) => !item.isCredit && item.primaryBal.gt(0)),
+    [rawList],
+  );
+
+  const sliderMax = useMemo(() => {
+    const total = metrics.totalDebt.toNumber();
+    if (!Number.isFinite(total) || total <= 0) return 500;
+    return Math.max(200, Math.min(50_000, Math.ceil(total / 12 / 50) * 50));
+  }, [metrics.totalDebt]);
+
+  const payoffSim = useMemo(() => {
+    if (owedDebts.length === 0) return null;
+    const inputs = owedDebts.map((d) => {
+      const ov = localOverrides[d.id];
+      const aprVal = ov?.apr !== undefined && ov.apr !== "" ? ov.apr : d.defaultApr.toFixed(2);
+      const minVal = ov?.min !== undefined && ov.min !== "" ? ov.min : d.defaultMin.toFixed(primaryDecimals);
+      return {
+        id: d.id,
+        name: d.name,
+        balance: d.primaryBal,
+        aprPercent: aprVal,
+        minPayment: minVal,
+      };
+    });
+    return simulateDebtPayoff({
+      debts: inputs,
+      extraMonthlyPayment: extraMonthly,
+      startDateIso: todayIso,
+    });
+  }, [owedDebts, localOverrides, extraMonthly, todayIso, primaryDecimals]);
+
+  const activeResult =
+    payoffSim ? (strategy === "avalanche" ? payoffSim.avalanche : payoffSim.snowball) : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -167,11 +268,7 @@ export function DebtTab({
               <ShieldCheck className="size-4 shrink-0 text-success" />
             </div>
             <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
-              +{formatMoney(
-                owedToMe.toFixed(primaryDecimals),
-                primaryCode,
-                primaryDecimals,
-              )}
+              +{formatMoney(owedToMe.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
             </div>
             <span className="text-[11px] text-muted truncate">
               Loans &amp; receivables ({formatMoney(availableCredit.toFixed(primaryDecimals), primaryCode, primaryDecimals)} avail. credit)
@@ -184,11 +281,7 @@ export function DebtTab({
               <ShieldCheck className="size-4 shrink-0 text-success" />
             </div>
             <div className="font-mono text-base sm:text-xl lg:text-2xl font-bold text-success truncate">
-              {formatMoney(
-                availableCredit.toFixed(primaryDecimals),
-                primaryCode,
-                primaryDecimals,
-              )}
+              {formatMoney(availableCredit.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
             </div>
             <span className="text-[11px] text-muted truncate">Unused revolving capacity</span>
           </Card>
@@ -240,22 +333,17 @@ export function DebtTab({
             </span>
           </div>
 
-          {/* Tiered Progress Track */}
           <div className="relative h-4 w-full overflow-hidden rounded-full bg-surface-2 border border-border">
-            {/* 30% Marker */}
             <div
               className="absolute top-0 bottom-0 z-10 w-0.5 bg-border border-r border-fg/20"
               style={{ left: "30%" }}
               title="Healthy threshold: 30%"
             />
-            {/* 50% Marker */}
             <div
               className="absolute top-0 bottom-0 z-10 w-0.5 bg-border border-r border-fg/20"
               style={{ left: "50%" }}
               title="Moderate threshold: 50%"
             />
-
-            {/* Filled Progress Bar */}
             <div
               className="h-full rounded-full transition-all duration-700 ease-out"
               style={{
@@ -270,7 +358,6 @@ export function DebtTab({
             />
           </div>
 
-          {/* Risk Tier Legend Ticks */}
           <div className="flex items-center justify-between text-[11px] font-medium text-muted pt-1">
             <span className="text-success">0% (Ideal)</span>
             <span className="text-success text-center">30% (Healthy limit)</span>
@@ -279,6 +366,316 @@ export function DebtTab({
           </div>
         </div>
       </Card>
+
+      {/* Debt Payoff Simulator: Avalanche vs Snowball */}
+      {payoffSim && activeResult && owedDebts.length > 0 && (
+        <Card className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            <div>
+              <CardTitle>Debt Payoff Simulator (Avalanche vs. Snowball)</CardTitle>
+              <p className="text-xs text-muted">
+                Compare highest-interest-first (Avalanche) vs. smallest-balance-first (Snowball) with payment rollover.
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5 text-xs">
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setStrategy("avalanche")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  strategy === "avalanche"
+                    ? "bg-surface text-fg shadow-2xs"
+                    : "text-muted hover:text-fg",
+                )}
+              >
+                <Flame className="size-3 text-primary" aria-hidden />
+                <span>Avalanche</span>
+              </button>
+              <button
+                type="button"
+                data-compact-control="true"
+                onClick={() => setStrategy("snowball")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  strategy === "snowball"
+                    ? "bg-surface text-fg shadow-2xs"
+                    : "text-muted hover:text-fg",
+                )}
+              >
+                <Sparkles className="size-3 text-amber-500" aria-hidden />
+                <span>Snowball</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Extra Monthly Payment Control */}
+          <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-surface-2/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-fg">
+                Extra monthly payment above minimums (
+                <span className="font-mono text-muted">
+                  min total {formatMoney(payoffSim.totalMinimumPayment.toFixed(primaryDecimals), primaryCode, primaryDecimals)}/mo
+                </span>
+                )
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-muted">+</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="10"
+                  value={extraMonthly}
+                  onChange={(e) => setExtraMonthly(Math.max(0, Number(e.target.value) || 0))}
+                  aria-label="Extra monthly debt payment"
+                  className="w-24 rounded-lg border border-border bg-surface px-2 py-1 font-mono text-base sm:text-xs font-semibold text-fg focus:border-primary focus:outline-none"
+                />
+                <span className="text-muted">{primaryCode}/mo</span>
+              </div>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max={sliderMax}
+              step={Math.max(10, Math.round(sliderMax / 40))}
+              value={Math.min(extraMonthly, sliderMax)}
+              onChange={(e) => setExtraMonthly(Number(e.target.value) || 0)}
+              aria-label="Extra monthly payment slider"
+              className="w-full accent-primary cursor-pointer"
+            />
+          </div>
+
+          {activeResult.unpayable && (
+            <div className="flex items-center gap-2 rounded-xl border border-danger/35 bg-danger-soft/40 px-3 py-2 text-xs text-danger">
+              <AlertCircle className="size-4 shrink-0" aria-hidden />
+              <span>
+                Current monthly minimums do not cover accrued interest on at least one debt — increase the extra payment or adjust minimum assumptions below.
+              </span>
+            </div>
+          )}
+
+          {/* Payoff Comparison KPIs */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>Debt-Free Date</span>
+                <CalendarCheck className="size-3.5 text-primary" aria-hidden />
+              </div>
+              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-fg">
+                {activeResult.payoffDateIso ?? "30+ yrs"}
+              </div>
+              <span className="text-[11px] text-muted">
+                {activeResult.monthsToPayoff} mo ({strategy})
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="text-[11px] text-muted">Total Interest</div>
+              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-danger">
+                {formatMoney(
+                  activeResult.totalInterestPaid.toFixed(primaryDecimals),
+                  primaryCode,
+                  primaryDecimals,
+                )}
+              </div>
+              <span className="text-[11px] text-muted">
+                Total paid:{" "}
+                {formatMoney(activeResult.totalPaid.toFixed(0), primaryCode, 0)}
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="text-[11px] text-muted">Saved vs Minimums</div>
+              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-success">
+                {formatMoney(
+                  Decimal.max(
+                    0,
+                    payoffSim.baseline.totalInterestPaid.minus(activeResult.totalInterestPaid),
+                  ).toFixed(primaryDecimals),
+                  primaryCode,
+                  primaryDecimals,
+                )}
+              </div>
+              <span className="text-[11px] text-muted">
+                {Math.max(0, payoffSim.baseline.monthsToPayoff - activeResult.monthsToPayoff)} mo faster
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="text-[11px] text-muted">Avalanche vs Snowball</div>
+              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-primary">
+                {payoffSim.interestSavedVsSnowball.gt(0)
+                  ? `Saves ${formatMoney(payoffSim.interestSavedVsSnowball.toFixed(primaryDecimals), primaryCode, primaryDecimals)}`
+                  : "Identical interest"}
+              </div>
+              <span className="text-[11px] text-muted">
+                {payoffSim.avalanche.monthsToPayoff === payoffSim.snowball.monthsToPayoff
+                  ? "Same payoff month"
+                  : `Avalanche ${payoffSim.avalanche.monthsToPayoff}m vs ${payoffSim.snowball.monthsToPayoff}m`}
+              </span>
+            </div>
+          </div>
+
+          {/* Payoff Trajectory Chart */}
+          {payoffSim.monthlySeries.length > 1 && (
+            <div data-no-swipe="true" className="h-60 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={payoffSim.monthlySeries}
+                  margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="avalancheGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="var(--primary)" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis
+                    dataKey="dateLabel"
+                    minTickGap={24}
+                    tick={{ fontSize: 11, fill: "var(--muted)" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    width={48}
+                    tick={{ fontSize: 11, fill: "var(--muted)" }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => {
+                      const n = Number(v);
+                      if (!Number.isFinite(n)) return "";
+                      if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+                      if (Math.abs(n) >= 1_000) return `${(n / 1_000).toFixed(0)}k`;
+                      return String(Math.round(n));
+                    }}
+                  />
+                  <Tooltip
+                    content={
+                      <PayoffTooltip
+                        primaryCode={primaryCode}
+                        primaryDecimals={primaryDecimals}
+                      />
+                    }
+                  />
+                  <Legend wrapperStyle={{ fontSize: 12, paddingBottom: 4 }} />
+                  {extraMonthly > 0 && (
+                    <Area
+                      type="monotone"
+                      dataKey="baseline"
+                      name="Minimums only"
+                      stroke="var(--muted)"
+                      strokeWidth={1.5}
+                      strokeDasharray="4 4"
+                      fill="none"
+                      isAnimationActive={false}
+                    />
+                  )}
+                  <Area
+                    type="monotone"
+                    dataKey="snowball"
+                    name="Snowball"
+                    stroke="var(--warning)"
+                    strokeWidth={strategy === "snowball" ? 2.5 : 1.75}
+                    fill="none"
+                    isAnimationActive={false}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="avalanche"
+                    name="Avalanche"
+                    stroke="var(--primary)"
+                    strokeWidth={strategy === "avalanche" ? 2.5 : 1.75}
+                    fill="url(#avalancheGrad)"
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          {/* Payoff Order Chips */}
+          {activeResult.payoffOrder.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-semibold text-muted mr-1">Payoff order:</span>
+              {activeResult.payoffOrder.map((p, idx) => (
+                <Badge key={p.id} tone="neutral" className="font-mono text-[11px]">
+                  #{idx + 1} {p.name} · {p.payoffDateIso.slice(0, 7)}
+                </Badge>
+              ))}
+            </div>
+          )}
+
+          {/* Local APR & Minimum Payment Assumptions Accordion */}
+          <div className="border-t border-border/60 pt-2">
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => setShowAssumptions((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              <span>Customize APR &amp; minimum payment assumptions (local only)</span>
+              {showAssumptions ? (
+                <ChevronUp className="size-3.5" aria-hidden />
+              ) : (
+                <ChevronDown className="size-3.5" aria-hidden />
+              )}
+            </button>
+
+            {showAssumptions && (
+              <div className="mt-3 flex flex-col gap-2">
+                {owedDebts.map((d) => {
+                  const ov = localOverrides[d.id] ?? {};
+                  return (
+                    <div
+                      key={d.id}
+                      className="grid grid-cols-12 items-center gap-2 rounded-xl border border-border/60 bg-surface-2/40 px-3 py-2 text-xs"
+                    >
+                      <span className="col-span-5 truncate font-semibold text-fg">{d.name}</span>
+                      <label className="col-span-3 flex items-center gap-1 text-[11px] text-muted">
+                        <span>APR%</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.1"
+                          value={ov.apr ?? d.defaultApr.toFixed(2)}
+                          onChange={(e) =>
+                            setLocalOverrides((prev) => ({
+                              ...prev,
+                              [d.id]: { ...prev[d.id], apr: e.target.value },
+                            }))
+                          }
+                          className="w-full rounded-md border border-border bg-surface px-1.5 py-1 font-mono text-base sm:text-xs text-fg"
+                        />
+                      </label>
+                      <label className="col-span-4 flex items-center gap-1 text-[11px] text-muted">
+                        <span>Min</span>
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          value={ov.min ?? d.defaultMin.toFixed(primaryDecimals)}
+                          onChange={(e) =>
+                            setLocalOverrides((prev) => ({
+                              ...prev,
+                              [d.id]: { ...prev[d.id], min: e.target.value },
+                            }))
+                          }
+                          className="w-full rounded-md border border-border bg-surface px-1.5 py-1 font-mono text-base sm:text-xs text-fg"
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
 
       {/* Liabilities & Credit Cards List */}
       <Card className="flex flex-col gap-4">
@@ -323,9 +720,17 @@ export function DebtTab({
                       <span className="text-sm font-semibold text-fg truncate">
                         {item.name}
                       </span>
-                      <Badge tone={item.isCc ? "primary" : item.isCredit ? "success" : "neutral"} className="text-[10px]">
+                      <Badge
+                        tone={item.isCc ? "primary" : item.isCredit ? "success" : "neutral"}
+                        className="text-[10px]"
+                      >
                         {item.isCc ? "Credit Card" : item.isCredit ? "Owed to me" : item.liability_type || "Loan"}
                       </Badge>
+                      {item.defaultApr.gt(0) && !item.isCredit && (
+                        <Badge tone="warning" className="font-mono text-[10px]">
+                          {item.defaultApr.toFixed(1)}% APR
+                        </Badge>
+                      )}
                     </div>
                     {item.isCc && Number(item.credit_limit) > 0 && (
                       <span className="text-[11px] text-muted">
@@ -336,12 +741,28 @@ export function DebtTab({
                 </div>
 
                 <div className="text-right shrink-0">
-                  <div className={cn("font-mono text-sm font-bold", item.isCredit ? "text-success" : "text-danger")}>
-                    {item.isCredit ? "+" : "-"}{formatMoney(item.nativeBal.toFixed(item.decimals), item.currencyCode, item.decimals, item.currencySymbol)}
+                  <div
+                    className={cn(
+                      "font-mono text-sm font-bold",
+                      item.isCredit ? "text-success" : "text-danger",
+                    )}
+                  >
+                    {item.isCredit ? "+" : "-"}
+                    {formatMoney(
+                      item.nativeBal.toFixed(item.decimals),
+                      item.currencyCode,
+                      item.decimals,
+                      item.currencySymbol,
+                    )}
                   </div>
                   {item.currencyCode !== primaryCode && (
                     <div className="font-mono text-[11px] text-muted">
-                      ≈ {item.isCredit ? "+" : "-"}{formatMoney(toPrimary(item.nativeBal, item.currencyCode).toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                      ≈ {item.isCredit ? "+" : "-"}
+                      {formatMoney(
+                        toPrimary(item.nativeBal, item.currencyCode).toFixed(primaryDecimals),
+                        primaryCode,
+                        primaryDecimals,
+                      )}
                     </div>
                   )}
                 </div>

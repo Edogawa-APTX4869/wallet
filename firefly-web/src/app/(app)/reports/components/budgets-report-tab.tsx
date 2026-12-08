@@ -19,6 +19,8 @@ import {
   AlertTriangle,
   ChevronRight,
   CircleSlash,
+  Clock,
+  Flame,
   Scale,
   Target,
   Wallet,
@@ -34,6 +36,7 @@ import {
 } from "@/lib/budget-periods";
 import {
   analyzeUnbudgetedSpending,
+  computeBudgetPace,
   isLoanPrincipalOrForgivenessSplit,
   sortAndFilterBudgetRows,
 } from "@/lib/budget-analytics";
@@ -233,6 +236,24 @@ export function BudgetsReportTab({
         : 0;
       const isOver = limitPrimary.gt(0) && spentPrimary.gt(limitPrimary);
 
+      const pace = computeBudgetPace({
+        spent: spentPrimary,
+        limit: limitPrimary,
+        rangeStart: startDate,
+        rangeEnd: endDate,
+        todayIso,
+      });
+      const safeDailySpend =
+        limitPrimary.gt(0) && pace.remainingDays > 0
+          ? Decimal.max(0, limitPrimary.minus(spentPrimary)).div(pace.remainingDays)
+          : null;
+      const isPacingOver =
+        !isOver &&
+        limitPrimary.gt(0) &&
+        pace.elapsedDays >= 3 &&
+        pace.remainingDays > 0 &&
+        Boolean(pace.projectedEndSpend?.gt(limitPrimary.mul(1.1)));
+
       return {
         row: r,
         limitPrimary,
@@ -240,24 +261,37 @@ export function BudgetsReportTab({
         variancePrimary,
         pct,
         isOver,
+        pace,
+        safeDailySpend,
+        isPacingOver,
       };
     });
 
     let totalBudgeted = new Decimal(0);
     let totalBudgetedSpent = new Decimal(0);
+    let totalProjectedEndSpend = new Decimal(0);
     let budgetedCount = 0;
     let onTrackCount = 0;
     let overspentCount = 0;
+    let pacingOverCount = 0;
 
     for (const item of items) {
       totalBudgeted = totalBudgeted.plus(item.limitPrimary);
       totalBudgetedSpent = totalBudgetedSpent.plus(item.spentPrimary);
       if (item.limitPrimary.gt(0)) {
         budgetedCount++;
+        if (item.pace.projectedEndSpend) {
+          totalProjectedEndSpend = totalProjectedEndSpend.plus(item.pace.projectedEndSpend);
+        }
         if (item.isOver) overspentCount++;
-        else onTrackCount++;
+        else {
+          onTrackCount++;
+          if (item.isPacingOver) pacingOverCount++;
+        }
       }
     }
+
+    const isCurrentPeriod = todayIso >= startDate.slice(0, 10) && todayIso <= endDate.slice(0, 10);
 
     const unbudgeted = analyzeUnbudgetedSpending({
       groups: transactions,
@@ -296,10 +330,13 @@ export function BudgetsReportTab({
       chartItems,
       totalBudgeted,
       totalBudgetedSpent,
+      totalProjectedEndSpend,
+      isCurrentPeriod,
       netVariance,
       budgetedCount,
       onTrackCount,
       overspentCount,
+      pacingOverCount,
       adherencePct,
       unbudgeted,
       unbudgetedSharePct,
@@ -390,6 +427,76 @@ export function BudgetsReportTab({
         </Card>
       </div>
 
+      {/* End-of-Period Pace Forecast Strip (active period only) */}
+      {reportData.isCurrentPeriod && reportData.totalBudgeted.gt(0) && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs",
+            reportData.totalProjectedEndSpend.gt(reportData.totalBudgeted) || reportData.pacingOverCount > 0
+              ? "border-warning/35 bg-warning-soft/35"
+              : "border-success/35 bg-success-soft/25",
+          )}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Flame
+              className={cn(
+                "size-4 shrink-0",
+                reportData.totalProjectedEndSpend.gt(reportData.totalBudgeted)
+                  ? "text-warning"
+                  : "text-success",
+              )}
+              aria-hidden
+            />
+            <span className="font-semibold text-fg">End-of-period forecast:</span>
+            <span className="font-mono font-bold text-fg">
+              {formatMoney(
+                reportData.totalProjectedEndSpend.toFixed(primaryDecimals),
+                primaryCode,
+                primaryDecimals,
+              )}
+            </span>
+            <span className="text-muted">
+              projected vs{" "}
+              <span className="font-mono">
+                {formatMoney(
+                  reportData.totalBudgeted.toFixed(primaryDecimals),
+                  primaryCode,
+                  primaryDecimals,
+                )}
+              </span>{" "}
+              total limit
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {reportData.pacingOverCount > 0 && (
+              <Badge tone="warning" className="text-[11px]">
+                <Clock className="size-3" aria-hidden />
+                <span>
+                  {reportData.pacingOverCount} pacing over limit
+                </span>
+              </Badge>
+            )}
+            {reportData.totalProjectedEndSpend.gt(reportData.totalBudgeted) ? (
+              <Badge tone="danger" className="font-mono text-[11px]">
+                +
+                {formatMoney(
+                  reportData.totalProjectedEndSpend
+                    .minus(reportData.totalBudgeted)
+                    .toFixed(primaryDecimals),
+                  primaryCode,
+                  primaryDecimals,
+                )}{" "}
+                projected over
+              </Badge>
+            ) : (
+              <Badge tone="success" className="font-mono text-[11px]">
+                On pace under limit
+              </Badge>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Budgeted vs Actual Chart */}
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
@@ -399,12 +506,20 @@ export function BudgetsReportTab({
               Period adherence comparison ({startDate} – {endDate}) in {primaryCode}.
             </p>
           </div>
-          {reportData.overspentCount > 0 && (
-            <Badge tone="danger" className="text-xs">
-              <AlertTriangle className="size-3.5" aria-hidden />
-              <span>{reportData.overspentCount} overspent</span>
-            </Badge>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {reportData.pacingOverCount > 0 && (
+              <Badge tone="warning" className="text-xs">
+                <Flame className="size-3.5" aria-hidden />
+                <span>{reportData.pacingOverCount} pacing over</span>
+              </Badge>
+            )}
+            {reportData.overspentCount > 0 && (
+              <Badge tone="danger" className="text-xs">
+                <AlertTriangle className="size-3.5" aria-hidden />
+                <span>{reportData.overspentCount} overspent</span>
+              </Badge>
+            )}
+          </div>
         </div>
 
         <div data-no-swipe="true" className="h-72 w-full">
@@ -471,7 +586,7 @@ export function BudgetsReportTab({
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
           <div>
-            <CardTitle>Budget Adherence &amp; Variance Breakdown</CardTitle>
+            <CardTitle>Budget Adherence, Pace &amp; Safe Daily Remaining</CardTitle>
             <p className="text-xs text-muted">
               Click any budget to inspect daily burn, categories, merchants, and transactions.
             </p>
@@ -502,77 +617,118 @@ export function BudgetsReportTab({
           </div>
         ) : (
           <div className="flex flex-col divide-y divide-border">
-            {reportData.items.map(({ row, limitPrimary, spentPrimary, variancePrimary, pct, isOver }) => {
-              const tone =
-                pct >= 100 || isOver ? "danger" : pct >= 80 ? "warning" : "primary";
+            {reportData.items.map(
+              ({ row, limitPrimary, spentPrimary, variancePrimary, pct, isOver, pace, safeDailySpend, isPacingOver }) => {
+                const tone =
+                  pct >= 100 || isOver ? "danger" : pct >= 80 || isPacingOver ? "warning" : "primary";
 
-              return (
-                <Link
-                  key={row.id}
-                  href={budgetHref(row.id, { start: startDate, end: endDate })}
-                  className="group flex flex-col gap-2 rounded-xl px-2 py-3 transition hover:bg-surface-2/70 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex min-w-0 items-center gap-3 sm:w-56">
-                    <ResourceIconBadge
-                      entityType="budget"
-                      entityId={row.id}
-                      defaultIcon="PiggyBank"
-                      size="sm"
-                      editable={false}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold text-fg group-hover:text-primary transition-colors">
-                          {row.name}
+                return (
+                  <Link
+                    key={row.id}
+                    href={budgetHref(row.id, { start: startDate, end: endDate })}
+                    className="group flex flex-col gap-2 rounded-xl px-2 py-3 transition hover:bg-surface-2/70 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-center gap-3 sm:w-64">
+                      <ResourceIconBadge
+                        entityType="budget"
+                        entityId={row.id}
+                        defaultIcon="PiggyBank"
+                        size="sm"
+                        editable={false}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold text-fg group-hover:text-primary transition-colors">
+                            {row.name}
+                          </span>
+                          {limitPrimary.lte(0) && (
+                            <Badge tone="neutral" className="shrink-0 text-[10px]">
+                              No limit
+                            </Badge>
+                          )}
+                          {isPacingOver && (
+                            <Badge tone="warning" className="shrink-0 text-[10px] font-mono">
+                              Pacing +
+                              {formatMoney(
+                                pace.projectedOverAmount.toFixed(0),
+                                primaryCode,
+                                0,
+                              )}
+                              {pace.daysUntilExhausted !== null
+                                ? ` · ~${pace.daysUntilExhausted}d left`
+                                : ""}
+                            </Badge>
+                          )}
+                        </div>
+                        <span className="block truncate font-mono text-[11px] text-muted">
+                          Spent {formatMoney(spentPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                          {limitPrimary.gt(0) &&
+                            ` / ${formatMoney(limitPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}`}
                         </span>
-                        {limitPrimary.lte(0) && (
-                          <Badge tone="neutral" className="shrink-0 text-[10px]">
-                            No limit
-                          </Badge>
+                        {safeDailySpend !== null && !isOver && (
+                          <span className="block truncate text-[11px] text-muted">
+                            Safe daily:{" "}
+                            <span className="font-mono font-semibold text-fg">
+                              {formatMoney(
+                                safeDailySpend.toFixed(primaryDecimals),
+                                primaryCode,
+                                primaryDecimals,
+                              )}
+                              /d
+                            </span>
+                            {pace.projectedEndSpend && (
+                              <>
+                                {" "}
+                                · Est. end:{" "}
+                                <span className="font-mono">
+                                  {formatMoney(
+                                    pace.projectedEndSpend.toFixed(0),
+                                    primaryCode,
+                                    0,
+                                  )}
+                                </span>
+                              </>
+                            )}
+                          </span>
                         )}
                       </div>
-                      <span className="block truncate font-mono text-[11px] text-muted">
-                        Spent {formatMoney(spentPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
-                        {limitPrimary.gt(0) &&
-                          ` / ${formatMoney(limitPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}`}
-                      </span>
                     </div>
-                  </div>
 
-                  <div className="flex flex-1 items-center gap-3 sm:max-w-xs">
-                    {limitPrimary.gt(0) ? (
-                      <>
-                        <div className="flex-1">
-                          <Progress value={pct} tone={tone} />
-                        </div>
-                        <span className="w-12 text-right font-mono text-xs text-muted tabular">
-                          {Math.round(pct)}%
+                    <div className="flex flex-1 items-center gap-3 sm:max-w-xs">
+                      {limitPrimary.gt(0) ? (
+                        <>
+                          <div className="flex-1">
+                            <Progress value={pct} tone={tone} />
+                          </div>
+                          <span className="w-12 text-right font-mono text-xs text-muted tabular">
+                            {Math.round(pct)}%
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted">Tracking spend only</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 sm:justify-end sm:min-w-[140px]">
+                      {limitPrimary.gt(0) ? (
+                        <span
+                          className={cn(
+                            "font-mono text-xs font-bold tabular sm:text-sm",
+                            isOver ? "text-danger" : "text-success",
+                          )}
+                        >
+                          {variancePrimary.gte(0) ? "+" : ""}
+                          {formatMoney(variancePrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
                         </span>
-                      </>
-                    ) : (
-                      <span className="text-xs text-muted">Tracking spend only</span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 sm:justify-end sm:min-w-[140px]">
-                    {limitPrimary.gt(0) ? (
-                      <span
-                        className={cn(
-                          "font-mono text-xs font-bold tabular sm:text-sm",
-                          isOver ? "text-danger" : "text-success",
-                        )}
-                      >
-                        {variancePrimary.gte(0) ? "+" : ""}
-                        {formatMoney(variancePrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
-                      </span>
-                    ) : (
-                      <span className="font-mono text-xs text-muted">—</span>
-                    )}
-                    <ChevronRight className="size-4 text-muted group-hover:text-primary transition-colors" />
-                  </div>
-                </Link>
-              );
-            })}
+                      ) : (
+                        <span className="font-mono text-xs text-muted">—</span>
+                      )}
+                      <ChevronRight className="size-4 text-muted group-hover:text-primary transition-colors" />
+                    </div>
+                  </Link>
+                );
+              },
+            )}
           </div>
         )}
       </Card>
