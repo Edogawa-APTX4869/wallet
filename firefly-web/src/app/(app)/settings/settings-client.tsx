@@ -1141,7 +1141,7 @@ export function SettingsClient() {
                         {isPrimary && <Badge tone="success">Primary</Badge>}
                         {a.enabled === false && <Badge tone="warning">Disabled</Badge>}
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {!isPrimary && a.enabled !== false && (
                           <Button
                             variant="ghost"

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Select } from "./ui";
+import { PageHeader, Select } from "./ui";
 
 function collectSourceFiles(dir: string): string[] {
   const files: string[] = [];
@@ -78,5 +78,24 @@ describe("Select design system consistency", () => {
     });
 
     expect(rawSelectFiles).toEqual([]);
+  });
+
+  it("wraps PageHeader actions cleanly on narrow mobile viewports without clipping buttons", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(PageHeader, {
+        title: "Transactions",
+        subtitle: "December 2026",
+        actions: React.createElement(
+          React.Fragment,
+          null,
+          React.createElement("button", { type: "button" }, "Filters"),
+          React.createElement("button", { type: "button" }, "Import"),
+          React.createElement("button", { type: "button" }, "New"),
+        ),
+      }),
+    );
+
+    expect(html).toContain("flex-wrap");
+    expect(html).toContain("max-w-full");
   });
 });
