@@ -12,6 +12,7 @@ import {
   type AttachmentPayload,
   type SmartParseContext,
 } from "@/lib/ai-ramble-parser";
+import { parseWithLlm, verifyLlmConfig } from "@/lib/ai-ramble-client";
 import { validatePublicFireflyUrl } from "@/lib/firefly/url-validation";
 import type { TransactionTemplateRow } from "@/lib/server/db";
 
@@ -779,6 +780,24 @@ export async function localCompanionRequest<T = unknown>(
         throw new Error("Please enter an OpenAI-compatible endpoint URL.");
       }
 
+      if (provider !== "local-heuristic") {
+        try {
+          await verifyLlmConfig({ enabled: true, provider, endpoint, model, apiKey, verified: false });
+        } catch (e) {
+          await writeLocalStore("ramble_cfg", {
+            ...saved,
+            enabled: false,
+            provider,
+            endpoint,
+            model,
+            apiKey,
+            verified: false,
+            verifiedAt: null,
+          });
+          throw new Error(`AI verification failed: ${(e as Error).message || "Connection test failed"}`);
+        }
+      }
+
       const nextCfg: LocalLlmConfig = {
         enabled: true,
         provider,
@@ -822,10 +841,42 @@ export async function localCompanionRequest<T = unknown>(
         piggyDetails: payload.piggyDetails,
         billDetails: payload.billDetails,
       };
+      const attachments = payload.attachments ?? [];
+      if (
+        (text || attachments.length > 0) &&
+        saved.enabled &&
+        saved.verified &&
+        saved.provider !== "disabled" &&
+        saved.provider !== "local-heuristic"
+      ) {
+        try {
+          const llm = await parseWithLlm(
+            {
+              enabled: true,
+              provider: saved.provider,
+              endpoint: saved.endpoint,
+              model: saved.model,
+              apiKey: saved.apiKey,
+              verified: true,
+            },
+            {
+              ...ctx,
+              text: text || "Extract the transaction details from the attached receipt/document.",
+              categoryDetails: payload.categoryDetails,
+              attachments,
+            },
+          );
+          if (llm.drafts.length > 0 || llm.reply) {
+            return { data: llm.drafts, reply: llm.reply, engine: saved.provider } as unknown as T;
+          }
+        } catch {
+          /* fall back to on-device parsing below */
+        }
+      }
       const drafts = text ? parseWithSmartHeuristics(ctx) : [];
       const reply = text
         ? generateSmartReply(ctx, drafts)
-        : `Attached ${payload.attachments?.length ?? 0} receipt file(s).`;
+        : `Attached ${attachments.length} receipt file(s). Enable an AI provider in Settings to read receipts.`;
       return {
         data: drafts,
         reply,

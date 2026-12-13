@@ -1,5 +1,6 @@
 "use client";
 
+import { mergePayees } from "@/lib/payee-merge";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
@@ -10,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  ClipboardPaste,
   FileText,
   Mic,
   MicOff,
@@ -115,6 +117,8 @@ const ACTION_BADGE: Record<AiActionKind, string> = {
   recurrence: "Recurring",
   category: "New Category",
   account: "New Account",
+  merge_payee: "Merge Payee",
+  exchange_rate: "Exchange Rate",
 };
 
 export const CHATBAR_MIN_WIDTH = 360;
@@ -170,6 +174,8 @@ export function settleChatbarWidth(params: {
   return { collapsed: false, width: bestSnap };
 }
 
+let sessionMessages: MagicChatMessage[] = [];
+
 export function MagicChatPanel({
   mode = "dock",
   alwaysShow = false,
@@ -194,6 +200,11 @@ export function MagicChatPanel({
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<AttachmentPayload[]>([]);
   const [listening, setListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<"auto" | "en-US" | "ar-SA">(() => {
+    if (typeof window === "undefined") return "auto";
+    const v = window.localStorage.getItem("wallet-ai-voice-lang");
+    return v === "en-US" || v === "ar-SA" ? v : "auto";
+  });
   const [expanded, setExpanded] = useState(mode === "inline");
   const isChatActive =
     mode === "inline" ||
@@ -257,9 +268,13 @@ export function MagicChatPanel({
     "magic-chat-picker",
     { hidesChrome: true },
   );
-  const [messages, setMessages] = useState<MagicChatMessage[]>([]);
+  const [messages, setMessages] = useState<MagicChatMessage[]>(() => sessionMessages);
+  useEffect(() => {
+    // Survive unmounts (e.g. closing the mobile sheet) so drafts are never lost.
+    sessionMessages = messages.slice(-30);
+  }, [messages]);
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const msgSeqRef = useRef(0);
@@ -605,6 +620,41 @@ export function MagicChatPanel({
       return;
     }
 
+    if (kind === "merge_payee") {
+      const all = accountsQ.data ?? [];
+      const find = (n: string) =>
+        all.find(
+          (a) =>
+            (a.attributes.type === "expense" || a.attributes.type === "revenue") &&
+            a.attributes.name.toLowerCase() === n.trim().toLowerCase(),
+        );
+      const src = find(d.source_name || "");
+      const dst = find(d.destination_name || "");
+      if (!src || !dst) throw new Error("Both payees must already exist (check the names).");
+      const ref = (a: typeof src) => ({ id: a.id, name: a.attributes.name, type: a.attributes.type });
+      const r = await mergePayees(
+        {
+          allAccountTransactions: (id) => api.allAccountTransactions(id),
+          updateTransaction: (id, splits, title, opts) => api.updateTransaction(id, splits, title, opts),
+          deleteAccount: (id) => api.deleteAccount(id),
+        },
+        ref(src),
+        ref(dst),
+        { deleteSource: true },
+      );
+      if (r.failed > 0 || !r.complete) throw new Error(`Moved ${r.moved}, ${r.failed} failed; "${src.attributes.name}" kept.`);
+      return;
+    }
+
+    if (kind === "exchange_rate") {
+      const from = (d.source_name || d.currency_code || "").toUpperCase();
+      const to = (d.destination_name || "").toUpperCase();
+      if (!from || !to || from === to) throw new Error("Enter two different currency codes.");
+      if (new Decimal(d.amount || 0).lte(0)) throw new Error("Enter a rate greater than zero.");
+      await api.storeExchangeRate(from, to, d.amount, d.date || isoDate());
+      return;
+    }
+
     if (kind === "category") {
       const name = (d.category_name || d.description || "").trim();
       if (!name) throw new Error("Enter a category name.");
@@ -788,31 +838,32 @@ export function MagicChatPanel({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const rec = new (SpeechRecognition as any)();
     recognitionRef.current = rec;
-    rec.lang = "en-US";
+    rec.lang = voiceLang === "auto" ? (typeof navigator !== "undefined" && navigator.language) || "en-US" : voiceLang;
     rec.interimResults = true;
-    rec.continuous = false;
+    rec.continuous = true;
     setListening(true);
+    // Text typed before dictation started; interim speech is shown after it, never replacing it.
+    let committed = input.trim();
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rec.onresult = (event: any) => {
-      let finalTranscript = "";
-      let interimTranscript = "";
+      let interim = "";
       for (let i = event.resultIndex; i < event.results.length; ++i) {
-        const chunk = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalTranscript += chunk;
-        else interimTranscript += chunk;
+        const chunk = event.results[i][0].transcript as string;
+        if (event.results[i].isFinal) committed = `${committed} ${chunk}`.trim();
+        else interim += chunk;
       }
-      if (finalTranscript) {
-        setInput((prev) => (prev ? `${prev} ${finalTranscript}`.trim() : finalTranscript.trim()));
-      } else if (interimTranscript) {
-        setInput(interimTranscript);
-      }
+      setInput(interim ? `${committed} ${interim}`.trim() : committed);
     };
 
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
     rec.start();
   }
+
+  useEffect(() => {
+    if (!input && inputRef.current) inputRef.current.style.height = "auto";
+  }, [input]);
 
   const totalUnsavedDrafts = messages.reduce(
     (acc, m) => acc + (m.drafts?.filter((d) => !d.saved).length ?? 0),
@@ -1304,7 +1355,7 @@ export function MagicChatPanel({
       <form
         onSubmit={(e) => handleSend(e)}
         className={cn(
-          "ai-chatbar-controls flex items-center gap-1.5 whitespace-nowrap bg-surface px-2 py-1.5",
+          "ai-chatbar-controls flex items-end gap-1.5 whitespace-nowrap bg-surface px-2 py-1.5",
           mode === "dock" && (isMinimized ? "scale-[0.96] opacity-0" : "scale-100 opacity-100"),
         )}
       >
@@ -1348,6 +1399,41 @@ export function MagicChatPanel({
           <Paperclip className="size-4 shrink-0" aria-hidden />
         </button>
 
+        <button
+          data-compact-control="true"
+          type="button"
+          onClick={async () => {
+            try {
+              const clip = await navigator.clipboard.readText();
+              if (clip.trim()) setInput((prev) => (prev ? `${prev}\n${clip.trim()}` : clip.trim()));
+              else toast("Clipboard is empty.", "info");
+            } catch {
+              toast("Clipboard access was blocked. Long-press the box and paste instead.", "error");
+            }
+          }}
+          aria-label="Paste from clipboard (bank SMS, message)"
+          title="Paste bank SMS / clipboard"
+          className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-muted transition-transform duration-200 hover:border-primary hover:text-fg active:scale-95"
+        >
+          <ClipboardPaste className="size-4 shrink-0" aria-hidden />
+        </button>
+
+        <button
+          data-compact-control="true"
+          type="button"
+          onClick={() => {
+            const next = voiceLang === "auto" ? "en-US" : voiceLang === "en-US" ? "ar-SA" : "auto";
+            setVoiceLang(next);
+            window.localStorage.setItem("wallet-ai-voice-lang", next);
+            if (listening) recognitionRef.current?.stop();
+          }}
+          aria-label={`Voice language: ${voiceLang}`}
+          title="Voice language (Auto / English / العربية)"
+          className="flex h-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 px-1.5 text-[10px] font-bold uppercase text-muted hover:border-primary hover:text-fg"
+        >
+          {voiceLang === "auto" ? "Auto" : voiceLang === "en-US" ? "EN" : "AR"}
+        </button>
+
         <div className="relative flex shrink-0 items-center justify-center">
           {listening && (
             <span className="animate-voice-ripple absolute inset-0 rounded-xl bg-danger" aria-hidden />
@@ -1368,17 +1454,27 @@ export function MagicChatPanel({
           </button>
         </div>
 
-        <input
+        <textarea
           ref={inputRef}
-          type="text"
+          rows={1}
           value={input}
           onFocus={() => {
             if (mode === "dock" && messages.length > 0) setExpanded(true);
           }}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            e.target.style.height = "auto";
+            e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
           placeholder={listening ? "Listening…" : "Ask or command AI…"}
           aria-label="AI Magic Assistant chat input"
-          className="h-9 min-w-0 flex-1 truncate rounded-xl border border-border bg-surface-2/60 px-2.5 text-base text-fg placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none md:text-sm"
+          className="max-h-[120px] min-h-9 min-w-0 flex-1 resize-none rounded-xl border border-border bg-surface-2/60 px-2.5 py-1.5 text-base leading-5 text-fg placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none md:text-sm"
         />
 
         <Button

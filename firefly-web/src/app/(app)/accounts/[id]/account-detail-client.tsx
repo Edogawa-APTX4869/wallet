@@ -33,6 +33,7 @@ import {
   TrendingDown,
   TrendingUp,
   X,
+  GitMerge,
 } from "lucide-react";
 import { api, getAll } from "@/lib/firefly/api";
 import type { Account, Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
@@ -82,6 +83,8 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { useToast } from "@/components/providers";
+import { MergePayeesModal } from "@/components/merge-payees-modal";
+import { useAccounts } from "@/lib/hooks";
 
 export interface AccountKpiStats {
   inflow: Decimal;
@@ -722,6 +725,8 @@ export function AccountDetailClient({ id }: { id: string }) {
   const offlineSync = useOfflineSync();
   const filterDomId = useId();
   const [editing, setEditing] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const allAccountsQ = useAccounts("all");
   const [forgiveOpen, setForgiveOpen] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Resource<TransactionGroup> | null>(null);
@@ -1140,6 +1145,11 @@ export function AccountDetailClient({ id }: { id: string }) {
               >
                 <Pencil className="size-4" aria-hidden /> Edit
               </Button>
+              {(a.type === "expense" || a.type === "revenue") && (
+                <Button variant="secondary" size="sm" onClick={() => setMergeOpen(true)} title="Merge into another payee">
+                  <GitMerge className="size-4" aria-hidden /> Merge into…
+                </Button>
+              )}
               {accQ.data && !isLiabilityAccount(accQ.data) && a.active !== false && (
                 <Button
                   variant="secondary"
@@ -1164,6 +1174,16 @@ export function AccountDetailClient({ id }: { id: string }) {
           }
         />
       ) : null}
+
+      <MergePayeesModal
+        open={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        accounts={(allAccountsQ.data ?? []).filter((x) => x.attributes.type === a?.type)}
+        initialSourceId={id}
+        onMerged={(targetId, deleted) => {
+          if (deleted) router.push(`/accounts/${targetId}`);
+        }}
+      />
 
       <ErrorBox error={accQ.error || ledgerQ.error || deepRangeQ.error || kpiQ.error} />
 

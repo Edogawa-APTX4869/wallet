@@ -8,7 +8,9 @@ export type AiActionKind =
   | "bill"
   | "recurrence"
   | "category"
-  | "account";
+  | "account"
+  | "merge_payee"
+  | "exchange_rate";
 
 export interface AttachmentPayload {
   name: string;
@@ -110,14 +112,36 @@ const CURRENCY_MAP: Record<string, string> = {
   omr: "OMR",
 };
 
-function extractAmountAndCurrency(
+const AMOUNT_RE =
+  /(?:(BHD|BD|USD|\$|EUR|€|GBP|£|SAR|AED|KWD|OMR)\s*)?(\d+(?:[.,]\d{1,4})?)\s*(BHD|BD|dinars?|USD|\$|dollars?|EUR|€|euros?|GBP|£|SAR|AED|KWD|OMR)?/gi;
+
+/**
+ * Picks the real amount: a number next to a currency beats a bare one, decimals beat integers,
+ * and card digits ("ending 4821"), balances ("Avail Bal 120.000") and quantities are skipped.
+ */
+export function extractAmountAndCurrency(
   seg: string,
   defaultCurrency: string,
 ): { amount: string; currency_code: string; rawMatch: string } | null {
-  const amtMatch = seg.match(
-    /(?:(BHD|BD|USD|\$|EUR|€|GBP|£|SAR|AED|KWD|OMR)\s*)?(\d+(?:[.,]\d{1,4})?)\s*(BHD|BD|dinars?|USD|\$|dollars?|EUR|€|euros?|GBP|£|SAR|AED|KWD|OMR)?/i,
-  );
-  if (!amtMatch) return null;
+  type Cand = { m: RegExpExecArray; score: number };
+  const cands: Cand[] = [];
+  for (const m of seg.matchAll(AMOUNT_RE)) {
+    const mm = m as RegExpExecArray;
+    const idx = mm.index ?? 0;
+    const before = seg.slice(Math.max(0, idx - 18), idx).toLowerCase();
+    if (/(card|acc(?:ount|t)?|a\/c|ending|ends|x{2,}|\*{2,}|ref|#|otp)\s*(?:no\.?|number)?\s*[:\-]?\s*(?:\w*\s*)?$/.test(before)) continue;
+    if (/(avail(?:able)?\.?\s*bal(?:ance)?|bal(?:ance)?)\s*[:\-]?\s*(?:[a-z$€£]{1,3}\s*)?$/.test(before)) continue;
+    let score = 0;
+    if (mm[1] || mm[3]) score += 4;
+    if (/[.,]\d/.test(mm[2])) score += 2;
+    if (/^\d{4,}$/.test(mm[2])) score -= 3;
+    const after = seg.slice(idx + mm[0].length, idx + mm[0].length + 12);
+    if (!mm[1] && !mm[3] && /^\s*[a-z]{3,}/i.test(after) && !/^\s*(bhd|usd)/i.test(after)) score -= 1;
+    cands.push({ m: mm, score });
+  }
+  if (cands.length === 0) return null;
+  const best = cands.reduce((x, y) => (y.score > x.score ? y : x));
+  const amtMatch = best.m;
   const rawCur = (amtMatch[1] || amtMatch[3] || "").toLowerCase();
   return {
     amount: amtMatch[2].replace(",", "."),
@@ -130,7 +154,17 @@ function findMatchedItem(names: string[], textLower: string, excludeLower?: stri
   const sorted = [...names]
     .filter((n) => n && n.toLowerCase() !== (excludeLower ?? ""))
     .sort((a, b) => b.length - a.length);
-  return sorted.find((n) => textLower.includes(n.toLowerCase())) ?? "";
+  const exact = sorted.find((n) => textLower.includes(n.toLowerCase()));
+  if (exact) return exact;
+  // Fuzzy: a distinctive name token (e.g. "ila" for "ila White") as a whole word, only if unambiguous.
+  const words = new Set(textLower.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const hits = sorted.filter((n) =>
+    n
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .some((tok) => tok.length >= 3 && words.has(tok)),
+  );
+  return hits.length === 1 ? hits[0] : "";
 }
 
 function extractFreq(
@@ -218,6 +252,44 @@ export function parseWithSmartHeuristics(ctx: SmartParseContext): ParsedTransact
 
   for (const seg of segments) {
     const lower = seg.toLowerCase();
+
+    const mergeMatch = seg.match(/^\s*merge\s+(?:payee\s+|merchant\s+)?["']?(.+?)["']?\s+(?:into|with|to)\s+["']?(.+?)["']?\s*$/i);
+    if (mergeMatch) {
+      results.push({
+        action_type: "merge_payee",
+        type: "withdrawal",
+        amount: "0",
+        currency_code: ctx.defaultCurrency,
+        description: `${mergeMatch[1].trim()} → ${mergeMatch[2].trim()}`,
+        source_name: mergeMatch[1].trim(),
+        destination_name: mergeMatch[2].trim(),
+        category_name: "",
+        budget_name: "",
+        tags: [],
+        date: ctx.today,
+      });
+      continue;
+    }
+
+    const fxMatch = seg.match(
+      /^\s*(?:set|store|save|add)\s+(?:the\s+)?(?:exchange\s+)?rate\s+(?:for\s+)?([a-z]{3})\s*(?:→|->|to|\/)\s*([a-z]{3})\s*(?:=|:|at|is)?\s*(\d+(?:[.,]\d+)?)/i,
+    );
+    if (fxMatch) {
+      results.push({
+        action_type: "exchange_rate",
+        type: "transfer",
+        amount: fxMatch[3].replace(",", "."),
+        currency_code: fxMatch[1].toUpperCase(),
+        description: `1 ${fxMatch[1].toUpperCase()} = ${fxMatch[3]} ${fxMatch[2].toUpperCase()}`,
+        source_name: fxMatch[1].toUpperCase(),
+        destination_name: fxMatch[2].toUpperCase(),
+        category_name: "",
+        budget_name: "",
+        tags: [],
+        date: ctx.today,
+      });
+      continue;
+    }
 
     const catCreateMatch = seg.match(
       /^\s*(?:create|add|new)\s+(?:a\s+)?category\s+(?:named\s+|called\s+)?["']?(.+?)["']?\s*$/i,

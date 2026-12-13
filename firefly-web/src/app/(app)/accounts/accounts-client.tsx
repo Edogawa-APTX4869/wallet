@@ -22,6 +22,7 @@ import {
   Store,
   Wallet,
   X,
+  GitMerge,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { Account, Category, Resource } from "@/lib/firefly/types";
@@ -47,6 +48,7 @@ import { ForgiveLoanModal } from "@/components/forgive-loan-modal";
 import { useToast } from "@/components/providers";
 import { accountHref } from "@/lib/native-wallet";
 import { formatAccountRole } from "./[id]/account-detail-client";
+import { MergePayeesModal } from "@/components/merge-payees-modal";
 import { AnimatedTabs, Badge, Button, Card, EmptyState, ErrorBox, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 
 type GroupKey = "asset" | "liabilities" | "expense" | "revenue";
@@ -84,6 +86,7 @@ export function AccountsClient() {
     staleTime: 60_000,
   });
   const qc = useQueryClient();
+  const [mergeOpen, setMergeOpen] = useState(false);
   const toast = useToast();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -364,6 +367,17 @@ export function AccountsClient() {
             Hide 0-bal
           </button>
 
+          {(tab === "expense" || tab === "revenue") && (
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => setMergeOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-muted transition-colors cursor-pointer hover:text-fg"
+            >
+              <GitMerge className="size-3.5" aria-hidden /> Merge payees
+            </button>
+          )}
+
           <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
             <Input
@@ -430,6 +444,12 @@ export function AccountsClient() {
           )}
         </div>
       )}
+
+      <MergePayeesModal
+        open={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        accounts={(accountsQ.data ?? []).filter((a) => a.attributes.type === tab)}
+      />
 
       <ErrorBox error={accountsQ.error} />
 

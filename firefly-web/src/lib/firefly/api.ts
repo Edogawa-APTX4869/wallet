@@ -355,6 +355,21 @@ export const api = {
   accountTransactions: (id: string, page = 1, params: Params = {}) =>
     ff.get<ListResponse<TransactionGroup>>(`accounts/${id}/transactions`, { page, limit: 50, ...params }),
 
+  /** Every page of an account's transactions; `complete` is false if the page cap was hit. */
+  allAccountTransactions: async (id: string, maxPages = 40) => {
+    const groups: Resource<TransactionGroup>[] = [];
+    let complete = false;
+    for (let page = 1; page <= maxPages; page++) {
+      const r = await ff.get<ListResponse<TransactionGroup>>(`accounts/${id}/transactions`, { page, limit: 50 });
+      groups.push(...(r.data ?? []));
+      const totalPages = r.meta?.pagination?.total_pages ?? 1;
+      if (page >= totalPages) {
+        complete = true;
+        break;
+      }
+    }
+    return { groups, complete };
+  },
   transactions: (page = 1, params: Params = {}) =>
     ff.get<ListResponse<TransactionGroup>>("transactions", { page, limit: 50, ...params }),
   transactionsInRange: (start: string, end: string, type?: string) =>
@@ -377,10 +392,15 @@ export const api = {
     budgetId: string,
     file: { name: string; type: string; dataUrl: string },
   ) => uploadAttachment("Budget", budgetId, file),
-  updateTransaction: (id: string, splits: Partial<NewSplit>[], groupTitle?: string) =>
+  updateTransaction: (
+    id: string,
+    splits: Partial<NewSplit>[],
+    groupTitle?: string,
+    opts: { applyRules?: boolean; fireWebhooks?: boolean } = {},
+  ) =>
     ff.put<SingleResponse<TransactionGroup>>(`transactions/${id}`, {
-      apply_rules: true,
-      fire_webhooks: true,
+      apply_rules: opts.applyRules ?? true,
+      fire_webhooks: opts.fireWebhooks ?? true,
       group_title: groupTitle,
       transactions: splits,
     }),
@@ -399,7 +419,36 @@ export const api = {
     return null;
   },
 
-  exchangeRates: () => getAll<ExchangeRate>("exchange-rates", {}, 10),
+  exchangeRates: async (enabledCodes: string[] = [], primaryCode = ""): Promise<Resource<ExchangeRate>[]> => {
+    let all: Resource<ExchangeRate>[] = [];
+    try {
+      all = await getAll<ExchangeRate>("exchange-rates", {}, 10);
+    } catch (e) {
+      if (!(e instanceof FireflyError && [404, 405, 422].includes(e.status))) throw e;
+    }
+    if (all.length > 0 || !primaryCode) return all;
+    const others = enabledCodes.filter((c) => c !== primaryCode);
+    const out: Resource<ExchangeRate>[] = [];
+    const seen = new Set<string>();
+    for (const code of others) {
+      for (const [from, to] of [
+        [code, primaryCode],
+        [primaryCode, code],
+      ]) {
+        try {
+          const list = await getAll<ExchangeRate>(`exchange-rates/${from}/${to}`, {}, 10);
+          for (const r of list) {
+            if (seen.has(r.id)) continue;
+            seen.add(r.id);
+            out.push(r);
+          }
+        } catch (e) {
+          if (!(e instanceof FireflyError && [404, 405, 422].includes(e.status))) throw e;
+        }
+      }
+    }
+    return out;
+  },
   exchangeRatesFor: async (from: string, to: string): Promise<StoredRate[]> => {
     try {
       const list = await getAll<ExchangeRate>(`exchange-rates/${from}/${to}`, {}, 10);

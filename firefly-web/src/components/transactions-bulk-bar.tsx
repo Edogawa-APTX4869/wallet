@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCheck, FolderTree, PieChart, Tag, Trash2, X } from "lucide-react";
+import { CheckCheck, FolderTree, PieChart, Store, Tag, Trash2, X } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import type { Resource, TransactionGroup } from "@/lib/firefly/types";
 import { buildBulkSplitPatch, type BulkPatch } from "@/lib/transaction-tools";
@@ -12,7 +12,7 @@ import { triggerNativeNotification } from "@/components/capacitor-bridge";
 import { Button, Select } from "@/components/ui";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
-type Mode = null | "category" | "tag" | "budget";
+type Mode = null | "category" | "tag" | "budget" | "payee";
 
 export function TransactionsBulkBar({
   selected,
@@ -58,7 +58,12 @@ export function TransactionsBulkBar({
       let failed = 0;
       for (const g of selected) {
         try {
-          await api.updateTransaction(g.id, buildBulkSplitPatch(g, patch));
+          await api.updateTransaction(
+            g.id,
+            buildBulkSplitPatch(g, patch),
+            undefined,
+            patch.payee_name ? { applyRules: false, fireWebhooks: false } : {},
+          );
         } catch {
           failed++;
         }
@@ -124,7 +129,7 @@ export function TransactionsBulkBar({
     }
     const v = value.trim();
     if (!v) return;
-    updateMut.mutate(mode === "category" ? { category_name: v } : { addTag: v });
+    updateMut.mutate(mode === "category" ? { category_name: v } : mode === "payee" ? { payee_name: v } : { addTag: v });
   };
 
   return (
@@ -163,6 +168,14 @@ export function TransactionsBulkBar({
               <PieChart className="size-4" aria-hidden /> Budget
             </Button>
           )}
+          <Button
+            size="sm"
+            variant={mode === "payee" ? "primary" : "secondary"}
+            disabled={!count || busy}
+            onClick={() => openMode("payee")}
+          >
+            <Store className="size-4" aria-hidden /> Payee
+          </Button>
           <Button
             size="sm"
             variant={mode === "tag" ? "primary" : "secondary"}
@@ -215,8 +228,8 @@ export function TransactionsBulkBar({
                 list={mode === "category" ? "bulk-category-options" : undefined}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                placeholder={mode === "category" ? "Category name" : "Tag name"}
-                aria-label={mode === "category" ? "Category name" : "Tag name"}
+                placeholder={mode === "category" ? "Category name" : mode === "payee" ? "Merchant / payer name" : "Tag name"}
+                aria-label={mode === "category" ? "Category name" : mode === "payee" ? "Payee name" : "Tag name"}
                 className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3 text-base"
                 autoFocus
               />

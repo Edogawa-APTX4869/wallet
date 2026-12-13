@@ -5,6 +5,8 @@ export interface BulkPatch {
   category_name?: string;
   budget_id?: string;
   addTag?: string;
+  /** Reassign the merchant (withdrawals) / payer (deposits); transfers are left untouched. */
+  payee_name?: string;
 }
 
 /** Builds the per-split PUT payload for a bulk edit (keeps journal ids so Firefly updates in place). */
@@ -13,6 +15,10 @@ export function buildBulkSplitPatch(group: Resource<TransactionGroup>, patch: Bu
     const out: Partial<NewSplit> = { transaction_journal_id: s.transaction_journal_id };
     if (patch.category_name !== undefined) out.category_name = patch.category_name;
     if (patch.budget_id !== undefined) out.budget_id = patch.budget_id;
+    if (patch.payee_name) {
+      if (s.type === "withdrawal") out.destination_name = patch.payee_name;
+      else if (s.type === "deposit") out.source_name = patch.payee_name;
+    }
     if (patch.addTag) {
       const tags = new Set([...(s.tags ?? []), patch.addTag]);
       out.tags = [...tags];

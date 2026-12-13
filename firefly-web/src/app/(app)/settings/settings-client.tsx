@@ -6,7 +6,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
   Check,
+  ArrowLeftRight,
   Coins,
+  Search,
   ExternalLink,
   Eye,
   EyeOff,
@@ -60,6 +62,17 @@ import {
   saveLocalCategoryBudgetMap,
 } from "@/lib/category-budget-links";
 import { formatRate } from "@/lib/fx/resolve";
+import {
+  filterCurrencies,
+  latestRateToPrimary,
+  planAddCurrency,
+  rateFrom,
+  ratePreview,
+  rateTo,
+  sortAndFilterRates,
+  sortCurrencies,
+  swapPair,
+} from "@/lib/currency-settings";
 import { qk, useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
 import { cn, formatDate, formatDateTime, isoDate, monthRange, parseAmount } from "@/lib/utils";
 import {
@@ -76,6 +89,7 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { useToast } from "@/components/providers";
+import { ConfirmSheet } from "@/components/action-sheets";
 import { useTheme } from "@/components/theme-provider";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 import { CompanionBackupCard } from "@/components/companion-backup-card";
@@ -147,7 +161,6 @@ export function SettingsClient() {
   const userQ = useQuery({ queryKey: ["about-user"], queryFn: api.user });
   const primaryQ = usePrimaryCurrency();
   const currenciesQ = useCurrencies();
-  const ratesQ = useQuery({ queryKey: ["rates", "all"], queryFn: api.exchangeRates });
   const configQ = useQuery({ queryKey: ["configuration"], queryFn: api.configuration });
   const webhooksQ = useQuery({ queryKey: ["webhooks"], queryFn: api.webhooks });
   const categoriesQ = useQuery({
@@ -263,6 +276,21 @@ export function SettingsClient() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
+  const enabledCodesKey = (currenciesQ.data ?? [])
+    .filter((c) => c.attributes.enabled !== false)
+    .map((c) => c.attributes.code)
+    .sort()
+    .join(",");
+  const ratesQ = useQuery({
+    queryKey: ["rates", "all", enabledCodesKey, primaryQ.data?.code ?? ""],
+    queryFn: () => api.exchangeRates(enabledCodesKey ? enabledCodesKey.split(",") : [], primaryQ.data?.code ?? ""),
+    enabled: !currenciesQ.isLoading,
+  });
+  const [rateToDelete, setRateToDelete] = useState<{ id: string; label: string } | null>(null);
+  const [curSearch, setCurSearch] = useState("");
+  const [curShowAll, setCurShowAll] = useState(false);
+  const [rateFilter, setRateFilter] = useState<string | null>(null);
+  const [alsoInverse, setAlsoInverse] = useState(false);
   const [selectedFromCode, setFromCode] = useState("");
   const [selectedToCode, setToCode] = useState("");
   const [rateInput, setRateInput] = useState("");
@@ -276,20 +304,31 @@ export function SettingsClient() {
     enabledCurrencies[0]?.attributes.code ||
     "";
 
+  const invalidateFx = () => {
+    for (const key of ["rates", "resolved-rate", "rates-to-primary", "dashboard", "reports", "budgets", "summary"]) {
+      qc.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
+  const shownRates = sortAndFilterRates([...(ratesQ.data ?? [])], rateFilter);
+
   const addRateMut = useMutation({
     mutationFn: async () => {
       if (!fromCode || !toCode) throw new Error("Choose both currencies.");
       if (fromCode === toCode) throw new Error("Source and target currencies must differ.");
       const parsed = parseAmount(rateInput);
       if (!parsed || new Decimal(parsed).lte(0)) throw new Error("Enter a rate greater than zero.");
-      return api.storeExchangeRate(fromCode, toCode, parsed, rateDate);
+      const res = await api.storeExchangeRate(fromCode, toCode, parsed, rateDate);
+      if (alsoInverse) {
+        const inv = swapPair(fromCode, toCode, parsed).rate;
+        if (inv) await api.storeExchangeRate(toCode, fromCode, inv, rateDate);
+      }
+      return res;
     },
     onSuccess: () => {
-      toast(`Saved rate 1 ${fromCode} = ${rateInput} ${toCode}`);
+      toast(`Saved rate 1 ${fromCode} = ${rateInput} ${toCode}${alsoInverse ? " (+ inverse)" : ""}`);
       setRateInput("");
-      qc.invalidateQueries({ queryKey: ["rates"] });
-      qc.invalidateQueries({ queryKey: ["resolved-rate"] });
-      qc.invalidateQueries({ queryKey: ["rates-to-primary"] });
+      invalidateFx();
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
@@ -298,8 +337,7 @@ export function SettingsClient() {
     mutationFn: (id: string) => api.deleteExchangeRate(id),
     onSuccess: () => {
       toast("Exchange rate deleted", "info");
-      qc.invalidateQueries({ queryKey: ["rates"] });
-      qc.invalidateQueries({ queryKey: ["resolved-rate"] });
+      invalidateFx();
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
@@ -315,17 +353,47 @@ export function SettingsClient() {
   const [editSymbol, setEditSymbol] = useState("");
   const [editName, setEditName] = useState("");
 
+  const totalEnabled = (currenciesQ.data ?? []).filter((c) => c.attributes.enabled !== false).length;
+  const visibleCurrencies = sortCurrencies(
+    filterCurrencies(currenciesQ.data ?? [], curSearch, !curShowAll),
+    primaryQ.data?.code,
+  );
+
+  const jumpToRate = (code: string) => {
+    const primary = primaryQ.data?.code ?? "";
+    if (primary && code !== primary) {
+      setFromCode(code);
+      setToCode(primary);
+    } else if (primary) {
+      setFromCode(primary);
+      setToCode("");
+    }
+    setRateFilter(code);
+    setRateInput("");
+    document.getElementById("rates")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(() => document.getElementById("rate-input")?.focus(), 450);
+  };
+
   const addCurMut = useMutation({
-    mutationFn: () =>
-      api.createCurrency({
-        code: newCurCode.trim().toUpperCase(),
+    mutationFn: async () => {
+      const code = newCurCode.trim().toUpperCase();
+      const body = {
+        code,
         name: newCurName.trim(),
         symbol: newCurSymbol.trim(),
         decimal_places: Math.max(0, Math.min(8, Number(newCurDecimals) || 2)),
         enabled: true,
-      }),
+      };
+      const plan = planAddCurrency(currenciesQ.data ?? [], code);
+      if (plan.kind === "exists") throw new Error(`${code} is already enabled.`);
+      if (plan.kind === "enable") {
+        await api.updateCurrency(code, body);
+        return api.enableCurrency(code);
+      }
+      return api.createCurrency(body);
+    },
     onSuccess: (res) => {
-      toast(`Currency ${res.data.attributes.code} added (${res.data.attributes.decimal_places} decimals)`);
+      toast(`Currency ${res?.data?.attributes?.code ?? newCurCode} ready`);
       setNewCurCode("");
       setNewCurName("");
       setNewCurSymbol("");
@@ -358,6 +426,7 @@ export function SettingsClient() {
       c.enabled ? api.enableCurrency(c.code) : api.disableCurrency(c.code),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.currencies });
+      invalidateFx();
       toast("Currency status updated");
     },
     onError: (e) => toast((e as Error).message, "error"),
@@ -369,6 +438,8 @@ export function SettingsClient() {
       toast(`${code} set as primary currency`);
       qc.invalidateQueries({ queryKey: qk.currencies });
       qc.invalidateQueries({ queryKey: qk.primary });
+      qc.invalidateQueries({ queryKey: ["accounts"] });
+      invalidateFx();
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
@@ -1071,11 +1142,11 @@ export function SettingsClient() {
           <Field label="Decimal places">
             {(id) => (
               <Select id={id} value={newCurDecimals} onChange={(e) => setNewCurDecimals(e.target.value)}>
-                <option value="0">0 (e.g. 100)</option>
-                <option value="2">2 (e.g. 10.00)</option>
-                <option value="3">3 (e.g. 10.000 — BHD)</option>
-                <option value="4">4 (e.g. 10.0000)</option>
-                <option value="8">8 (Crypto)</option>
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <option key={n} value={String(n)}>
+                    {n} decimals{n === 3 ? " (BHD)" : n === 8 ? " (Crypto)" : ""}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>
@@ -1086,11 +1157,42 @@ export function SettingsClient() {
           </div>
         </form>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+            <Input
+              value={curSearch}
+              onChange={(e) => setCurSearch(e.target.value)}
+              placeholder="Search code, name or symbol"
+              className="pl-8"
+              aria-label="Search currencies"
+            />
+          </div>
+          <div className="flex gap-1 rounded-xl bg-surface-2 p-1">
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => setCurShowAll(false)}
+              className={cn("rounded-lg px-2.5 py-1 text-xs font-medium", !curShowAll && "bg-surface shadow-sm")}
+            >
+              Enabled ({totalEnabled})
+            </button>
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => setCurShowAll(true)}
+              className={cn("rounded-lg px-2.5 py-1 text-xs font-medium", curShowAll && "bg-surface shadow-sm")}
+            >
+              All ({(currenciesQ.data ?? []).length})
+            </button>
+          </div>
+        </div>
+
         {currenciesQ.isLoading ? (
           <Skeleton className="h-24" />
         ) : (
           <ul className="divide-y divide-border">
-            {(currenciesQ.data ?? []).map((c) => {
+            {visibleCurrencies.map((c) => {
               const a = c.attributes;
               const isPrimary = a.default === true || a.primary === true || primaryQ.data?.code === a.code;
               const isEditing = editingCur === a.code;
@@ -1112,11 +1214,11 @@ export function SettingsClient() {
                       <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Name" autoFocus />
                       <Input value={editSymbol} onChange={(e) => setEditSymbol(e.target.value)} placeholder="Symbol" />
                       <Select value={editDecimals} onChange={(e) => setEditDecimals(e.target.value)}>
-                        <option value="0">0 decimals</option>
-                        <option value="2">2 decimals (0.00)</option>
-                        <option value="3">3 decimals (0.000)</option>
-                        <option value="4">4 decimals (0.0000)</option>
-                        <option value="8">8 decimals</option>
+                        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                          <option key={n} value={String(n)}>
+                            {n} decimals
+                          </option>
+                        ))}
                       </Select>
                       <div className="flex gap-1.5">
                         <Button
@@ -1140,8 +1242,23 @@ export function SettingsClient() {
                         <Badge tone="primary">{a.decimal_places} decimals</Badge>
                         {isPrimary && <Badge tone="success">Primary</Badge>}
                         {a.enabled === false && <Badge tone="warning">Disabled</Badge>}
+                        {!isPrimary && a.enabled !== false && primaryQ.data?.code && (() => {
+                          const lr = latestRateToPrimary(ratesQ.data ?? [], a.code, primaryQ.data.code);
+                          return lr ? (
+                            <Badge tone="neutral">
+                              1 {a.code} = {formatRate(lr.rate)} {primaryQ.data.code}
+                            </Badge>
+                          ) : (
+                            <Badge tone="warning">No FX rate</Badge>
+                          );
+                        })()}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {a.enabled !== false && (
+                          <Button variant="ghost" size="sm" onClick={() => jumpToRate(a.code)} title="Set or view exchange rate">
+                            <ArrowLeftRight className="size-3.5" aria-hidden /> {isPrimary ? "Rates" : "Set rate"}
+                          </Button>
+                        )}
                         {!isPrimary && a.enabled !== false && (
                           <Button
                             variant="ghost"
@@ -1152,13 +1269,15 @@ export function SettingsClient() {
                             <Star className="size-3.5" aria-hidden /> Make Primary
                           </Button>
                         )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => toggleCurMut.mutate({ code: a.code, enabled: a.enabled === false })}
-                        >
-                          {a.enabled === false ? "Enable" : "Disable"}
-                        </Button>
+                        {!isPrimary && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => toggleCurMut.mutate({ code: a.code, enabled: a.enabled === false })}
+                          >
+                            {a.enabled === false ? "Enable" : "Disable"}
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -1192,7 +1311,7 @@ export function SettingsClient() {
             e.preventDefault();
             addRateMut.mutate();
           }}
-          className="grid gap-3 rounded-xl bg-surface-2 p-3 sm:grid-cols-5"
+          className="grid gap-3 rounded-xl bg-surface-2 p-3 sm:grid-cols-6"
         >
           <Field label="From">
             {(id) => (
@@ -1216,10 +1335,25 @@ export function SettingsClient() {
               </Select>
             )}
           </Field>
+          <div className="flex items-end">
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              onClick={() => {
+                const s = swapPair(fromCode, toCode, rateInput);
+                setFromCode(s.from);
+                setToCode(s.to);
+                setRateInput(s.rate);
+              }}
+            >
+              <ArrowLeftRight className="size-4" aria-hidden /> Swap
+            </Button>
+          </div>
           <Field label={`Rate (1 ${fromCode || "FROM"} = ? ${toCode || "TO"})`}>
-            {(id) => (
+            {() => (
               <Input
-                id={id}
+                id="rate-input"
                 inputMode="decimal"
                 placeholder="0.376"
                 value={rateInput}
@@ -1236,7 +1370,52 @@ export function SettingsClient() {
               <Plus className="size-4" aria-hidden /> Save rate
             </Button>
           </div>
+          {ratePreview(fromCode, toCode, rateInput) && (
+            <p className="text-xs text-muted sm:col-span-6">{ratePreview(fromCode, toCode, rateInput)}</p>
+          )}
+          <label className="flex items-center gap-2 text-xs text-muted sm:col-span-6">
+            <input type="checkbox" checked={alsoInverse} onChange={(e) => setAlsoInverse(e.target.checked)} />
+            Also store the inverse rate ({toCode || "TO"} → {fromCode || "FROM"})
+          </label>
         </form>
+
+        {(configQ.data ?? []).some((e) => e.title === "configuration.enable_exchange_rates" && e.value === false) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning-soft/40 p-3 text-xs">
+            <span>Exchange rates are turned off on your Firefly III server, so stored rates are not applied.</span>
+            <Button
+              size="sm"
+              loading={configMut.isPending}
+              onClick={() => configMut.mutate({ title: "configuration.enable_exchange_rates", value: true })}
+            >
+              Enable exchange rates
+            </Button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            data-compact-control="true"
+            onClick={() => setRateFilter(null)}
+            className={cn("rounded-full border border-border px-2.5 py-1 text-xs", !rateFilter && "bg-primary-soft text-primary")}
+          >
+            All pairs
+          </button>
+          {enabledCurrencies.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              data-compact-control="true"
+              onClick={() => setRateFilter(c.attributes.code)}
+              className={cn(
+                "rounded-full border border-border px-2.5 py-1 text-xs",
+                rateFilter === c.attributes.code && "bg-primary-soft text-primary",
+              )}
+            >
+              {c.attributes.code}
+            </button>
+          ))}
+        </div>
 
         <ErrorBox error={ratesQ.error} />
 
@@ -1245,15 +1424,15 @@ export function SettingsClient() {
             <Skeleton className="h-10" />
             <Skeleton className="h-10" />
           </div>
-        ) : (ratesQ.data?.length ?? 0) === 0 ? (
+        ) : shownRates.length === 0 ? (
           <EmptyState title="No exchange rates stored in Firefly III yet">
             Add a rate above or enter a custom rate during a transfer to save it automatically.
           </EmptyState>
         ) : (
           <ul className="divide-y divide-border">
-            {ratesQ.data!.map((r) => {
-              const from = r.attributes.from_currency_code ?? r.attributes.from ?? "?";
-              const to = r.attributes.to_currency_code ?? r.attributes.to ?? "?";
+            {shownRates.map((r) => {
+              const from = rateFrom(r);
+              const to = rateTo(r);
               return (
                 <li key={r.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1265,20 +1444,46 @@ export function SettingsClient() {
                     </span>
                     <span className="text-xs text-muted">· {formatDate(r.attributes.date)}</span>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => delRateMut.mutate(r.id)}
-                    aria-label={`Delete rate ${from} to ${to}`}
-                  >
-                    <Trash2 className="size-4 text-danger" />
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setFromCode(from);
+                        setToCode(to);
+                        setRateInput(String(r.attributes.rate));
+                        setRateDate(isoDate());
+                        document.getElementById("rate-input")?.focus();
+                      }}
+                    >
+                      Update
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setRateToDelete({ id: r.id, label: `${from} → ${to} (${r.attributes.date})` })}
+                      aria-label={`Delete rate ${from} to ${to}`}
+                    >
+                      <Trash2 className="size-4 text-danger" />
+                    </Button>
+                  </div>
                 </li>
               );
             })}
           </ul>
         )}
       </Card>
+
+      <ConfirmSheet
+        open={rateToDelete !== null}
+        onClose={() => setRateToDelete(null)}
+        title="Delete exchange rate?"
+        description={rateToDelete ? `Remove stored rate ${rateToDelete.label}.` : undefined}
+        loading={delRateMut.isPending}
+        onConfirm={() => {
+          if (rateToDelete) delRateMut.mutate(rateToDelete.id, { onSettled: () => setRateToDelete(null) });
+        }}
+      />
 
       {/* Firefly III Server Configuration */}
       <Card id="system" className="scroll-mt-6 flex flex-col gap-4">
