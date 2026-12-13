@@ -840,6 +840,9 @@ export async function localCompanionRequest<T = unknown>(
         budgetDetails: payload.budgetDetails,
         piggyDetails: payload.piggyDetails,
         billDetails: payload.billDetails,
+        merchantMemory: payload.merchantMemory,
+        financialDigest: payload.financialDigest,
+        history: payload.history,
       };
       const attachments = payload.attachments ?? [];
       if (

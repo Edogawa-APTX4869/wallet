@@ -1,6 +1,7 @@
 "use client";
 
 import { mergePayees } from "@/lib/payee-merge";
+import { buildFinancialDigestSnapshot, buildMerchantMemoryMap, findPotentialDuplicate } from "@/lib/ai-financial-context";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
@@ -11,8 +12,10 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Camera,
   ClipboardPaste,
   FileText,
+  RotateCcw,
   Mic,
   MicOff,
   Paperclip,
@@ -54,6 +57,7 @@ import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 export interface ChatDraftItem extends ParsedTransactionDraft {
   id: string;
   saved?: boolean;
+  savedTxId?: string;
   attachments?: AttachmentPayload[];
 }
 
@@ -238,6 +242,18 @@ export function MagicChatPanel({
     enabled: isChatActive,
     staleTime: 60_000,
   });
+  const recentTxQ = useQuery({
+    queryKey: ["ai-recent-tx", month.start, month.end],
+    queryFn: () => api.transactionsInRange(month.start, month.end),
+    staleTime: 2 * 60_000,
+    enabled: Boolean(aiConfigQ.data?.enabled),
+  });
+  const ratesQ = useQuery({
+    queryKey: ["rates", "all"],
+    queryFn: () => api.exchangeRates(),
+    staleTime: 5 * 60_000,
+    enabled: Boolean(aiConfigQ.data?.enabled),
+  });
   const billsQ = useQuery({
     queryKey: ["bills", month.start, month.end],
     queryFn: () => api.bills(month.start, month.end),
@@ -276,6 +292,7 @@ export function MagicChatPanel({
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const msgSeqRef = useRef(0);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -319,21 +336,53 @@ export function MagicChatPanel({
         toast(`${file.name} exceeds 8 MB`, "error");
         continue;
       }
-      const dataUrl = await new Promise<string>((resolve, reject) => {
+      let dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
         reader.onerror = () => reject(new Error("Failed to read file"));
         reader.readAsDataURL(file);
       });
+      let mimeType = file.type || "application/octet-stream";
+      if (mimeType.startsWith("image/") && typeof document !== "undefined") {
+        try {
+          dataUrl = await new Promise<string>((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+              const maxDim = 1600;
+              if (img.width <= maxDim && img.height <= maxDim) {
+                resolve(dataUrl);
+                return;
+              }
+              const scale = Math.min(maxDim / img.width, maxDim / img.height);
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.round(img.width * scale);
+              canvas.height = Math.round(img.height * scale);
+              const ctx2d = canvas.getContext("2d");
+              if (!ctx2d) {
+                resolve(dataUrl);
+                return;
+              }
+              ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
+              mimeType = "image/jpeg";
+              resolve(canvas.toDataURL("image/jpeg", 0.82));
+            };
+            img.onerror = () => resolve(dataUrl);
+            img.src = dataUrl;
+          });
+        } catch {
+          /* keep original dataUrl */
+        }
+      }
       loaded.push({
         name: file.name,
-        mimeType: file.type || "application/octet-stream",
+        mimeType,
         dataUrl,
       });
     }
 
     setAttachments((prev) => [...prev, ...loaded]);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
   }
 
   const parseMut = useMutation({
@@ -401,6 +450,12 @@ export function MagicChatPanel({
             freq: b.attributes.repeat_freq,
             currency: b.attributes.currency_code || defaultCurrency,
           })),
+          merchantMemory: buildMerchantMemoryMap(recentTxQ.data ?? []),
+          financialDigest: buildFinancialDigestSnapshot(recentTxQ.data ?? [], ratesQ.data ?? []),
+          history: messages
+            .filter((m) => m.text)
+            .slice(-6)
+            .map((m) => ({ role: m.role, text: m.text || "" })),
         },
       });
     },
@@ -737,19 +792,22 @@ export function MagicChatPanel({
         });
       }
     }
+    return createdGroup.data.id;
   }
 
   const saveDraftsMut = useMutation({
     mutationFn: async ({ msgId, draftIds }: { msgId: string; draftIds: string[] }) => {
       const msg = messages.find((m) => m.id === msgId);
-      if (!msg?.drafts) return 0;
+      if (!msg?.drafts) return { count: 0, txIds: {} as Record<string, string> };
       const targets = msg.drafts.filter((d) => draftIds.includes(d.id) && !d.saved);
+      const txIds: Record<string, string> = {};
       for (const d of targets) {
-        await saveDraftToFirefly(d);
+        const txId = await saveDraftToFirefly(d);
+        if (txId) txIds[d.id] = txId;
       }
-      return targets.length;
+      return { count: targets.length, txIds };
     },
-    onSuccess: (count, { msgId, draftIds }) => {
+    onSuccess: ({ count, txIds }, { msgId, draftIds }) => {
       if (count > 0) {
         toast(`Saved ${count} item${count === 1 ? "" : "s"}`);
       }
@@ -759,12 +817,15 @@ export function MagicChatPanel({
             ? m
             : {
                 ...m,
-                drafts: m.drafts?.map((d) => (draftIds.includes(d.id) ? { ...d, saved: true } : d)),
+                drafts: m.drafts?.map((d) =>
+                  draftIds.includes(d.id) ? { ...d, saved: true, savedTxId: txIds[d.id] } : d,
+                ),
               },
         ),
       );
       for (const key of [
         "transactions",
+        "ai-recent-tx",
         "accounts",
         "dashboard",
         "budgets",
@@ -774,7 +835,33 @@ export function MagicChatPanel({
         "recurrences",
         "categories",
         "categories-list",
+        "rates",
       ]) {
+        qc.invalidateQueries({ queryKey: [key] });
+      }
+    },
+    onError: (e) => toast((e as Error).message, "error"),
+  });
+
+  const undoDraftMut = useMutation({
+    mutationFn: async ({ txId }: { msgId: string; draftId: string; txId: string }) => {
+      await api.deleteTransaction(txId);
+    },
+    onSuccess: (_res, { msgId, draftId }) => {
+      toast("Transaction undone", "info");
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id !== msgId
+            ? m
+            : {
+                ...m,
+                drafts: m.drafts?.map((d) =>
+                  d.id === draftId ? { ...d, saved: false, savedTxId: undefined } : d,
+                ),
+              },
+        ),
+      );
+      for (const key of ["transactions", "ai-recent-tx", "accounts", "dashboard", "budgets"]) {
         qc.invalidateQueries({ queryKey: [key] });
       }
     },
@@ -1153,7 +1240,23 @@ export function MagicChatPanel({
                                     </>
                                   )}
                                   {d.saved ? (
-                                    <Check className="size-4 text-success shrink-0" aria-label="Saved" />
+                                    <div className="flex items-center gap-1">
+                                      <Check className="size-4 text-success shrink-0" aria-label="Saved" />
+                                      {d.savedTxId && (
+                                        <button
+                                          data-compact-control="true"
+                                          type="button"
+                                          disabled={undoDraftMut.isPending}
+                                          onClick={() =>
+                                            undoDraftMut.mutate({ msgId: m.id, draftId: d.id, txId: d.savedTxId! })
+                                          }
+                                          aria-label="Undo saved transaction"
+                                          className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted hover:bg-surface-2 hover:text-danger"
+                                        >
+                                          <RotateCcw className="size-3" aria-hidden /> Undo
+                                        </button>
+                                      )}
+                                    </div>
                                   ) : (
                                     <>
                                       <button
@@ -1207,6 +1310,92 @@ export function MagicChatPanel({
                                   />
                                 )}
                               </div>
+
+                              {/* Duplicate warning badge */}
+                              {isTx && !d.saved && (() => {
+                                const dup = findPotentialDuplicate(d, recentTxQ.data ?? []);
+                                return dup ? (
+                                  <p className="rounded-lg bg-warning-soft/50 px-2 py-1 text-[11px] text-warning">
+                                    Possible duplicate of “{dup.description}” ({dup.amount} on {dup.date})
+                                  </p>
+                                ) : null;
+                              })()}
+
+                              {/* Tailored editable fields for non-transaction actions */}
+                              {(kind === "merge_payee" || kind === "exchange_rate" || kind === "budget_transfer") && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <Input
+                                    disabled={d.saved}
+                                    value={d.source_name}
+                                    onChange={(e) => updateDraftField(m.id, d.id, { source_name: e.target.value })}
+                                    placeholder={kind === "exchange_rate" ? "From (e.g. USD)" : kind === "merge_payee" ? "Source payee" : "From budget"}
+                                    className="h-7 px-2 text-base md:text-xs"
+                                    aria-label="Source"
+                                  />
+                                  <Input
+                                    disabled={d.saved}
+                                    value={d.destination_name}
+                                    onChange={(e) => updateDraftField(m.id, d.id, { destination_name: e.target.value })}
+                                    placeholder={kind === "exchange_rate" ? "To (e.g. BHD)" : kind === "merge_payee" ? "Target payee" : "To budget"}
+                                    className="h-7 px-2 text-base md:text-xs"
+                                    aria-label="Target"
+                                  />
+                                </div>
+                              )}
+                              {(kind === "budget_adjust" || kind === "piggy_bank") && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <Input
+                                    disabled={d.saved}
+                                    value={kind === "budget_adjust" ? d.budget_name : d.destination_name}
+                                    onChange={(e) =>
+                                      updateDraftField(
+                                        m.id,
+                                        d.id,
+                                        kind === "budget_adjust" ? { budget_name: e.target.value } : { destination_name: e.target.value },
+                                      )
+                                    }
+                                    placeholder={kind === "budget_adjust" ? "Budget name" : "Piggy bank name"}
+                                    className="h-7 px-2 text-base md:text-xs"
+                                    aria-label="Target name"
+                                  />
+                                  <Select
+                                    disabled={d.saved}
+                                    value={d.adjust_mode || "set"}
+                                    onChange={(e) =>
+                                      updateDraftField(m.id, d.id, {
+                                        adjust_mode: e.target.value as ChatDraftItem["adjust_mode"],
+                                      })
+                                    }
+                                    className="h-7 px-1.5 text-base md:text-xs"
+                                    aria-label="Adjustment mode"
+                                  >
+                                    <option value="set">Set</option>
+                                    <option value="add">Add</option>
+                                    <option value="subtract">Subtract</option>
+                                    <option value="create">Create</option>
+                                  </Select>
+                                </div>
+                              )}
+                              {(kind === "bill" || kind === "recurrence") && (
+                                <Select
+                                  disabled={d.saved}
+                                  value={d.repeat_freq || "monthly"}
+                                  onChange={(e) =>
+                                    updateDraftField(m.id, d.id, {
+                                      repeat_freq: e.target.value as ChatDraftItem["repeat_freq"],
+                                    })
+                                  }
+                                  className="h-7 px-1.5 text-base md:text-xs"
+                                  aria-label="Repeat frequency"
+                                >
+                                  <option value="daily">Daily</option>
+                                  <option value="weekly">Weekly</option>
+                                  <option value="monthly">Monthly</option>
+                                  <option value="quarterly">Quarterly</option>
+                                  <option value="half-year">Half-year</option>
+                                  <option value="yearly">Yearly</option>
+                                </Select>
+                              )}
 
                               {/* Row 3: Account / Dest Account / Category / Budget */}
                               {isTx && (
@@ -1397,6 +1586,24 @@ export function MagicChatPanel({
           )}
         >
           <Paperclip className="size-4 shrink-0" aria-hidden />
+        </button>
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleFileSelect}
+          className="hidden"
+        />
+        <button
+          data-compact-control="true"
+          type="button"
+          onClick={() => cameraInputRef.current?.click()}
+          aria-label="Take receipt photo"
+          title="Take receipt photo"
+          className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-muted transition-transform duration-200 hover:border-primary hover:text-fg active:scale-95"
+        >
+          <Camera className="size-4 shrink-0" aria-hidden />
         </button>
 
         <button
@@ -1764,6 +1971,11 @@ export function MagicChatbar({
         >
           <Sparkles className="size-3 sm:size-3.5 shrink-0" aria-hidden />
           <span className="whitespace-nowrap">Ask AI / Ramble</span>
+          {sessionMessages.reduce((acc, m) => acc + (m.drafts?.filter((d) => !d.saved).length ?? 0), 0) > 0 && (
+            <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">
+              {sessionMessages.reduce((acc, m) => acc + (m.drafts?.filter((d) => !d.saved).length ?? 0), 0)}
+            </span>
+          )}
         </button>
       </div>
 

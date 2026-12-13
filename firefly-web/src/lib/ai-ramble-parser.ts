@@ -1,3 +1,5 @@
+import { evaluateInlineMath, resolveNaturalDate, type FinancialDigest, type MerchantMemoryEntry } from "@/lib/ai-financial-context";
+
 export type AiProviderType = "disabled" | "local-heuristic" | "gemini" | "openai-compatible";
 
 export type AiActionKind =
@@ -89,6 +91,9 @@ export interface SmartParseContext {
   piggyDetails?: PiggyContextItem[];
   billDetails?: BillContextItem[];
   categoryDetails?: CategoryContextItem[];
+  merchantMemory?: MerchantMemoryEntry[];
+  financialDigest?: FinancialDigest;
+  history?: Array<{ role: "user" | "assistant"; text: string }>;
 }
 
 const CURRENCY_MAP: Record<string, string> = {
@@ -192,6 +197,18 @@ export function generateSmartReply(
 
   if (!isQuestion && drafts.length > 0) return "";
 
+  if (/\b(exchange\s*rates?|fx\s*rates?|currency\s*rates?)\b/i.test(lower)) {
+    const rates = ctx.financialDigest?.exchangeRates ?? [];
+    if (rates.length === 0) return "No stored exchange rates found yet. Add one in Settings → Exchange Rates.";
+    return `Stored exchange rates: ${rates.map((r) => `${r.pair}: ${r.rate}`).join(" · ")}.`;
+  }
+
+  if (/\b(spent|spending|cash\s*flow|top\s*categor|income\s*this|last\s*30\s*days?)\b/i.test(lower) && ctx.financialDigest) {
+    const d = ctx.financialDigest;
+    const top = d.topCategories.slice(0, 3).map((c) => `${c.name} (${c.total})`).join(", ");
+    return `Last 30 days (${ctx.defaultCurrency}): Spent ${d.totalSpent30d}, Income ${d.totalIncome30d}, Net ${d.net30d >= 0 ? "+" : ""}${d.net30d}.${top ? ` Top categories: ${top}.` : ""}`;
+  }
+
   if (/\b(balances?|accounts?|how much do i have|net worth|money)\b/i.test(lower)) {
     const list = ctx.accountDetails ?? [];
     if (list.length === 0) return "No account balances available yet.";
@@ -250,7 +267,8 @@ export function parseWithSmartHeuristics(ctx: SmartParseContext): ParsedTransact
 
   const results: ParsedTransactionDraft[] = [];
 
-  for (const seg of segments) {
+  for (const rawSeg of segments) {
+    const seg = evaluateInlineMath(rawSeg);
     const lower = seg.toLowerCase();
 
     const mergeMatch = seg.match(/^\s*merge\s+(?:payee\s+|merchant\s+)?["']?(.+?)["']?\s+(?:into|with|to)\s+["']?(.+?)["']?\s*$/i);
@@ -349,16 +367,7 @@ export function parseWithSmartHeuristics(ctx: SmartParseContext): ParsedTransact
     if (!amtInfo) continue;
 
     const { amount, currency_code, rawMatch } = amtInfo;
-    let date = ctx.today;
-    if (/\byesterday\b/i.test(lower)) {
-      const d = new Date(`${ctx.today}T12:00:00`);
-      d.setDate(d.getDate() - 1);
-      date = d.toISOString().slice(0, 10);
-    } else if (/\btomorrow\b/i.test(lower)) {
-      const d = new Date(`${ctx.today}T12:00:00`);
-      d.setDate(d.getDate() + 1);
-      date = d.toISOString().slice(0, 10);
-    }
+    const date = resolveNaturalDate(seg, ctx.today);
 
     if (
       /\bbudget\b/i.test(lower) &&
@@ -584,17 +593,29 @@ export function parseWithSmartHeuristics(ctx: SmartParseContext): ParsedTransact
     }
     desc = desc.charAt(0).toUpperCase() + desc.slice(1);
 
+    let finalCategory = category_name;
+    let finalBudget = budget_name;
+    let finalAccount = matchedAccount;
+    if (type === "withdrawal" && ctx.merchantMemory?.length) {
+      const mem = ctx.merchantMemory.find((m) => lower.includes(m.merchant.toLowerCase()));
+      if (mem) {
+        if (!finalCategory && mem.category) finalCategory = mem.category;
+        if (!finalBudget && mem.budget) finalBudget = mem.budget;
+        if (!findMatchedItem(ctx.accounts, lower) && mem.account) finalAccount = mem.account;
+      }
+    }
+
     results.push({
       action_type: "transaction",
       type,
       amount,
       currency_code,
       description: desc,
-      source_name: type === "deposit" ? desc : matchedAccount,
+      source_name: type === "deposit" ? desc : finalAccount,
       destination_name:
-        type === "transfer" ? destAccount : type === "deposit" ? matchedAccount : desc,
-      category_name,
-      budget_name,
+        type === "transfer" ? destAccount : type === "deposit" ? finalAccount : desc,
+      category_name: finalCategory,
+      budget_name: finalBudget,
       bill_name: bill_name || undefined,
       tags: foundTags,
       date,

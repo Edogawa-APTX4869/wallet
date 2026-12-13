@@ -242,6 +242,9 @@ export async function POST(req: NextRequest) {
     piggyDetails?: PiggyContextItem[];
     billDetails?: BillContextItem[];
     categoryDetails?: CategoryContextItem[];
+    merchantMemory?: SmartParseContext["merchantMemory"];
+    financialDigest?: SmartParseContext["financialDigest"];
+    history?: SmartParseContext["history"];
   };
 
   const text = (body.text ?? "").trim();
@@ -269,6 +272,9 @@ export async function POST(req: NextRequest) {
     piggyDetails: body.piggyDetails,
     billDetails: body.billDetails,
     categoryDetails: body.categoryDetails,
+    merchantMemory: body.merchantMemory,
+    financialDigest: body.financialDigest,
+    history: body.history,
   };
 
   if ((cfg.provider === "gemini" || cfg.provider === "openai-compatible") && cfg.endpoint) {

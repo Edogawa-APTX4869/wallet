@@ -148,3 +148,103 @@ describe("AI merge / exchange-rate actions and bulk payee", () => {
     expect(p[2].destination_name).toBeUndefined();
   });
 });
+
+import {
+  buildFinancialDigestSnapshot,
+  buildMerchantMemoryMap,
+  evaluateInlineMath,
+  findPotentialDuplicate,
+  resolveNaturalDate,
+} from "@/lib/ai-financial-context";
+import { generateSmartReply } from "@/lib/ai-ramble-parser";
+
+describe("AI financial context, math, natural dates, and duplicate detection", () => {
+  it("evaluates inline math safely", () => {
+    expect(evaluateInlineMath("Spent 3 * 2.5 BHD coffees")).toBe("Spent 7.5 BHD coffees");
+    expect(evaluateInlineMath("Paid 12 + 4.50 USD lunch")).toBe("Paid 16.5 USD lunch");
+    expect(evaluateInlineMath("Split 15 / 3 BHD taxi")).toBe("Split 5 BHD taxi");
+  });
+
+  it("resolves natural relative dates", () => {
+    expect(resolveNaturalDate("yesterday lunch", "2026-12-13")).toBe("2026-12-12");
+    expect(resolveNaturalDate("3 days ago", "2026-12-13")).toBe("2026-12-10");
+    expect(resolveNaturalDate("last week", "2026-12-13")).toBe("2026-12-06");
+    expect(resolveNaturalDate("last friday", "2026-12-13")).toBe("2026-12-11");
+  });
+
+  it("builds merchant memory and auto-fills category/budget/account", () => {
+    const groups = [
+      {
+        attributes: {
+          transactions: [
+            { type: "withdrawal", destination_name: "Carrefour", category_name: "Groceries", budget_name: "Food", source_name: "ila White", amount: "12.500", currency_code: "BHD" },
+            { type: "withdrawal", destination_name: "Carrefour", category_name: "Groceries", budget_name: "Food", source_name: "ila White", amount: "8.250", currency_code: "BHD" },
+          ],
+        },
+      },
+    ] as never;
+    const mem = buildMerchantMemoryMap(groups);
+    expect(mem[0]).toMatchObject({ merchant: "Carrefour", category: "Groceries", budget: "Food", account: "ila White", count: 2 });
+
+    const drafts = parseWithSmartHeuristics({
+      text: "Spent 2 * 3.5 BHD at Carrefour 2 days ago",
+      today: "2026-12-13",
+      defaultCurrency: "BHD",
+      defaultAccount: "Main",
+      accounts: ["Main", "ila White"],
+      categories: ["Groceries"],
+      budgets: ["Food"],
+      tags: [],
+      merchantMemory: mem,
+    });
+    expect(drafts[0]).toMatchObject({
+      amount: "7",
+      date: "2026-12-11",
+      category_name: "Groceries",
+      budget_name: "Food",
+      source_name: "ila White",
+    });
+  });
+
+  it("builds 30-day financial digest and answers FX & spending questions", () => {
+    const groups = [
+      {
+        attributes: {
+          transactions: [
+            { type: "withdrawal", amount: "25", category_name: "Dining" },
+            { type: "deposit", amount: "100" },
+          ],
+        },
+      },
+    ] as never;
+    const rates = [{ id: "1", attributes: { from: "USD", to: "BHD", rate: "0.376", date: "2026-12-01" } }] as never;
+    const digest = buildFinancialDigestSnapshot(groups, rates);
+    expect(digest.totalSpent30d).toBe(25);
+    expect(digest.totalIncome30d).toBe(100);
+    expect(digest.exchangeRates[0]).toMatchObject({ pair: "USD→BHD", rate: "0.376" });
+
+    const fxReply = generateSmartReply(
+      { text: "What are my exchange rates?", today: "2026-12-13", defaultCurrency: "BHD", defaultAccount: "Main", accounts: [], categories: [], budgets: [], tags: [], financialDigest: digest },
+      [],
+    );
+    expect(fxReply).toContain("USD→BHD: 0.376");
+
+    const spendReply = generateSmartReply(
+      { text: "How much have I spent in the last 30 days?", today: "2026-12-13", defaultCurrency: "BHD", defaultAccount: "Main", accounts: [], categories: [], budgets: [], tags: [], financialDigest: digest },
+      [],
+    );
+    expect(spendReply).toContain("Spent 25");
+  });
+
+  it("detects potential duplicate transactions", () => {
+    const recent = [
+      { id: "g1", attributes: { transactions: [{ description: "Carrefour Market", destination_name: "Carrefour", amount: "6.750", date: "2026-12-12" }] } },
+    ] as never;
+    expect(
+      findPotentialDuplicate({ action_type: "transaction", amount: "6.75", date: "2026-12-13", description: "Carrefour", destination_name: "Carrefour" }, recent),
+    ).toMatchObject({ groupId: "g1" });
+    expect(
+      findPotentialDuplicate({ action_type: "transaction", amount: "99.00", date: "2026-12-13", description: "Carrefour", destination_name: "Carrefour" }, recent),
+    ).toBeNull();
+  });
+});

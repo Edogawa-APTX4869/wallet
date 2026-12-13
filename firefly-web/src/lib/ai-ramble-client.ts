@@ -50,6 +50,8 @@ Budgets (month): ${JSON.stringify(ctx.budgetDetails ?? ctx.budgets)}
 Piggy Banks: ${JSON.stringify(ctx.piggyDetails ?? [])}
 Bills: ${JSON.stringify(ctx.billDetails ?? [])}
 Tags: ${JSON.stringify(ctx.tags)}
+${ctx.merchantMemory?.length ? `Merchant Memory (past category/budget/account): ${JSON.stringify(ctx.merchantMemory.slice(0, 25))}` : ""}
+${ctx.financialDigest ? `30-Day Digest & FX Rates: ${JSON.stringify(ctx.financialDigest)}` : ""}
 
 Return ONLY a JSON object {"transactions": [...], "reply": "optional concise answer"}.
 If the user asks a financial question (balances, overspent budgets, bills, savings), answer concisely in "reply" using the provided live data and leave "transactions" empty unless they also asked to log/change something.
@@ -99,6 +101,7 @@ Each item in "transactions" supports ALL system actions:
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: prompt },
+        ...(ctx.history ?? []).slice(-6).map((h) => ({ role: h.role, content: h.text })),
         { role: "user", content: userContent },
       ],
     }),

@@ -744,6 +744,11 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
         setPaletteOpen((o) => !o);
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "J")) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("ff:open-magic-chat"));
+        return;
+      }
       if (el.closest("input, textarea, select, [contenteditable=true]")) return;
       if (e.key === "[" || ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B"))) {
         e.preventDefault();
@@ -984,6 +989,13 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
             open={paletteOpen}
             onClose={() => setPaletteOpen(false)}
             extraActions={[
+              {
+                id: "open-ai-ramble",
+                label: "Ask AI / Ramble Assistant",
+                hint: "Ctrl+J",
+                group: "Actions",
+                action: () => window.dispatchEvent(new CustomEvent("ff:open-magic-chat")),
+              },
               {
                 id: "toggle-privacy",
                 label: privacyOn ? "Show amounts (disable privacy mode)" : "Hide amounts (enable privacy mode)",
