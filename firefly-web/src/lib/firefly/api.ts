@@ -761,7 +761,7 @@ export const api = {
     getAll<PiggyBank>("piggy-banks").then((list) => list.map(normalizePiggyBankResource)),
   createPiggyBank: (data: {
     name: string;
-    account_id: string;
+    account_id?: string;
     accounts?: PiggyBank["accounts"];
     target_amount: string;
     current_amount?: string;
@@ -771,13 +771,19 @@ export const api = {
     notes?: string;
   }) =>
     ff
-      .post<SingleResponse<PiggyBank>>("piggy-banks", buildPiggyBankPayload(data))
+      .post<SingleResponse<PiggyBank>>(
+        "piggy-banks",
+        buildPiggyBankPayload({
+          ...data,
+          start_date: data.start_date || new Date().toISOString().slice(0, 10),
+        }),
+      )
       .then((res) => ({ ...res, data: normalizePiggyBankResource(res.data) })),
   updatePiggyBank: (
     id: string,
     data: {
       name: string;
-      account_id: string;
+      account_id?: string;
       accounts?: PiggyBank["accounts"];
       target_amount: string;
       current_amount?: string;
@@ -794,24 +800,34 @@ export const api = {
 
 /**
  * Firefly III v6.2+ moved piggy bank account links from top-level `account_id` / `account_name`
- * into an `accounts[]` array. Normalize both formats so the UI always sees the linked account.
+ * into an `accounts[]` array. Normalize both formats so the UI always sees the linked account(s).
  */
 export function normalizePiggyBankResource(r: Resource<PiggyBank>): Resource<PiggyBank> {
   if (!r?.attributes) return r;
   const a = r.attributes;
-  const firstAcc = Array.isArray(a.accounts) ? a.accounts[0] : undefined;
+  const normalizedAccounts = Array.isArray(a.accounts)
+    ? a.accounts.map((acc) => ({
+        ...acc,
+        account_id: String(acc.account_id || acc.id || ""),
+      }))
+    : undefined;
+  const firstAcc = normalizedAccounts?.[0];
   const resolvedAccountId =
     (a.account_id ? String(a.account_id) : "") ||
-    (firstAcc?.account_id ? String(firstAcc.account_id) : "") ||
-    (firstAcc?.id ? String(firstAcc.id) : "");
+    (firstAcc?.account_id ? String(firstAcc.account_id) : "");
   const resolvedAccountName =
     (a.account_name && a.account_name.trim()) ||
-    (firstAcc?.name && firstAcc.name.trim()) ||
-    "";
+    (normalizedAccounts && normalizedAccounts.length > 0
+      ? normalizedAccounts
+          .map((acc) => acc.name?.trim())
+          .filter(Boolean)
+          .join(", ")
+      : "");
   return {
     ...r,
     attributes: {
       ...a,
+      ...(normalizedAccounts ? { accounts: normalizedAccounts } : {}),
       account_id: resolvedAccountId,
       account_name: resolvedAccountName || undefined,
     },
@@ -819,8 +835,64 @@ export function normalizePiggyBankResource(r: Resource<PiggyBank>): Resource<Pig
 }
 
 /**
+ * Distributes a positive (+Add) or negative (-Remove) delta across a piggy bank's linked
+ * accounts so no individual account goes negative and additions respect account headroom.
+ */
+export function adjustPiggyAccountsAmount(
+  accounts: Array<{ account_id?: string; id?: string; name?: string; current_amount?: string }>,
+  delta: number,
+  decimals = 2,
+  accountBalances?: Record<string, number>,
+): Array<{ account_id: string; name?: string; current_amount: string }> {
+  const entries = accounts
+    .map((acc) => ({
+      account_id: String(acc.account_id || acc.id || ""),
+      name: acc.name,
+      current: Math.max(0, Number(acc.current_amount || 0) || 0),
+    }))
+    .filter((e) => Boolean(e.account_id));
+
+  if (entries.length === 0) return [];
+
+  if (delta < 0) {
+    let toRemove = Math.abs(delta);
+    for (const e of entries) {
+      if (toRemove <= 0) break;
+      const take = Math.min(e.current, toRemove);
+      e.current = Math.max(0, e.current - take);
+      toRemove -= take;
+    }
+  } else if (delta > 0) {
+    let toAdd = delta;
+    if (accountBalances) {
+      for (const e of entries) {
+        if (toAdd <= 0) break;
+        const bal = accountBalances[e.account_id];
+        if (typeof bal === "number" && Number.isFinite(bal)) {
+          const room = Math.max(0, bal - e.current);
+          const put = Math.min(room, toAdd);
+          if (put > 0) {
+            e.current += put;
+            toAdd -= put;
+          }
+        }
+      }
+    }
+    if (toAdd > 0) {
+      entries[0].current += toAdd;
+    }
+  }
+
+  return entries.map((e) => ({
+    account_id: e.account_id,
+    ...(e.name ? { name: e.name } : {}),
+    current_amount: e.current.toFixed(decimals),
+  }));
+}
+
+/**
  * Builds a Firefly III piggy bank POST/PUT payload compatible with both v6.2+ (`accounts[]`
- * with per-account `account_id` + `current_amount`) and v6.0/v6.1 (top-level `account_id` + `current_amount`).
+ * with per-account `account_id` + `current_amount` + `transaction_currency_code`) and legacy v6.0/v6.1.
  */
 export function buildPiggyBankPayload(data: {
   name: string;
@@ -837,34 +909,47 @@ export function buildPiggyBankPayload(data: {
     (data.account_id ? String(data.account_id) : "") ||
     (data.accounts?.[0]?.account_id ? String(data.accounts[0].account_id) : "") ||
     (data.accounts?.[0]?.id ? String(data.accounts[0].id) : "");
-  const currentAmt = data.current_amount ?? "0";
 
+  const hasExplicitAccounts = Array.isArray(data.accounts) && data.accounts.length > 0;
   const accountsPayload: Array<{ account_id: string; name?: string; current_amount: string }> =
-    data.accounts && data.accounts.length > 0
-      ? data.accounts
-          .map((acc, idx) => {
+    hasExplicitAccounts
+      ? data.accounts!
+          .map((acc) => {
             const aid = String(acc.account_id || acc.id || "");
             if (!aid) return null;
             return {
               account_id: aid,
               ...(acc.name ? { name: acc.name } : {}),
-              current_amount: idx === 0 ? currentAmt : acc.current_amount ?? "0",
+              current_amount:
+                acc.current_amount !== undefined && acc.current_amount !== null
+                  ? String(acc.current_amount)
+                  : data.accounts!.length === 1
+                    ? (data.current_amount ?? "0")
+                    : "0",
             };
           })
           .filter(
             (x): x is { account_id: string; name?: string; current_amount: string } => Boolean(x),
           )
       : primaryId
-        ? [{ account_id: primaryId, current_amount: currentAmt }]
+        ? [{ account_id: primaryId, current_amount: data.current_amount ?? "0" }]
         : [];
+
+  const totalCurrent =
+    data.current_amount ??
+    (accountsPayload.length > 0
+      ? String(accountsPayload.reduce((acc, a) => acc + (Number(a.current_amount) || 0), 0))
+      : "0");
 
   return {
     name: data.name,
     target_amount: data.target_amount,
-    current_amount: currentAmt,
+    current_amount: totalCurrent,
     ...(primaryId ? { account_id: primaryId } : {}),
     ...(accountsPayload.length > 0 ? { accounts: accountsPayload } : {}),
-    ...(data.currency_code ? { currency_code: data.currency_code } : {}),
+    ...(data.currency_code
+      ? { transaction_currency_code: data.currency_code, currency_code: data.currency_code }
+      : {}),
     ...(data.start_date !== undefined ? { start_date: data.start_date } : {}),
     ...(data.target_date !== undefined ? { target_date: data.target_date } : {}),
     ...(data.notes !== undefined ? { notes: data.notes } : {}),

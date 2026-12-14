@@ -288,3 +288,52 @@ describe("Firefly III v6.2+ piggy bank normalization and payload builder", () =>
     });
   });
 });
+
+import { adjustPiggyAccountsAmount } from "@/lib/firefly/api";
+
+describe("Multi-account piggy bank add/remove & transaction_currency_code", () => {
+  it("distributes removals across accounts without going negative and additions respecting headroom", () => {
+    const accounts = [
+      { account_id: "1", name: "ila Bank - BHD", current_amount: "2000.000" },
+      { account_id: "2", name: "Fixed Deposit", current_amount: "2000.000" },
+    ];
+    const afterRemove = adjustPiggyAccountsAmount(accounts, -2500, 3);
+    expect(afterRemove).toEqual([
+      { account_id: "1", name: "ila Bank - BHD", current_amount: "0.000" },
+      { account_id: "2", name: "Fixed Deposit", current_amount: "1500.000" },
+    ]);
+
+    const afterAdd = adjustPiggyAccountsAmount(
+      [
+        { account_id: "1", current_amount: "1800.000" },
+        { account_id: "2", current_amount: "500.000" },
+      ],
+      400,
+      3,
+      { "1": 1900, "2": 2000 },
+    );
+    expect(afterAdd).toEqual([
+      { account_id: "1", current_amount: "1900.000" },
+      { account_id: "2", current_amount: "800.000" },
+    ]);
+  });
+
+  it("sends transaction_currency_code and preserves all multi-account amounts", () => {
+    const payload = buildPiggyBankPayload({
+      name: "Car & Building",
+      target_amount: "20000.000",
+      currency_code: "BHD",
+      accounts: [
+        { account_id: "1", current_amount: "2000.000" },
+        { account_id: "2", current_amount: "2000.000" },
+      ],
+    });
+    expect(payload).toMatchObject({
+      transaction_currency_code: "BHD",
+      accounts: [
+        { account_id: "1", current_amount: "2000.000" },
+        { account_id: "2", current_amount: "2000.000" },
+      ],
+    });
+  });
+});

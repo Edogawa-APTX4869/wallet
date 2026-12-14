@@ -14,7 +14,7 @@ import {
   Trash2,
   Wand2,
 } from "lucide-react";
-import { api } from "@/lib/firefly/api";
+import { adjustPiggyAccountsAmount, api } from "@/lib/firefly/api";
 import type { PiggyBank, Resource } from "@/lib/firefly/types";
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
@@ -124,16 +124,17 @@ export function PiggyBanksClient() {
   // New goal form state
   const [name, setName] = useState("");
   const [accountId, setAccountId] = useState("");
+  const [extraAccountIds, setExtraAccountIds] = useState<string[]>([]);
   const [targetAmount, setTargetAmount] = useState("");
   const [currentAmount, setCurrentAmount] = useState("0");
   const [targetDate, setTargetDate] = useState("");
   const [adjustDelta, setAdjustDelta] = useState<Record<string, string>>({});
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
-  // Edit goal modal state
+  // Edit goal modal state (multi-account map: accountId -> saved amount string)
   const [editingGoal, setEditingGoal] = useState<Resource<PiggyBank> | null>(null);
   const [editName, setEditName] = useState("");
-  const [editAccountId, setEditAccountId] = useState("");
+  const [editAccounts, setEditAccounts] = useState<Record<string, string>>({});
   const [editTarget, setEditTarget] = useState("");
   const [editTargetDate, setEditTargetDate] = useState("");
   const [editNotes, setEditNotes] = useState("");
@@ -165,10 +166,27 @@ export function PiggyBanksClient() {
     });
   }, [items, distAmount, distMode, effectiveDistCurrency]);
 
+  const accountBalances = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const a of assetAccounts) {
+      map[String(a.id)] = Number(a.attributes.current_balance ?? 0) || 0;
+    }
+    return map;
+  }, [assetAccounts]);
+
   const openEditGoal = (p: Resource<PiggyBank>) => {
     setEditingGoal(p);
     setEditName(p.attributes.name || "");
-    setEditAccountId(p.attributes.account_id ? String(p.attributes.account_id) : "");
+    const nextAccs: Record<string, string> = {};
+    if (Array.isArray(p.attributes.accounts) && p.attributes.accounts.length > 0) {
+      for (const acc of p.attributes.accounts) {
+        const aid = String(acc.account_id || acc.id || "");
+        if (aid) nextAccs[aid] = String(acc.current_amount ?? "0");
+      }
+    } else if (p.attributes.account_id) {
+      nextAccs[String(p.attributes.account_id)] = String(p.attributes.current_amount || "0");
+    }
+    setEditAccounts(nextAccs);
     setEditTarget(p.attributes.target_amount || "");
     setEditTargetDate((p.attributes.target_date || "").slice(0, 10));
     setEditNotes(p.attributes.notes || "");
@@ -189,12 +207,25 @@ export function PiggyBanksClient() {
         throw new Error("Enter a name, account, and target amount.");
       }
       const chosenAcc = assetAccounts.find((a) => a.id === String(defaultAccountId));
+      const curCode = chosenAcc?.attributes.currency_code || undefined;
+      const linkedIds = [
+        String(defaultAccountId),
+        ...extraAccountIds.filter((id) => {
+          if (id === String(defaultAccountId)) return false;
+          const acc = assetAccounts.find((a) => a.id === id);
+          return !curCode || acc?.attributes.currency_code === curCode;
+        }),
+      ];
       return api.createPiggyBank({
         name: name.trim(),
         account_id: defaultAccountId,
+        accounts: linkedIds.map((id, idx) => ({
+          account_id: id,
+          current_amount: idx === 0 ? current : "0",
+        })),
         target_amount: target,
         current_amount: current,
-        currency_code: chosenAcc?.attributes.currency_code || undefined,
+        currency_code: curCode,
         target_date: targetDate || undefined,
       });
     },
@@ -202,6 +233,7 @@ export function PiggyBanksClient() {
       toast("Piggy bank created");
       handleCloseNew();
       setName("");
+      setExtraAccountIds([]);
       setTargetAmount("");
       setCurrentAmount("0");
       setTargetDate("");
@@ -214,24 +246,32 @@ export function PiggyBanksClient() {
     mutationFn: async () => {
       if (!editingGoal) return;
       const target = parseAmount(editTarget);
-      if (!editName.trim() || !target || !editAccountId) {
-        throw new Error("Enter a goal name, linked account, and target amount.");
+      const linkedEntries = Object.entries(editAccounts);
+      if (!editName.trim() || !target || linkedEntries.length === 0) {
+        throw new Error("Enter a goal name, target amount, and select at least one asset account.");
       }
-      const chosenAcc = assetAccounts.find((a) => a.id === String(editAccountId));
-      const curAmt = editingGoal.attributes.current_amount || "0";
+      const decimals = editingGoal.attributes.currency_decimal_places ?? 2;
+      const accountsPayload = linkedEntries.map(([aid, rawAmt]) => {
+        const acc = assetAccounts.find((a) => a.id === aid);
+        const parsedAmt = parseAmount(rawAmt) || "0";
+        return {
+          account_id: aid,
+          ...(acc?.attributes.name ? { name: acc.attributes.name } : {}),
+          current_amount: new Decimal(parsedAmt).toFixed(decimals),
+        };
+      });
+      const totalSaved = accountsPayload
+        .reduce((sum, a) => sum.plus(new Decimal(a.current_amount || 0)), new Decimal(0))
+        .toFixed(decimals);
+      const firstAcc = assetAccounts.find((a) => a.id === accountsPayload[0]?.account_id);
       return api.updatePiggyBank(editingGoal.id, {
         name: editName.trim(),
-        account_id: editAccountId,
-        accounts: [
-          {
-            account_id: String(editAccountId),
-            ...(chosenAcc?.attributes.name ? { name: chosenAcc.attributes.name } : {}),
-            current_amount: curAmt,
-          },
-        ],
+        account_id: accountsPayload[0]?.account_id,
+        accounts: accountsPayload,
         target_amount: target,
-        current_amount: curAmt,
-        currency_code: chosenAcc?.attributes.currency_code || editingGoal.attributes.currency_code || undefined,
+        current_amount: totalSaved,
+        currency_code:
+          editingGoal.attributes.currency_code || firstAcc?.attributes.currency_code || undefined,
         target_date: editTargetDate || null,
         notes: editNotes.trim() || null,
       });
@@ -253,10 +293,25 @@ export function PiggyBanksClient() {
         const goal = items.find((p) => p.id === entry.piggyId);
         if (!goal) continue;
         const linkedAccId = goal.attributes.account_id || defaultAccountId;
+        const baseAccounts =
+          goal.attributes.accounts && goal.attributes.accounts.length > 0
+            ? goal.attributes.accounts
+            : linkedAccId
+              ? [{ account_id: linkedAccId, current_amount: goal.attributes.current_amount || "0" }]
+              : [];
+        const deltaNum = entry.newCurrentAmount
+          .minus(new Decimal(goal.attributes.current_amount || 0))
+          .toNumber();
+        const updatedAccounts = adjustPiggyAccountsAmount(
+          baseAccounts,
+          deltaNum,
+          entry.decimals,
+          accountBalances,
+        );
         await api.updatePiggyBank(goal.id, {
           name: goal.attributes.name,
-          account_id: linkedAccId,
-          accounts: goal.attributes.accounts,
+          account_id: updatedAccounts[0]?.account_id || linkedAccId,
+          accounts: updatedAccounts,
           target_amount: goal.attributes.target_amount || "0",
           current_amount: entry.newCurrentAmount.toFixed(entry.decimals),
           currency_code: goal.attributes.currency_code || undefined,
@@ -288,19 +343,32 @@ export function PiggyBanksClient() {
       const raw = parseAmount(explicitAmount ?? adjustDelta[p.id] ?? "");
       if (!raw || new Decimal(raw).lte(0)) throw new Error("Enter an amount to add or remove.");
       const linkedAccId = p.attributes.account_id || defaultAccountId;
-      if (!linkedAccId) {
+      const baseAccounts =
+        p.attributes.accounts && p.attributes.accounts.length > 0
+          ? p.attributes.accounts
+          : linkedAccId
+            ? [{ account_id: linkedAccId, current_amount: p.attributes.current_amount || "0" }]
+            : [];
+      if (baseAccounts.length === 0) {
         throw new Error("Link an asset account first (tap the pencil icon to edit this goal).");
       }
-      const next = Decimal.max(
-        0,
-        new Decimal(p.attributes.current_amount || 0).plus(new Decimal(raw).mul(sign)),
+      const decimals = p.attributes.currency_decimal_places ?? 2;
+      const deltaDec = new Decimal(raw).mul(sign);
+      const updatedAccounts = adjustPiggyAccountsAmount(
+        baseAccounts,
+        deltaDec.toNumber(),
+        decimals,
+        accountBalances,
       );
+      const nextTotal = updatedAccounts
+        .reduce((sum, a) => sum.plus(new Decimal(a.current_amount || 0)), new Decimal(0))
+        .toFixed(decimals);
       return api.updatePiggyBank(p.id, {
         name: p.attributes.name,
-        account_id: linkedAccId,
-        accounts: p.attributes.accounts,
+        account_id: updatedAccounts[0]?.account_id || linkedAccId,
+        accounts: updatedAccounts,
         target_amount: p.attributes.target_amount || "0",
-        current_amount: next.toFixed(p.attributes.currency_decimal_places ?? 2),
+        current_amount: nextTotal,
         currency_code: p.attributes.currency_code || undefined,
         target_date: p.attributes.target_date,
         notes: p.attributes.notes,
@@ -488,6 +556,43 @@ export function PiggyBanksClient() {
                 />
               )}
             </Field>
+            {(() => {
+              const primaryAcc = assetAccounts.find((a) => a.id === String(defaultAccountId));
+              const cur = primaryAcc?.attributes.currency_code;
+              const peers = assetAccounts.filter(
+                (a) => a.id !== String(defaultAccountId) && (!cur || a.attributes.currency_code === cur),
+              );
+              if (peers.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1.5 sm:col-span-4 text-xs">
+                  <span className="text-muted">Also link ({cur || "same currency"}):</span>
+                  {peers.map((acc) => {
+                    const checked = extraAccountIds.includes(acc.id);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() =>
+                          setExtraAccountIds((prev) =>
+                            checked ? prev.filter((id) => id !== acc.id) : [...prev, acc.id],
+                          )
+                        }
+                        className={cn(
+                          "rounded-full border px-2.5 py-1 text-xs font-medium transition",
+                          checked
+                            ? "border-primary bg-primary-soft text-primary"
+                            : "border-border bg-surface hover:bg-surface-2",
+                        )}
+                      >
+                        {checked ? "✓ " : "+ "}
+                        {acc.attributes.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             <div className="flex items-end gap-2 sm:col-span-3 sm:justify-end">
               <Button type="button" variant="ghost" onClick={handleCloseNew}>
                 Cancel
@@ -762,13 +867,85 @@ export function PiggyBanksClient() {
               />
             )}
           </Field>
-          <AccountPicker
-            label="Linked asset account"
-            accounts={assetAccounts}
-            value={editAccountId}
-            onChange={setEditAccountId}
-            placeholder="Select asset account"
-          />
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">
+                Linked asset accounts ({Object.keys(editAccounts).length} selected)
+              </span>
+              {editingGoal?.attributes.currency_code && (
+                <Badge tone="neutral">{editingGoal.attributes.currency_code} only</Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted">
+              Select one or more {editingGoal?.attributes.currency_code || ""} accounts. You can split your saved amount across multiple accounts.
+            </p>
+            <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-xl border border-border bg-surface">
+              {assetAccounts
+                .filter((acc) => {
+                  const goalCur = editingGoal?.attributes.currency_code;
+                  return !goalCur || acc.attributes.currency_code === goalCur || acc.id in editAccounts;
+                })
+                .map((acc) => {
+                  const isLinked = acc.id in editAccounts;
+                  const savedVal = editAccounts[acc.id] ?? "0";
+                  return (
+                    <div
+                      key={acc.id}
+                      className={cn(
+                        "flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm transition",
+                        isLinked && "bg-primary-soft/30",
+                      )}
+                    >
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={isLinked}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setEditAccounts((prev) => {
+                              const next = { ...prev };
+                              if (checked) {
+                                next[acc.id] = "0";
+                              } else {
+                                delete next[acc.id];
+                              }
+                              return next;
+                            });
+                          }}
+                          className="size-4 accent-primary"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{acc.attributes.name}</span>
+                          <span className="block text-xs text-muted">
+                            Balance:{" "}
+                            <Money
+                              amount={acc.attributes.current_balance}
+                              code={acc.attributes.currency_code}
+                              decimals={acc.attributes.currency_decimal_places}
+                              symbol={acc.attributes.currency_symbol}
+                            />
+                          </span>
+                        </span>
+                      </label>
+                      {isLinked && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] text-muted">Saved:</span>
+                          <Input
+                            inputMode="decimal"
+                            value={savedVal}
+                            onChange={(e) =>
+                              setEditAccounts((prev) => ({ ...prev, [acc.id]: e.target.value }))
+                            }
+                            aria-label={`Saved amount in ${acc.attributes.name}`}
+                            className="h-8 w-28 px-2 text-right font-mono text-base sm:text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Target amount">
               {(id) => (
