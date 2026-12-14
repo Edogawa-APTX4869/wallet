@@ -127,7 +127,7 @@ describe("Ultra-Wide & Multi-Screen Responsive Grid Architecture", () => {
       enabled: true,
       verified: true,
       provider: "gemini",
-      model: "gemini-2.5-flash",
+      model: "gemini-4-hydrogen",
       endpoint: "",
       hasApiKey: true,
       verifiedAt: "2026-11-07T12:00:00Z",

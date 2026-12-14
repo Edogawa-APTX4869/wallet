@@ -12,7 +12,7 @@ import {
   type AttachmentPayload,
   type SmartParseContext,
 } from "@/lib/ai-ramble-parser";
-import { parseWithLlm, verifyLlmConfig } from "@/lib/ai-ramble-client";
+import { DEFAULT_GEMINI_MODEL, normalizeGeminiModel, parseWithLlm, verifyLlmConfig } from "@/lib/ai-ramble-client";
 import { validatePublicFireflyUrl } from "@/lib/firefly/url-validation";
 import type { TransactionTemplateRow } from "@/lib/server/db";
 
@@ -719,7 +719,7 @@ export async function localCompanionRequest<T = unknown>(
       enabled: false,
       provider: "disabled",
       endpoint: "",
-      model: "gemini-2.5-flash",
+      model: DEFAULT_GEMINI_MODEL,
       apiKey: "",
       verified: false,
       verifiedAt: null,
@@ -731,7 +731,7 @@ export async function localCompanionRequest<T = unknown>(
           enabled: saved.enabled,
           provider: saved.provider,
           endpoint: saved.endpoint,
-          model: saved.model,
+          model: saved.provider === "gemini" ? normalizeGeminiModel(saved.model) : saved.model,
           hasApiKey: Boolean(saved.apiKey),
           verified: saved.verified,
           verifiedAt: saved.verifiedAt,
@@ -764,9 +764,10 @@ export async function localCompanionRequest<T = unknown>(
         } as unknown as T;
       }
 
-      const model =
+      const rawModel =
         (patch.model ?? saved.model).trim() ||
-        (provider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini");
+        (provider === "gemini" ? DEFAULT_GEMINI_MODEL : "gpt-4o-mini");
+      const model = provider === "gemini" ? normalizeGeminiModel(rawModel) : rawModel;
       const endpoint =
         provider === "gemini"
           ? GEMINI_OPENAI_ENDPOINT
@@ -858,7 +859,7 @@ export async function localCompanionRequest<T = unknown>(
               enabled: true,
               provider: saved.provider,
               endpoint: saved.endpoint,
-              model: saved.model,
+              model: saved.provider === "gemini" ? normalizeGeminiModel(saved.model) : saved.model,
               apiKey: saved.apiKey,
               verified: true,
             },

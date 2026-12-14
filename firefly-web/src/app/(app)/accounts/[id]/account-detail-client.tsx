@@ -111,14 +111,26 @@ export function computeAccount30dKpi(
       }
       const amt = rawDec.abs();
 
+      const srcId = split.source_id != null ? String(split.source_id) : "";
+      const dstId = split.destination_id != null ? String(split.destination_id) : "";
+      const targetId = String(accountId);
+
       if (split.type === "deposit") {
-        if (split.destination_id === accountId || !split.destination_id) {
+        if (dstId === targetId || (!dstId && srcId !== targetId)) {
           inflow = inflow.plus(amt);
+          count++;
+        } else if (srcId === targetId) {
+          // Liability / revenue account supplying funds into an asset account
+          outflow = outflow.plus(amt);
           count++;
         }
       } else if (split.type === "withdrawal") {
-        if (split.source_id === accountId) {
+        if (srcId === targetId) {
           outflow = outflow.plus(amt);
+          count++;
+        } else if (dstId === targetId) {
+          // Liability / expense account receiving funds from an asset account
+          inflow = inflow.plus(amt);
           count++;
         }
       } else if (split.type === "transfer") {
@@ -248,16 +260,26 @@ export function computeAccountGroupMetrics(
     const amt = resolveSplitAmountForAccount(split as TransactionSplit, accountId, accountCurrencyCode);
     let splitTouches = false;
 
+    const srcId = split.source_id != null ? String(split.source_id) : "";
+    const dstId = split.destination_id != null ? String(split.destination_id) : "";
+    const targetId = String(accountId);
+
     if (split.type === "deposit") {
-      if (split.destination_id === accountId || !split.destination_id) {
+      if (dstId === targetId || (!dstId && srcId !== targetId)) {
         inflow = inflow.plus(amt);
         incomeOnly = incomeOnly.plus(amt);
         hasDeposit = true;
         splitTouches = true;
         if (split.source_name?.trim()) counterparties.add(split.source_name.trim());
+      } else if (srcId === targetId) {
+        // Liability / revenue account supplying funds into an asset account
+        outflow = outflow.plus(amt);
+        hasDeposit = true;
+        splitTouches = true;
+        if (split.destination_name?.trim()) counterparties.add(split.destination_name.trim());
       }
     } else if (split.type === "withdrawal") {
-      if (split.source_id === accountId) {
+      if (srcId === targetId) {
         outflow = outflow.plus(amt);
         expenseOnly = expenseOnly.plus(amt);
         hasWithdrawal = true;
@@ -266,6 +288,13 @@ export function computeAccountGroupMetrics(
           hasUnbudgetedWithdrawal = true;
         }
         if (split.destination_name?.trim()) counterparties.add(split.destination_name.trim());
+      } else if (dstId === targetId) {
+        // Liability / expense account receiving funds from an asset account
+        inflow = inflow.plus(amt);
+        expenseOnly = expenseOnly.plus(amt);
+        hasWithdrawal = true;
+        splitTouches = true;
+        if (split.source_name?.trim()) counterparties.add(split.source_name.trim());
       }
     } else if (split.type === "transfer") {
       if (split.destination_id === accountId && split.source_id !== accountId) {

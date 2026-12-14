@@ -9,9 +9,12 @@ import {
   Calculator,
   Check,
   ChevronRight,
+  Link2,
   Minus,
   Plus,
+  Unlink2,
 } from "lucide-react";
+import Decimal from "decimal.js";
 import { api } from "@/lib/firefly/api";
 import { companionFetch } from "@/lib/offline-sync";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
@@ -21,8 +24,9 @@ import {
 } from "@/lib/category-budget-links";
 import { applyDenominationChip, evaluateCalcExpression } from "@/lib/math-expr";
 import { resolveAmountKeyAction } from "@/lib/keyboard";
+import { convert, convertBack, formatRate, impliedRate, resolveRate } from "@/lib/fx/resolve";
 import type { Account, NewSplit, Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
-import { ASSET_LIKE, useAccounts, useCurrencies } from "@/lib/hooks";
+import { ASSET_LIKE, useAccounts, useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
 import { isLiabilityAccount, resolveLiabilityCategory } from "@/lib/liability-actions";
 import {
   getMostFrequentCategories,
@@ -403,6 +407,9 @@ export function EditTransactionModal({
     );
   }, [txType, isSystemType, draft.counterparty, liabilityAccounts]);
 
+  const primaryQ = usePrimaryCurrency();
+  const [fxLinked, setFxLinked] = useState(true);
+
   const primaryCurrencyCode =
     sourceAcc?.attributes.currency_code || activeSplit?.currency_code || "";
   const effectiveForeignCurrencyCode =
@@ -415,6 +422,110 @@ export function EditTransactionModal({
         ? draft.foreignCurrencyCode
         : "";
   const showForeignAmount = Boolean(effectiveForeignCurrencyCode);
+
+  const primaryDecimals =
+    sourceAcc?.attributes.currency_decimal_places ??
+    currenciesQ.data?.find((c) => c.attributes.code === primaryCurrencyCode)?.attributes.decimal_places ??
+    activeSplit?.currency_decimal_places ??
+    2;
+  const foreignDecimals =
+    (txType === "transfer" ? destAcc?.attributes.currency_decimal_places : undefined) ??
+    currenciesQ.data?.find((c) => c.attributes.code === effectiveForeignCurrencyCode)?.attributes.decimal_places ??
+    activeSplit?.foreign_currency_decimal_places ??
+    2;
+
+  const fxRateQ = useQuery({
+    queryKey: ["resolved-rate", primaryCurrencyCode, effectiveForeignCurrencyCode, draft.date],
+    queryFn: () =>
+      resolveRate(
+        primaryCurrencyCode,
+        effectiveForeignCurrencyCode,
+        draft.date,
+        api.exchangeRatesFor,
+        primaryQ.data?.code ?? undefined,
+      ),
+    enabled: Boolean(
+      primaryCurrencyCode &&
+        effectiveForeignCurrencyCode &&
+        primaryCurrencyCode !== effectiveForeignCurrencyCode,
+    ),
+    staleTime: 60_000,
+  });
+
+  const originalPairImpliedRate: Decimal | null = (() => {
+    if (!activeSplit) return null;
+    if (
+      activeSplit.currency_code !== primaryCurrencyCode ||
+      activeSplit.foreign_currency_code !== effectiveForeignCurrencyCode
+    ) {
+      return null;
+    }
+    const origAmt = activeSplit.amount ? String(Math.abs(Number(activeSplit.amount))) : "";
+    const origFor = activeSplit.foreign_amount ? String(Math.abs(Number(activeSplit.foreign_amount))) : "";
+    if (!origAmt || !origFor) return null;
+    return impliedRate(origAmt, origFor);
+  })();
+
+  const activeFxRate: Decimal | null = originalPairImpliedRate ?? fxRateQ.data?.rate ?? null;
+
+  const recalculateForeignForPair = (fromCode: string, toCode: string, currentAmount: string) => {
+    if (!fxLinked || !fromCode || !toCode || fromCode === toCode) return;
+    const evalAmt = parseAmount(evaluateCalcExpression(currentAmount));
+    if (!evalAmt || Number(evalAmt) <= 0) return;
+    const targetDec =
+      currenciesQ.data?.find((c) => c.attributes.code === toCode)?.attributes.decimal_places ?? 2;
+    void resolveRate(
+      fromCode,
+      toCode,
+      draft.date,
+      api.exchangeRatesFor,
+      primaryQ.data?.code ?? undefined,
+    )
+      .then((resolved) => {
+        if (!resolved?.rate) return;
+        setDraft((d) => ({
+          ...d,
+          foreignAmount: convert(evalAmt, resolved.rate, targetDec),
+        }));
+      })
+      .catch(() => {
+        // Ignore rate fetch error; user can still enter foreign amount manually
+      });
+  };
+
+  const applyPrimaryAmountChange = (nextRaw: string) => {
+    setDraft((d) => {
+      if (!fxLinked || !showForeignAmount || !activeFxRate) {
+        return { ...d, amount: nextRaw };
+      }
+      const evalAmt = parseAmount(evaluateCalcExpression(nextRaw));
+      if (!evalAmt || Number(evalAmt) <= 0) {
+        return { ...d, amount: nextRaw, foreignAmount: nextRaw.trim() ? d.foreignAmount : "" };
+      }
+      return {
+        ...d,
+        amount: nextRaw,
+        foreignAmount: convert(evalAmt, activeFxRate, foreignDecimals),
+      };
+    });
+  };
+
+  const applyForeignAmountChange = (nextRawForeign: string) => {
+    setDraft((d) => {
+      if (!fxLinked || !showForeignAmount || !activeFxRate) {
+        return { ...d, foreignAmount: nextRawForeign };
+      }
+      const parsedFor = parseAmount(nextRawForeign);
+      if (!parsedFor || Number(parsedFor) <= 0) {
+        return { ...d, foreignAmount: nextRawForeign };
+      }
+      return {
+        ...d,
+        foreignAmount: nextRawForeign,
+        amount: convertBack(parsedFor, activeFxRate, primaryDecimals),
+      };
+    });
+  };
 
   const switchSplit = (nextIdx: number) => {
     if (nextIdx === activeSplitIdx || !splits[nextIdx]) return;
@@ -559,6 +670,7 @@ export function EditTransactionModal({
           if (liabilityAccount) {
             const resolvedCat = resolveLiabilityCategory({
               direction: liabilityAccount.attributes.liability_direction === "credit" ? "credit" : "debit",
+              txType,
               prefs: dashboardPrefsQ.data?.liabilityCategories,
               categories,
             });
@@ -725,13 +837,10 @@ export function EditTransactionModal({
                         inputMode="decimal"
                         autoComplete="off"
                         value={draft.amount}
-                        onChange={(e) => setDraft((d) => ({ ...d, amount: e.target.value }))}
+                        onChange={(e) => applyPrimaryAmountChange(e.target.value)}
                         onBlur={() => {
                           if (draft.amount && /[+\-*/()]/.test(draft.amount)) {
-                            setDraft((d) => ({
-                              ...d,
-                              amount: evaluateCalcExpression(d.amount),
-                            }));
+                            applyPrimaryAmountChange(evaluateCalcExpression(draft.amount));
                           }
                         }}
                         onKeyDown={(e) => {
@@ -744,10 +853,7 @@ export function EditTransactionModal({
                           });
                           if (action === "evaluate") {
                             e.preventDefault();
-                            setDraft((d) => ({
-                              ...d,
-                              amount: evaluateCalcExpression(d.amount),
-                            }));
+                            applyPrimaryAmountChange(evaluateCalcExpression(draft.amount));
                           } else if (action === "submit" || action === "submit-another") {
                             e.preventDefault();
                             e.stopPropagation();
@@ -786,10 +892,7 @@ export function EditTransactionModal({
                           key={delta}
                           type="button"
                           onClick={() =>
-                            setDraft((d) => ({
-                              ...d,
-                              amount: applyDenominationChip(d.amount || "0", delta),
-                            }))
+                            applyPrimaryAmountChange(applyDenominationChip(draft.amount || "0", delta))
                           }
                           className="!min-h-0 !min-w-0 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-fg hover:border-primary hover:bg-primary-soft transition active:scale-95"
                         >
@@ -814,6 +917,9 @@ export function EditTransactionModal({
                               foreignCurrencyCode: nextCode,
                               foreignAmount: nextCode ? d.foreignAmount : "",
                             }));
+                            if (nextCode) {
+                              recalculateForeignForPair(primaryCurrencyCode, nextCode, draft.amount);
+                            }
                           }}
                         >
                           <option value="">
@@ -838,25 +944,59 @@ export function EditTransactionModal({
                   )}
 
                   {showForeignAmount && (
-                    <Field
-                      label={
-                        txType === "transfer"
-                          ? `Target / Received amount (${effectiveForeignCurrencyCode})`
-                          : `Foreign amount (${effectiveForeignCurrencyCode})`
-                      }
-                    >
-                      {(id) => (
-                        <Input
-                          id={id}
-                          inputMode="decimal"
-                          value={draft.foreignAmount}
-                          onChange={(e) =>
-                            setDraft((d) => ({ ...d, foreignAmount: e.target.value }))
-                          }
-                          placeholder="0.00"
-                        />
+                    <div className="flex flex-col gap-1.5">
+                      <Field
+                        label={
+                          txType === "transfer"
+                            ? `Target / Received amount (${effectiveForeignCurrencyCode})`
+                            : `Foreign amount (${effectiveForeignCurrencyCode})`
+                        }
+                      >
+                        {(id) => (
+                          <Input
+                            id={id}
+                            inputMode="decimal"
+                            value={draft.foreignAmount}
+                            onChange={(e) => applyForeignAmountChange(e.target.value)}
+                            placeholder="0.00"
+                          />
+                        )}
+                      </Field>
+                      {activeFxRate && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                          <span className="tabular">
+                            1 {primaryCurrencyCode} = {formatRate(activeFxRate)}{" "}
+                            {effectiveForeignCurrencyCode}
+                          </span>
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            onClick={() => setFxLinked((v) => !v)}
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition",
+                              fxLinked
+                                ? "border-primary/40 bg-primary-soft/60 text-primary"
+                                : "border-border bg-surface text-muted hover:text-fg",
+                            )}
+                            title={
+                              fxLinked
+                                ? "Linked: editing either amount updates the other automatically"
+                                : "Unlinked: edit both amounts independently for a custom rate"
+                            }
+                          >
+                            {fxLinked ? (
+                              <>
+                                <Link2 className="size-3" aria-hidden /> Synced
+                              </>
+                            ) : (
+                              <>
+                                <Unlink2 className="size-3" aria-hidden /> Custom rate
+                              </>
+                            )}
+                          </button>
+                        </div>
                       )}
-                    </Field>
+                    </div>
                   )}
                 </div>
 

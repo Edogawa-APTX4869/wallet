@@ -188,11 +188,13 @@ export function PiggyBanksClient() {
       if (!name.trim() || !target || !defaultAccountId) {
         throw new Error("Enter a name, account, and target amount.");
       }
+      const chosenAcc = assetAccounts.find((a) => a.id === String(defaultAccountId));
       return api.createPiggyBank({
         name: name.trim(),
         account_id: defaultAccountId,
         target_amount: target,
         current_amount: current,
+        currency_code: chosenAcc?.attributes.currency_code || undefined,
         target_date: targetDate || undefined,
       });
     },
@@ -215,11 +217,21 @@ export function PiggyBanksClient() {
       if (!editName.trim() || !target || !editAccountId) {
         throw new Error("Enter a goal name, linked account, and target amount.");
       }
+      const chosenAcc = assetAccounts.find((a) => a.id === String(editAccountId));
+      const curAmt = editingGoal.attributes.current_amount || "0";
       return api.updatePiggyBank(editingGoal.id, {
         name: editName.trim(),
         account_id: editAccountId,
+        accounts: [
+          {
+            account_id: String(editAccountId),
+            ...(chosenAcc?.attributes.name ? { name: chosenAcc.attributes.name } : {}),
+            current_amount: curAmt,
+          },
+        ],
         target_amount: target,
-        current_amount: editingGoal.attributes.current_amount || "0",
+        current_amount: curAmt,
+        currency_code: chosenAcc?.attributes.currency_code || editingGoal.attributes.currency_code || undefined,
         target_date: editTargetDate || null,
         notes: editNotes.trim() || null,
       });
@@ -240,11 +252,14 @@ export function PiggyBanksClient() {
       for (const entry of distPlan.items) {
         const goal = items.find((p) => p.id === entry.piggyId);
         if (!goal) continue;
+        const linkedAccId = goal.attributes.account_id || defaultAccountId;
         await api.updatePiggyBank(goal.id, {
           name: goal.attributes.name,
-          account_id: goal.attributes.account_id,
+          account_id: linkedAccId,
+          accounts: goal.attributes.accounts,
           target_amount: goal.attributes.target_amount || "0",
           current_amount: entry.newCurrentAmount.toFixed(entry.decimals),
+          currency_code: goal.attributes.currency_code || undefined,
           target_date: goal.attributes.target_date,
           notes: goal.attributes.notes,
         });
@@ -272,15 +287,21 @@ export function PiggyBanksClient() {
     }) => {
       const raw = parseAmount(explicitAmount ?? adjustDelta[p.id] ?? "");
       if (!raw || new Decimal(raw).lte(0)) throw new Error("Enter an amount to add or remove.");
+      const linkedAccId = p.attributes.account_id || defaultAccountId;
+      if (!linkedAccId) {
+        throw new Error("Link an asset account first (tap the pencil icon to edit this goal).");
+      }
       const next = Decimal.max(
         0,
         new Decimal(p.attributes.current_amount || 0).plus(new Decimal(raw).mul(sign)),
       );
       return api.updatePiggyBank(p.id, {
         name: p.attributes.name,
-        account_id: p.attributes.account_id,
+        account_id: linkedAccId,
+        accounts: p.attributes.accounts,
         target_amount: p.attributes.target_amount || "0",
         current_amount: next.toFixed(p.attributes.currency_decimal_places ?? 2),
+        currency_code: p.attributes.currency_code || undefined,
         target_date: p.attributes.target_date,
         notes: p.attributes.notes,
       });
@@ -544,7 +565,9 @@ export function PiggyBanksClient() {
                         </Badge>
                       </div>
                       <p className="truncate text-xs text-muted">
-                        {a.account_name ?? "Account"}
+                        {a.account_name ||
+                          assetAccounts.find((x) => x.id === String(a.account_id))?.attributes.name ||
+                          "No linked account"}
                         {a.target_date && ` · Target ${formatDate(a.target_date)}`}
                       </p>
                       {accAlloc && (

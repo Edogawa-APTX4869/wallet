@@ -561,6 +561,7 @@ function WalletCalculatorForm({
     const isCredit = a.liability_direction === "credit";
     const resolvedCat = resolveLiabilityCategory({
       direction: isCredit ? "credit" : "debit",
+      txType: type,
       prefs: dashboardPrefsQ.data?.liabilityCategories,
       categories: categoriesQ.data,
     });
@@ -721,6 +722,7 @@ function WalletCalculatorForm({
           if (!split.category_name) {
             split.category_name = resolveLiabilityCategory({
               direction: linkedLiability.attributes.liability_direction,
+              txType: "withdrawal",
               prefs: dashboardPrefsQ.data?.liabilityCategories,
               categories: categoriesQ.data,
             });
@@ -738,6 +740,7 @@ function WalletCalculatorForm({
           if (!split.category_name) {
             split.category_name = resolveLiabilityCategory({
               direction: linkedLiability.attributes.liability_direction,
+              txType: "deposit",
               prefs: dashboardPrefsQ.data?.liabilityCategories,
               categories: categoriesQ.data,
             });
@@ -759,6 +762,7 @@ function WalletCalculatorForm({
             category.trim() ||
             resolveLiabilityCategory({
               direction: asset.attributes.liability_direction,
+              txType: "deposit",
               prefs: dashboardPrefsQ.data?.liabilityCategories,
               categories: categoriesQ.data,
             });
@@ -768,6 +772,7 @@ function WalletCalculatorForm({
             category.trim() ||
             resolveLiabilityCategory({
               direction: dest.attributes.liability_direction,
+              txType: "withdrawal",
               prefs: dashboardPrefsQ.data?.liabilityCategories,
               categories: categoriesQ.data,
             });

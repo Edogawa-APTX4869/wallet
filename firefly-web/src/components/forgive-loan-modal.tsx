@@ -124,6 +124,7 @@ function ForgiveLoanModalContent({
 
       const categoryName = resolveLiabilityCategory({
         direction: "credit",
+        action: "give",
         prefs: liabilityPrefs,
         categories,
       });

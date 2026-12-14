@@ -100,10 +100,11 @@ export function resolveAccountPerspectiveSplitSummary(
   const fallback = splits[0];
   if (!fallback) return null;
 
+  const targetId = String(perspectiveAccountId);
   const matching = splits.filter(
     (s) =>
-      s.source_id === perspectiveAccountId ||
-      s.destination_id === perspectiveAccountId ||
+      (s.source_id != null && String(s.source_id) === targetId) ||
+      (s.destination_id != null && String(s.destination_id) === targetId) ||
       (s.type === "deposit" && !s.destination_id),
   );
   const primarySplit = matching[0] ?? fallback;
@@ -111,13 +112,19 @@ export function resolveAccountPerspectiveSplitSummary(
   let netDelta = new Decimal(0);
   for (const s of matching) {
     const amt = resolveSplitAmountForAccount(s, perspectiveAccountId, accountCurrencyCode);
+    const srcId = s.source_id != null ? String(s.source_id) : "";
+    const dstId = s.destination_id != null ? String(s.destination_id) : "";
     if (s.type === "deposit") {
-      if (s.destination_id === perspectiveAccountId || !s.destination_id) {
+      if (dstId === targetId || (!dstId && srcId !== targetId)) {
         netDelta = netDelta.plus(amt);
+      } else if (srcId === targetId) {
+        netDelta = netDelta.minus(amt);
       }
     } else if (s.type === "withdrawal") {
-      if (s.source_id === perspectiveAccountId) {
+      if (srcId === targetId) {
         netDelta = netDelta.minus(amt);
+      } else if (dstId === targetId) {
+        netDelta = netDelta.plus(amt);
       }
     } else if (s.type === "transfer") {
       if (s.destination_id === perspectiveAccountId && s.source_id !== perspectiveAccountId) {

@@ -39,6 +39,10 @@ export interface DashboardPreferences {
   categoryOrder?: string[];
   categoryBudgetMap?: Record<string, string>;
   liabilityCategories?: {
+    giveCategory?: string;
+    takeCategory?: string;
+    payCategory?: string;
+    collectCategory?: string;
     owedToMeCategory: string;
     iOweCategory: string;
   };

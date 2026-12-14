@@ -17,6 +17,10 @@ function read(): DashboardPreferences {
     ...(saved.liabilityCategories && typeof saved.liabilityCategories === "object"
       ? {
           liabilityCategories: {
+            giveCategory: String(saved.liabilityCategories.giveCategory || "").trim(),
+            takeCategory: String(saved.liabilityCategories.takeCategory || "").trim(),
+            payCategory: String(saved.liabilityCategories.payCategory || "").trim(),
+            collectCategory: String(saved.liabilityCategories.collectCategory || "").trim(),
             owedToMeCategory: String(saved.liabilityCategories.owedToMeCategory || "").trim(),
             iOweCategory: String(saved.liabilityCategories.iOweCategory || "").trim(),
           },
@@ -54,6 +58,10 @@ export async function PUT(req: NextRequest) {
     ...(body.liabilityCategories && typeof body.liabilityCategories === "object"
       ? {
           liabilityCategories: {
+            giveCategory: String(body.liabilityCategories.giveCategory ?? "").trim(),
+            takeCategory: String(body.liabilityCategories.takeCategory ?? "").trim(),
+            payCategory: String(body.liabilityCategories.payCategory ?? "").trim(),
+            collectCategory: String(body.liabilityCategories.collectCategory ?? "").trim(),
             owedToMeCategory: String(body.liabilityCategories.owedToMeCategory ?? "").trim(),
             iOweCategory: String(body.liabilityCategories.iOweCategory ?? "").trim(),
           },

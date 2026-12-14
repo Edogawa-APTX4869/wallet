@@ -248,3 +248,43 @@ describe("AI financial context, math, natural dates, and duplicate detection", (
     ).toBeNull();
   });
 });
+
+import { buildPiggyBankPayload, normalizePiggyBankResource } from "@/lib/firefly/api";
+
+describe("Firefly III v6.2+ piggy bank normalization and payload builder", () => {
+  it("extracts account_id and account_name from accounts[] array", () => {
+    const raw = {
+      id: "7",
+      type: "piggy_banks",
+      attributes: {
+        name: "Car & Building",
+        account_id: "",
+        accounts: [{ account_id: "12", name: "Savings", current_amount: "4000.000" }],
+        currency_code: "BHD",
+        currency_decimal_places: 3,
+        current_amount: "4000.000",
+        target_amount: "20000.000",
+      },
+    } as never;
+    const norm = normalizePiggyBankResource(raw);
+    expect(norm.attributes.account_id).toBe("12");
+    expect(norm.attributes.account_name).toBe("Savings");
+  });
+
+  it("sends accounts[] with account_id + current_amount alongside legacy fields", () => {
+    const payload = buildPiggyBankPayload({
+      name: "Car & Building",
+      account_id: "12",
+      target_amount: "20000.000",
+      current_amount: "3500.000",
+      currency_code: "BHD",
+    });
+    expect(payload).toMatchObject({
+      name: "Car & Building",
+      account_id: "12",
+      current_amount: "3500.000",
+      currency_code: "BHD",
+      accounts: [{ account_id: "12", current_amount: "3500.000" }],
+    });
+  });
+});

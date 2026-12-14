@@ -3,8 +3,20 @@ import type { Account, Category, NewSplit, Resource } from "@/lib/firefly/types"
 
 export type AccountStatusFilter = "active" | "inactive" | "all";
 
+export type LiabilityActionKind = "give" | "take" | "pay" | "collect";
+
 export interface LiabilityCategoryPrefs {
+  /** Lending money out ("+ Lend") */
+  giveCategory?: string;
+  /** Borrowing money ("+ Borrow") */
+  takeCategory?: string;
+  /** Paying back a loan/debt you owe ("I'm paying") */
+  payCategory?: string;
+  /** Collecting repayment from someone who owes you ("They paid me") */
+  collectCategory?: string;
+  /** Legacy fallback for "Owed to me" (credit) */
   owedToMeCategory: string;
+  /** Legacy fallback for "I owe" (debit) */
   iOweCategory: string;
 }
 
@@ -221,9 +233,15 @@ export function loadLocalLiabilityCategoryPrefs(): LiabilityCategoryPrefs | null
     const raw = window.localStorage.getItem(LIABILITY_CATEGORY_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<LiabilityCategoryPrefs>;
+    const owedToMeCategory = typeof parsed.owedToMeCategory === "string" ? parsed.owedToMeCategory.trim() : "";
+    const iOweCategory = typeof parsed.iOweCategory === "string" ? parsed.iOweCategory.trim() : "";
     return {
-      owedToMeCategory: typeof parsed.owedToMeCategory === "string" ? parsed.owedToMeCategory.trim() : "",
-      iOweCategory: typeof parsed.iOweCategory === "string" ? parsed.iOweCategory.trim() : "",
+      giveCategory: typeof parsed.giveCategory === "string" ? parsed.giveCategory.trim() : "",
+      takeCategory: typeof parsed.takeCategory === "string" ? parsed.takeCategory.trim() : "",
+      payCategory: typeof parsed.payCategory === "string" ? parsed.payCategory.trim() : "",
+      collectCategory: typeof parsed.collectCategory === "string" ? parsed.collectCategory.trim() : "",
+      owedToMeCategory,
+      iOweCategory,
     };
   } catch {
     return null;
@@ -233,11 +251,21 @@ export function loadLocalLiabilityCategoryPrefs(): LiabilityCategoryPrefs | null
 export function saveLocalLiabilityCategoryPrefs(prefs: LiabilityCategoryPrefs): void {
   if (typeof window === "undefined") return;
   try {
+    const giveCategory = (prefs.giveCategory ?? "").trim();
+    const takeCategory = (prefs.takeCategory ?? "").trim();
+    const payCategory = (prefs.payCategory ?? "").trim();
+    const collectCategory = (prefs.collectCategory ?? "").trim();
+    const owedToMeCategory = (prefs.owedToMeCategory || collectCategory || giveCategory).trim();
+    const iOweCategory = (prefs.iOweCategory || payCategory || takeCategory).trim();
     window.localStorage.setItem(
       LIABILITY_CATEGORY_STORAGE_KEY,
       JSON.stringify({
-        owedToMeCategory: prefs.owedToMeCategory.trim(),
-        iOweCategory: prefs.iOweCategory.trim(),
+        giveCategory,
+        takeCategory,
+        payCategory,
+        collectCategory,
+        owedToMeCategory,
+        iOweCategory,
       }),
     );
   } catch {
@@ -246,29 +274,81 @@ export function saveLocalLiabilityCategoryPrefs(prefs: LiabilityCategoryPrefs): 
 }
 
 /**
- * Resolves the default category name for a liability transaction ("credit" = Owed to me, "debit" = I owe).
- * Priority:
- * 1. Explicit user setting from Settings (`prefs`)
- * 2. LocalStorage cached setting
- * 3. Smart auto-match from existing Firefly III categories (e.g. "Loan (Owed to me)")
- * 4. Sensible default ("Loan (Owed to me)" or "Loan")
+ * Determines which of the 4 loan actions applies from direction + action/txType:
+ * - give: lending money out ("Owed to me" / credit + advance / withdrawal)
+ * - take: borrowing money ("I owe" / debit + advance / deposit)
+ * - pay: paying back a loan you owe ("I owe" / debit + repay / withdrawal)
+ * - collect: collecting repayment from someone who owes you ("Owed to me" / credit + repay / deposit)
+ */
+export function resolveLiabilityActionKind(params: {
+  direction?: "credit" | "debit" | string | null;
+  action?: "repay" | "advance" | LiabilityActionKind;
+  txType?: "deposit" | "withdrawal" | string;
+}): LiabilityActionKind {
+  if (
+    params.action === "give" ||
+    params.action === "take" ||
+    params.action === "pay" ||
+    params.action === "collect"
+  ) {
+    return params.action;
+  }
+  const isCredit = params.direction === "credit";
+  if (params.action === "advance") return isCredit ? "give" : "take";
+  if (params.action === "repay") return isCredit ? "collect" : "pay";
+  if (params.txType === "withdrawal") return isCredit ? "give" : "pay";
+  if (params.txType === "deposit") return isCredit ? "collect" : "take";
+  return isCredit ? "collect" : "pay";
+}
+
+/**
+ * Resolves the default category name for a liability transaction across the 4 actions
+ * (`give`, `take`, `pay`, `collect`), with seamless fallback to legacy `owedToMeCategory` / `iOweCategory`.
  */
 export function resolveLiabilityCategory(params: {
   direction?: "credit" | "debit" | string | null;
+  action?: "repay" | "advance" | LiabilityActionKind;
+  txType?: "deposit" | "withdrawal" | string;
   prefs?: Partial<LiabilityCategoryPrefs> | null;
   categories?: Array<Resource<Category>> | string[];
 }): string {
-  const isCredit = params.direction === "credit";
+  const kind = resolveLiabilityActionKind(params);
+  const isCredit = kind === "give" || kind === "collect";
   const local = loadLocalLiabilityCategoryPrefs();
-  const configured = isCredit
-    ? params.prefs?.owedToMeCategory?.trim() || local?.owedToMeCategory?.trim()
-    : params.prefs?.iOweCategory?.trim() || local?.iOweCategory?.trim();
+
+  const pick = (key: "giveCategory" | "takeCategory" | "payCategory" | "collectCategory") =>
+    params.prefs?.[key]?.trim() || local?.[key]?.trim() || "";
+
+  let configured = "";
+  if (kind === "give") {
+    configured = pick("giveCategory") || params.prefs?.owedToMeCategory?.trim() || local?.owedToMeCategory?.trim() || "";
+  } else if (kind === "collect") {
+    configured = pick("collectCategory") || params.prefs?.owedToMeCategory?.trim() || local?.owedToMeCategory?.trim() || "";
+  } else if (kind === "take") {
+    configured = pick("takeCategory") || params.prefs?.iOweCategory?.trim() || local?.iOweCategory?.trim() || "";
+  } else {
+    configured = pick("payCategory") || params.prefs?.iOweCategory?.trim() || local?.iOweCategory?.trim() || "";
+  }
 
   if (configured) return configured;
 
   const names: string[] = (params.categories ?? []).map((c) =>
     typeof c === "string" ? c : c.attributes.name,
   );
+
+  if (kind === "give") {
+    const match = names.find((n) => /\b(lend|give)\b/i.test(n) && /loan|debt/i.test(n));
+    if (match) return match;
+  } else if (kind === "take") {
+    const match = names.find((n) => /\b(borrow|take)\b/i.test(n) && /loan|debt/i.test(n));
+    if (match) return match;
+  } else if (kind === "collect") {
+    const match = names.find((n) => /\b(collect|return|reimburse)\b/i.test(n) && /loan|debt/i.test(n));
+    if (match) return match;
+  } else if (kind === "pay") {
+    const match = names.find((n) => /\b(repay|pay|installment)\b/i.test(n) && /loan|debt/i.test(n));
+    if (match) return match;
+  }
 
   if (isCredit) {
     const exactOwed = names.find((n) => /loan.*owed|owed.*me/i.test(n));
@@ -289,11 +369,11 @@ export function resolveLiabilityCategory(params: {
  *
  * Firefly III Accounting Rules for Liabilities:
  * - "Owed to me" (`liability_direction === "credit"`):
- *   - `action = "repay"` ("They paid me"): `type = "deposit"` (Income), `source_id = liability.id`, `destination_id = asset.id`
- *   - `action = "advance"` ("Lend more"): `type = "withdrawal"` (Expense), `source_id = asset.id`, `destination_id = liability.id`
+ *   - `action = "repay"` ("They paid me" / Collect): `type = "deposit"` (Income), `source_id = liability.id`, `destination_id = asset.id`
+ *   - `action = "advance"` ("Lend more" / Give): `type = "withdrawal"` (Expense), `source_id = asset.id`, `destination_id = liability.id`
  * - "I owe" (`liability_direction !== "credit"`):
- *   - `action = "repay"` ("I'm paying"): `type = "withdrawal"` (Expense), `source_id = asset.id`, `destination_id = liability.id`
- *   - `action = "advance"` ("Borrow more"): `type = "deposit"` (Income), `source_id = liability.id`, `destination_id = asset.id`
+ *   - `action = "repay"` ("I'm paying" / Pay): `type = "withdrawal"` (Expense), `source_id = asset.id`, `destination_id = liability.id`
+ *   - `action = "advance"` ("Borrow more" / Take): `type = "deposit"` (Income), `source_id = liability.id`, `destination_id = asset.id`
  */
 export function buildLiabilityActionHref(params: {
   account: Resource<Account>;
@@ -316,6 +396,8 @@ export function buildLiabilityActionHref(params: {
 
   const category = resolveLiabilityCategory({
     direction: isCredit ? "credit" : "debit",
+    action,
+    txType,
     prefs,
     categories,
   });

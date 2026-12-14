@@ -757,26 +757,116 @@ export const api = {
   deleteWebhook: (id: string) => ff.del(`webhooks/${id}`),
 
   // ---------- Piggy Banks ----------
-  piggyBanks: () => getAll<PiggyBank>("piggy-banks"),
+  piggyBanks: () =>
+    getAll<PiggyBank>("piggy-banks").then((list) => list.map(normalizePiggyBankResource)),
   createPiggyBank: (data: {
     name: string;
     account_id: string;
+    accounts?: PiggyBank["accounts"];
     target_amount: string;
     current_amount?: string;
+    currency_code?: string;
     start_date?: string;
     target_date?: string;
     notes?: string;
-  }) => ff.post<SingleResponse<PiggyBank>>("piggy-banks", data),
+  }) =>
+    ff
+      .post<SingleResponse<PiggyBank>>("piggy-banks", buildPiggyBankPayload(data))
+      .then((res) => ({ ...res, data: normalizePiggyBankResource(res.data) })),
   updatePiggyBank: (
     id: string,
     data: {
       name: string;
       account_id: string;
+      accounts?: PiggyBank["accounts"];
       target_amount: string;
       current_amount?: string;
+      currency_code?: string;
       target_date?: string | null;
       notes?: string | null;
     },
-  ) => ff.put<SingleResponse<PiggyBank>>(`piggy-banks/${id}`, data),
+  ) =>
+    ff
+      .put<SingleResponse<PiggyBank>>(`piggy-banks/${id}`, buildPiggyBankPayload(data))
+      .then((res) => ({ ...res, data: normalizePiggyBankResource(res.data) })),
   deletePiggyBank: (id: string) => ff.del(`piggy-banks/${id}`),
 };
+
+/**
+ * Firefly III v6.2+ moved piggy bank account links from top-level `account_id` / `account_name`
+ * into an `accounts[]` array. Normalize both formats so the UI always sees the linked account.
+ */
+export function normalizePiggyBankResource(r: Resource<PiggyBank>): Resource<PiggyBank> {
+  if (!r?.attributes) return r;
+  const a = r.attributes;
+  const firstAcc = Array.isArray(a.accounts) ? a.accounts[0] : undefined;
+  const resolvedAccountId =
+    (a.account_id ? String(a.account_id) : "") ||
+    (firstAcc?.account_id ? String(firstAcc.account_id) : "") ||
+    (firstAcc?.id ? String(firstAcc.id) : "");
+  const resolvedAccountName =
+    (a.account_name && a.account_name.trim()) ||
+    (firstAcc?.name && firstAcc.name.trim()) ||
+    "";
+  return {
+    ...r,
+    attributes: {
+      ...a,
+      account_id: resolvedAccountId,
+      account_name: resolvedAccountName || undefined,
+    },
+  };
+}
+
+/**
+ * Builds a Firefly III piggy bank POST/PUT payload compatible with both v6.2+ (`accounts[]`
+ * with per-account `account_id` + `current_amount`) and v6.0/v6.1 (top-level `account_id` + `current_amount`).
+ */
+export function buildPiggyBankPayload(data: {
+  name: string;
+  account_id?: string;
+  accounts?: PiggyBank["accounts"];
+  target_amount: string;
+  current_amount?: string;
+  currency_code?: string;
+  start_date?: string;
+  target_date?: string | null;
+  notes?: string | null;
+}): Record<string, unknown> {
+  const primaryId =
+    (data.account_id ? String(data.account_id) : "") ||
+    (data.accounts?.[0]?.account_id ? String(data.accounts[0].account_id) : "") ||
+    (data.accounts?.[0]?.id ? String(data.accounts[0].id) : "");
+  const currentAmt = data.current_amount ?? "0";
+
+  const accountsPayload: Array<{ account_id: string; name?: string; current_amount: string }> =
+    data.accounts && data.accounts.length > 0
+      ? data.accounts
+          .map((acc, idx) => {
+            const aid = String(acc.account_id || acc.id || "");
+            if (!aid) return null;
+            return {
+              account_id: aid,
+              ...(acc.name ? { name: acc.name } : {}),
+              current_amount: idx === 0 ? currentAmt : acc.current_amount ?? "0",
+            };
+          })
+          .filter(
+            (x): x is { account_id: string; name?: string; current_amount: string } => Boolean(x),
+          )
+      : primaryId
+        ? [{ account_id: primaryId, current_amount: currentAmt }]
+        : [];
+
+  return {
+    name: data.name,
+    target_amount: data.target_amount,
+    current_amount: currentAmt,
+    ...(primaryId ? { account_id: primaryId } : {}),
+    ...(accountsPayload.length > 0 ? { accounts: accountsPayload } : {}),
+    ...(data.currency_code ? { currency_code: data.currency_code } : {}),
+    ...(data.start_date !== undefined ? { start_date: data.start_date } : {}),
+    ...(data.target_date !== undefined ? { target_date: data.target_date } : {}),
+    ...(data.notes !== undefined ? { notes: data.notes } : {}),
+  };
+}

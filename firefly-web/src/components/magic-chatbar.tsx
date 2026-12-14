@@ -95,7 +95,7 @@ export function useAiAssistantConfig() {
         enabled: false,
         provider: "disabled",
         endpoint: "",
-        model: "gemini-2.5-flash",
+        model: "gemini-4-hydrogen",
         hasApiKey: false,
         verified: false,
         verifiedAt: null,

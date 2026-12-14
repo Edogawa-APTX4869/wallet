@@ -271,3 +271,52 @@ describe("Forgive lent loan split & liability update payload", () => {
     expect(isLiabilitySettled(makeAccount({ id: "s5", liability_direction: "debit", current_balance: "-100.000" }))).toBe(false);
   });
 });
+
+import { buildLiabilityActionHref, resolveLiabilityActionKind, resolveLiabilityCategory } from "@/lib/liability-actions";
+
+describe("4-way liability category mapping (give, take, pay, collect)", () => {
+  const prefs = {
+    giveCategory: "Loans: Give Loan",
+    takeCategory: "Loans: Take Loan",
+    payCategory: "Loans: Repay Loan",
+    collectCategory: "Loans: Collect Loan",
+    owedToMeCategory: "Loans: Legacy Owed",
+    iOweCategory: "Loans: Legacy Owe",
+  };
+
+  it("maps direction + action/txType to give, take, pay, collect", () => {
+    expect(resolveLiabilityActionKind({ direction: "credit", action: "advance" })).toBe("give");
+    expect(resolveLiabilityActionKind({ direction: "credit", txType: "withdrawal" })).toBe("give");
+    expect(resolveLiabilityActionKind({ direction: "debit", action: "advance" })).toBe("take");
+    expect(resolveLiabilityActionKind({ direction: "debit", txType: "deposit" })).toBe("take");
+    expect(resolveLiabilityActionKind({ direction: "debit", action: "repay" })).toBe("pay");
+    expect(resolveLiabilityActionKind({ direction: "debit", txType: "withdrawal" })).toBe("pay");
+    expect(resolveLiabilityActionKind({ direction: "credit", action: "repay" })).toBe("collect");
+    expect(resolveLiabilityActionKind({ direction: "credit", txType: "deposit" })).toBe("collect");
+  });
+
+  it("resolves distinct categories for give, take, pay, and collect", () => {
+    expect(resolveLiabilityCategory({ action: "give", prefs })).toBe("Loans: Give Loan");
+    expect(resolveLiabilityCategory({ action: "take", prefs })).toBe("Loans: Take Loan");
+    expect(resolveLiabilityCategory({ action: "pay", prefs })).toBe("Loans: Repay Loan");
+    expect(resolveLiabilityCategory({ action: "collect", prefs })).toBe("Loans: Collect Loan");
+  });
+
+  it("falls back to legacy owedToMeCategory / iOweCategory when 4-way keys are unset", () => {
+    const legacy = { owedToMeCategory: "Legacy Owed", iOweCategory: "Legacy Owe" };
+    expect(resolveLiabilityCategory({ action: "give", prefs: legacy })).toBe("Legacy Owed");
+    expect(resolveLiabilityCategory({ action: "collect", prefs: legacy })).toBe("Legacy Owed");
+    expect(resolveLiabilityCategory({ action: "take", prefs: legacy })).toBe("Legacy Owe");
+    expect(resolveLiabilityCategory({ action: "pay", prefs: legacy })).toBe("Legacy Owe");
+  });
+
+  it("prefills the exact category on buildLiabilityActionHref for all 4 actions", () => {
+    const creditAcc = makeAccount({ id: "c1", name: "Ali", liability_direction: "credit", current_balance: "50" });
+    const debitAcc = makeAccount({ id: "d1", name: "Bank", liability_direction: "debit", current_balance: "-100" });
+
+    expect(new URLSearchParams(buildLiabilityActionHref({ account: creditAcc, action: "advance", prefs }).split("?")[1]).get("category")).toBe("Loans: Give Loan");
+    expect(new URLSearchParams(buildLiabilityActionHref({ account: creditAcc, action: "repay", prefs }).split("?")[1]).get("category")).toBe("Loans: Collect Loan");
+    expect(new URLSearchParams(buildLiabilityActionHref({ account: debitAcc, action: "advance", prefs }).split("?")[1]).get("category")).toBe("Loans: Take Loan");
+    expect(new URLSearchParams(buildLiabilityActionHref({ account: debitAcc, action: "repay", prefs }).split("?")[1]).get("category")).toBe("Loans: Repay Loan");
+  });
+});

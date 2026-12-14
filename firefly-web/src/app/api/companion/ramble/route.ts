@@ -15,7 +15,7 @@ import {
   type PiggyContextItem,
   type SmartParseContext,
 } from "@/lib/ai-ramble-parser";
-import { parseWithLlm, verifyLlmConfig } from "@/lib/ai-ramble-client";
+import { DEFAULT_GEMINI_MODEL, normalizeGeminiModel, parseWithLlm, verifyLlmConfig } from "@/lib/ai-ramble-client";
 
 export type {
   AccountContextItem,
@@ -62,10 +62,11 @@ function getLlmConfig(): LlmConfig {
       ? GEMINI_OPENAI_ENDPOINT
       : saved.endpoint ?? envEndpoint;
 
-  const model =
+  const rawModel =
     saved.model ||
     envModel ||
-    (provider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini");
+    (provider === "gemini" ? DEFAULT_GEMINI_MODEL : "gpt-4o-mini");
+  const model = provider === "gemini" ? normalizeGeminiModel(rawModel) : rawModel;
 
   const apiKey = saved.apiKey ?? envKey;
   const verified = Boolean(saved.verified);
@@ -111,9 +112,10 @@ export async function PUT(req: NextRequest) {
     provider === "gemini"
       ? GEMINI_OPENAI_ENDPOINT
       : (body.endpoint ?? prev.endpoint).trim();
-  const model =
+  const rawModel =
     (body.model ?? prev.model).trim() ||
-    (provider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini");
+    (provider === "gemini" ? DEFAULT_GEMINI_MODEL : "gpt-4o-mini");
+  const model = provider === "gemini" ? normalizeGeminiModel(rawModel) : rawModel;
   const apiKey = body.apiKey !== undefined ? body.apiKey.trim() : prev.apiKey;
 
   if (provider === "disabled") {

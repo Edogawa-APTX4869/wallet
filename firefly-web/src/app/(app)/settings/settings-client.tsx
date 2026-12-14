@@ -50,6 +50,7 @@ import {
 } from "@/lib/native-wallet";
 import type { Currency } from "@/lib/firefly/types";
 import type { AiProviderType } from "@/lib/ai-ramble-parser";
+import { DEFAULT_GEMINI_MODEL, GEMINI_MODEL_OPTIONS, normalizeGeminiModel } from "@/lib/ai-ramble-client";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import {
   resolveLiabilityCategory,
@@ -187,8 +188,11 @@ export function SettingsClient() {
     staleTime: 60_000,
   });
 
-  const [owedToMeCatDraft, setOwedToMeCatDraft] = useState<string | null>(null);
-  const [iOweCatDraft, setIOweCatDraft] = useState<string | null>(null);
+  const [giveCatDraft, setGiveCatDraft] = useState<string | null>(null);
+  const [takeCatDraft, setTakeCatDraft] = useState<string | null>(null);
+  const [payCatDraft, setPayCatDraft] = useState<string | null>(null);
+  const [collectCatDraft, setCollectCatDraft] = useState<string | null>(null);
+  const [activeLoanCatField, setActiveLoanCatField] = useState<"give" | "take" | "pay" | "collect">("give");
   const [newLoanCatName, setNewLoanCatName] = useState("");
   const [linkCatDraft, setLinkCatDraft] = useState("");
   const [linkBudgetDraft, setLinkBudgetDraft] = useState("");
@@ -219,21 +223,59 @@ export function SettingsClient() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
-  const effectiveOwedToMeCat =
-    owedToMeCatDraft ??
+  const effectiveGiveCat =
+    giveCatDraft ??
     resolveLiabilityCategory({
-      direction: "credit",
+      action: "give",
       prefs: dashboardPrefsQ.data?.liabilityCategories,
       categories: categoriesQ.data,
     });
 
-  const effectiveIOweCat =
-    iOweCatDraft ??
+  const effectiveTakeCat =
+    takeCatDraft ??
     resolveLiabilityCategory({
-      direction: "debit",
+      action: "take",
       prefs: dashboardPrefsQ.data?.liabilityCategories,
       categories: categoriesQ.data,
     });
+
+  const effectivePayCat =
+    payCatDraft ??
+    resolveLiabilityCategory({
+      action: "pay",
+      prefs: dashboardPrefsQ.data?.liabilityCategories,
+      categories: categoriesQ.data,
+    });
+
+  const effectiveCollectCat =
+    collectCatDraft ??
+    resolveLiabilityCategory({
+      action: "collect",
+      prefs: dashboardPrefsQ.data?.liabilityCategories,
+      categories: categoriesQ.data,
+    });
+
+  const buildNextLiabilityPrefs = (): LiabilityCategoryPrefs => {
+    const giveCategory = effectiveGiveCat.trim() || "Loan (Owed to me)";
+    const takeCategory = effectiveTakeCat.trim() || "Loan";
+    const payCategory = effectivePayCat.trim() || "Loan";
+    const collectCategory = effectiveCollectCat.trim() || "Loan (Owed to me)";
+    return {
+      giveCategory,
+      takeCategory,
+      payCategory,
+      collectCategory,
+      owedToMeCategory: collectCategory || giveCategory,
+      iOweCategory: payCategory || takeCategory,
+    };
+  };
+
+  const setActiveLoanCatValue = (name: string) => {
+    if (activeLoanCatField === "give") setGiveCatDraft(name);
+    else if (activeLoanCatField === "take") setTakeCatDraft(name);
+    else if (activeLoanCatField === "pay") setPayCatDraft(name);
+    else setCollectCatDraft(name);
+  };
 
   const saveLiabilityCatsMut = useMutation({
     mutationFn: async (nextPrefs: LiabilityCategoryPrefs) => {
@@ -250,8 +292,10 @@ export function SettingsClient() {
       return nextPrefs;
     },
     onSuccess: (saved) => {
-      setOwedToMeCatDraft(saved.owedToMeCategory);
-      setIOweCatDraft(saved.iOweCategory);
+      setGiveCatDraft(saved.giveCategory ?? saved.owedToMeCategory);
+      setTakeCatDraft(saved.takeCategory ?? saved.iOweCategory);
+      setPayCatDraft(saved.payCategory ?? saved.iOweCategory);
+      setCollectCatDraft(saved.collectCategory ?? saved.owedToMeCategory);
       qc.invalidateQueries({ queryKey: ["dashboard-prefs"] });
       toast("Liability category mapping saved");
     },
@@ -267,8 +311,7 @@ export function SettingsClient() {
     onSuccess: (res) => {
       const createdName = res.data.attributes.name;
       setNewLoanCatName("");
-      setOwedToMeCatDraft((prev) => prev || createdName);
-      setIOweCatDraft((prev) => prev || createdName);
+      setActiveLoanCatValue(createdName);
       qc.invalidateQueries({ queryKey: ["categories-list"] });
       qc.invalidateQueries({ queryKey: ["categories"] });
       toast(`Category "${createdName}" created`);
@@ -512,7 +555,7 @@ export function SettingsClient() {
         enabled: false,
         provider: "disabled" as AiProviderType,
         endpoint: "",
-        model: "gemini-2.5-flash",
+        model: DEFAULT_GEMINI_MODEL,
         hasApiKey: false,
         verified: false,
         verifiedAt: null as string | null,
@@ -539,7 +582,7 @@ export function SettingsClient() {
           model:
             llmModel ||
             llmConfigQ.data?.model ||
-            (activeProvider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini"),
+            (activeProvider === "gemini" ? DEFAULT_GEMINI_MODEL : "gpt-4o-mini"),
           ...(llmKey ? { apiKey: llmKey } : {}),
         },
       });
@@ -813,90 +856,109 @@ export function SettingsClient() {
           <div>
             <h2 className="font-semibold">Liability & Loan Categories</h2>
             <p className="text-xs text-muted">
-              Connect your Firefly III categories to fast-access debt and loan actions (&ldquo;They paid me&rdquo;, &ldquo;I&apos;m paying&rdquo;, &ldquo;+ Lend&rdquo;, &ldquo;+ Borrow&rdquo;) so every repayment or loan transaction is prefilled with the proper category.
+              Connect your Firefly III categories to each loan action (&ldquo;Give / Lend&rdquo;, &ldquo;Take / Borrow&rdquo;, &ldquo;Pay / Repay&rdquo;, and &ldquo;Collect&rdquo;) so every loan or repayment is prefilled with the exact category.
             </p>
           </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field
-            label="Category for “Owed to me” (They paid me / Lend)"
-            hint="Used when collecting repayments from someone who owes you, or lending money out."
-          >
-            {(id) => (
-              <>
-                <Input
-                  id={id}
-                  list={`${id}-list`}
-                  value={effectiveOwedToMeCat}
-                  onChange={(e) => setOwedToMeCatDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing && !saveLiabilityCatsMut.isPending) {
-                      e.preventDefault();
-                      saveLiabilityCatsMut.mutate({
-                        owedToMeCategory: effectiveOwedToMeCat.trim() || "Loan (Owed to me)",
-                        iOweCategory: effectiveIOweCat.trim() || "Loan",
-                      });
-                    }
-                  }}
-                  placeholder="e.g. Loan (Owed to me)"
-                />
-                <datalist id={`${id}-list`}>
-                  {(categoriesQ.data ?? []).map((c) => (
-                    <option key={c.id} value={c.attributes.name} />
-                  ))}
-                </datalist>
-              </>
-            )}
-          </Field>
-
-          <Field
-            label="Category for “I owe” (I'm paying / Borrow)"
-            hint="Used when paying off a loan/debt you owe, or recording a borrowed amount."
-          >
-            {(id) => (
-              <>
-                <Input
-                  id={id}
-                  list={`${id}-list`}
-                  value={effectiveIOweCat}
-                  onChange={(e) => setIOweCatDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing && !saveLiabilityCatsMut.isPending) {
-                      e.preventDefault();
-                      saveLiabilityCatsMut.mutate({
-                        owedToMeCategory: effectiveOwedToMeCat.trim() || "Loan (Owed to me)",
-                        iOweCategory: effectiveIOweCat.trim() || "Loan",
-                      });
-                    }
-                  }}
-                  placeholder="e.g. Loan (Owed to me) or Debt Payment"
-                />
-                <datalist id={`${id}-list`}>
-                  {(categoriesQ.data ?? []).map((c) => (
-                    <option key={c.id} value={c.attributes.name} />
-                  ))}
-                </datalist>
-              </>
-            )}
-          </Field>
+          {(
+            [
+              {
+                key: "give",
+                label: "Give / Lend (+ Lend)",
+                hint: "Used when lending money out to someone (Owed to me).",
+                value: effectiveGiveCat,
+                onChange: setGiveCatDraft,
+                placeholder: "e.g. Loans: Give Loan",
+              },
+              {
+                key: "take",
+                label: "Take / Borrow (+ Borrow)",
+                hint: "Used when borrowing money from someone (I owe).",
+                value: effectiveTakeCat,
+                onChange: setTakeCatDraft,
+                placeholder: "e.g. Loans: Take Loan",
+              },
+              {
+                key: "pay",
+                label: "Pay / Repay (I'm paying)",
+                hint: "Used when paying back a loan or debt you owe.",
+                value: effectivePayCat,
+                onChange: setPayCatDraft,
+                placeholder: "e.g. Loans: Repay Loan",
+              },
+              {
+                key: "collect",
+                label: "Collect (They paid me)",
+                hint: "Used when collecting a repayment from someone who owes you.",
+                value: effectiveCollectCat,
+                onChange: setCollectCatDraft,
+                placeholder: "e.g. Loans: Collect Loan",
+              },
+            ] as const
+          ).map((item) => (
+            <Field key={item.key} label={item.label} hint={item.hint}>
+              {(id) => (
+                <>
+                  <Input
+                    id={id}
+                    list={`${id}-list`}
+                    value={item.value}
+                    onFocus={() => setActiveLoanCatField(item.key)}
+                    onChange={(e) => item.onChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing && !saveLiabilityCatsMut.isPending) {
+                        e.preventDefault();
+                        saveLiabilityCatsMut.mutate(buildNextLiabilityPrefs());
+                      }
+                    }}
+                    placeholder={item.placeholder}
+                    className={cn(activeLoanCatField === item.key && "border-primary/60")}
+                  />
+                  <datalist id={`${id}-list`}>
+                    {(categoriesQ.data ?? []).map((c) => (
+                      <option key={c.id} value={c.attributes.name} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </Field>
+          ))}
         </div>
 
         {(categoriesQ.data?.length ?? 0) > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted">Quick pick from existing categories:</span>
+            <span className="text-muted">
+              Quick pick for{" "}
+              <strong className="text-fg">
+                {activeLoanCatField === "give"
+                  ? "Give / Lend"
+                  : activeLoanCatField === "take"
+                    ? "Take / Borrow"
+                    : activeLoanCatField === "pay"
+                      ? "Pay / Repay"
+                      : "Collect"}
+              </strong>
+              :
+            </span>
             {(categoriesQ.data ?? []).slice(0, 12).map((c) => {
               const name = c.attributes.name;
-              const isSelected = effectiveOwedToMeCat === name || effectiveIOweCat === name;
+              const activeValue =
+                activeLoanCatField === "give"
+                  ? effectiveGiveCat
+                  : activeLoanCatField === "take"
+                    ? effectiveTakeCat
+                    : activeLoanCatField === "pay"
+                      ? effectivePayCat
+                      : effectiveCollectCat;
+              const isSelected = activeValue === name;
               return (
                 <button
                   key={c.id}
                   type="button"
                   data-compact-control="true"
-                  onClick={() => {
-                    setOwedToMeCatDraft(name);
-                    setIOweCatDraft(name);
-                  }}
+                  onClick={() => setActiveLoanCatValue(name)}
                   className={cn(
                     "rounded-full border px-2.5 py-1 text-xs font-medium transition",
                     isSelected
@@ -947,12 +1009,7 @@ export function SettingsClient() {
             type="button"
             size="sm"
             loading={saveLiabilityCatsMut.isPending}
-            onClick={() =>
-              saveLiabilityCatsMut.mutate({
-                owedToMeCategory: effectiveOwedToMeCat.trim() || "Loan (Owed to me)",
-                iOweCategory: effectiveIOweCat.trim() || "Loan",
-              })
-            }
+            onClick={() => saveLiabilityCatsMut.mutate(buildNextLiabilityPrefs())}
             className="h-9 min-h-0 px-4 text-xs"
           >
             <Check className="size-3.5" aria-hidden /> Save category mapping
@@ -1663,7 +1720,7 @@ export function SettingsClient() {
                 onChange={(e) => {
                   const next = e.target.value as AiProviderType;
                   setLlmProvider(next);
-                  if (next === "gemini") setLlmModel("gemini-2.5-flash");
+                  if (next === "gemini") setLlmModel(DEFAULT_GEMINI_MODEL);
                   else if (next === "openai-compatible") setLlmModel("gpt-4o-mini");
                 }}
               >
@@ -1681,12 +1738,14 @@ export function SettingsClient() {
                 {(id) => (
                   <Select
                     id={id}
-                    value={llmModel || llmConfigQ.data?.model || "gemini-2.5-flash"}
+                    value={normalizeGeminiModel(llmModel || llmConfigQ.data?.model)}
                     onChange={(e) => setLlmModel(e.target.value)}
                   >
-                    <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                    <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                    <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                    {GEMINI_MODEL_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </Select>
                 )}
               </Field>

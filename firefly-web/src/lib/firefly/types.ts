@@ -387,10 +387,18 @@ export interface Webhook {
   url: string;
 }
 
+export interface PiggyBankAccount {
+  id?: string;
+  account_id?: string;
+  name?: string;
+  current_amount?: string;
+}
+
 export interface PiggyBank {
   name: string;
   account_id: string;
   account_name?: string;
+  accounts?: PiggyBankAccount[];
   currency_id?: string;
   currency_code: string;
   currency_symbol?: string;

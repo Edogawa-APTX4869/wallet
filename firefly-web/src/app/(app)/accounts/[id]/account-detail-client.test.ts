@@ -446,3 +446,75 @@ describe("computeAccountRunningBalances & filterAndSummarizeAccountTransactions"
     expect(summary!.primarySplit.source_id).toBe("25");
   });
 });
+
+describe("Liability / expense / revenue account ledger perspective", () => {
+  const dadGroups = [
+    {
+      id: "g-lend",
+      type: "transactions",
+      attributes: {
+        transactions: [
+          {
+            type: "withdrawal",
+            date: "2026-12-01T12:00:00+03:00",
+            amount: "70.000",
+            currency_code: "BHD",
+            currency_decimal_places: 3,
+            description: "Loan to Dad",
+            source_id: "asset-bank",
+            source_name: "ila White",
+            destination_id: "liab-dad",
+            destination_name: "Dad",
+          },
+        ],
+      },
+    },
+    {
+      id: "g-repay",
+      type: "transactions",
+      attributes: {
+        transactions: [
+          {
+            type: "deposit",
+            date: "2026-12-12T12:00:00+03:00",
+            amount: "70.000",
+            currency_code: "BHD",
+            currency_decimal_places: 3,
+            description: "Collect Loan - Dad",
+            source_id: "liab-dad",
+            source_name: "Dad",
+            destination_id: "asset-bank",
+            destination_name: "ila White",
+          },
+        ],
+      },
+    },
+  ] as unknown as Resource<TransactionGroup>[];
+
+  it("includes both lend (withdrawal to liability) and collect (deposit from liability) in 30d KPI and ledger", () => {
+    const kpi = computeAccount30dKpi(dadGroups, "liab-dad");
+    expect(kpi.inflow.toString()).toBe("70");
+    expect(kpi.outflow.toString()).toBe("70");
+    expect(kpi.netChange.toString()).toBe("0");
+    expect(kpi.count).toBe(2);
+
+    const summary = filterAndSummarizeAccountTransactions({
+      groups: dadGroups,
+      accountId: "liab-dad",
+      accountCurrencyCode: "BHD",
+      filters: EMPTY_ACCOUNT_TX_FILTERS,
+      todayIso: "2026-12-14",
+    });
+    expect(summary.totalCount).toBe(2);
+    expect(summary.inflowSum.toString()).toBe("70");
+    expect(summary.outflowSum.toString()).toBe("70");
+    expect(summary.netSum.toString()).toBe("0");
+
+    const lendRow = resolveAccountPerspectiveSplitSummary(dadGroups[0], "liab-dad", "BHD", 3);
+    const repayRow = resolveAccountPerspectiveSplitSummary(dadGroups[1], "liab-dad", "BHD", 3);
+    expect(lendRow?.shownAmount).toBe(70);
+    expect(lendRow?.sign).toBe(1);
+    expect(repayRow?.shownAmount).toBe(70);
+    expect(repayRow?.sign).toBe(-1);
+  });
+});

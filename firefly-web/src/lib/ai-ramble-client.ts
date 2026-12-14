@@ -17,19 +17,41 @@ export interface LlmConfigLike {
 }
 type LlmConfig = LlmConfigLike;
 
+export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+
+export const GEMINI_MODEL_OPTIONS = [
+  { value: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Latest · Default)" },
+  { value: "gemini-4-neon", label: "Gemini 4 Neon (Balanced Frontier)" },
+  { value: "gemini-4-carbon", label: "Gemini 4 Carbon (Deep Reasoning)" },
+  { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+  { value: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
+] as const;
+
+const LEGACY_GEMINI_MODELS = new Set(["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]);
+
+/** Upgrades retired Gemini 2.x model IDs to Gemini 4 Hydrogen automatically. */
+export function normalizeGeminiModel(model?: string | null): string {
+  const trimmed = (model ?? "").trim();
+  if (!trimmed || LEGACY_GEMINI_MODELS.has(trimmed)) return DEFAULT_GEMINI_MODEL;
+  return trimmed;
+}
+
 export async function verifyLlmConfig(cfg: LlmConfig): Promise<void> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+  const isGemini4 = cfg.model.startsWith("gemini-4");
+
+  const payload: Record<string, unknown> = {
+    model: cfg.model,
+    max_tokens: isGemini4 ? 256 : 25,
+    messages: [{ role: "user", content: 'Reply with {"ok":true}' }],
+  };
+  if (!isGemini4) payload.temperature = 0;
 
   const res = await fetch(cfg.endpoint, {
     method: "POST",
     headers,
-    body: JSON.stringify({
-      model: cfg.model,
-      max_tokens: 25,
-      temperature: 0,
-      messages: [{ role: "user", content: 'Reply with {"ok":true}' }],
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
@@ -92,19 +114,22 @@ Each item in "transactions" supports ALL system actions:
         ]
       : ctx.text;
 
+  const isGemini4 = cfg.model.startsWith("gemini-4");
+  const reqBody: Record<string, unknown> = {
+    model: cfg.model,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: prompt },
+      ...(ctx.history ?? []).slice(-6).map((h) => ({ role: h.role, content: h.text })),
+      { role: "user", content: userContent },
+    ],
+  };
+  if (!isGemini4) reqBody.temperature = 0.1;
+
   const res = await fetch(cfg.endpoint, {
     method: "POST",
     headers,
-    body: JSON.stringify({
-      model: cfg.model,
-      temperature: 0.1,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: prompt },
-        ...(ctx.history ?? []).slice(-6).map((h) => ({ role: h.role, content: h.text })),
-        { role: "user", content: userContent },
-      ],
-    }),
+    body: JSON.stringify(reqBody),
   });
 
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
