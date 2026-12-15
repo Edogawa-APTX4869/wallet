@@ -483,3 +483,327 @@ export function applyAccountDisplayOptions(
     });
   });
 }
+
+export function isLiabilityTypeName(type: string | null | undefined): boolean {
+  if (!type) return false;
+  return LIABILITY_ACCOUNT_TYPES.has(String(type).toLowerCase().trim());
+}
+
+export type AccountPerspectiveMode =
+  | "asset"
+  | "liability-credit"
+  | "liability-debit"
+  | "expense"
+  | "revenue";
+
+export type SemanticTone = "success" | "danger" | "warning" | "primary" | "neutral";
+
+export type AccountFlowOptionValue = "" | "withdrawal" | "deposit" | "transfer" | "in" | "out";
+
+export interface AccountDetailLabels {
+  mode: AccountPerspectiveMode;
+  isLiability: boolean;
+  /** True when a negative balance delta / % change represents favorable progress (e.g. collecting an "Owed to me" loan). */
+  negativeDeltaIsFavorable: boolean;
+  kpiInflowTitle: string;
+  kpiInflowSubtitle: string;
+  kpiInflowTone: SemanticTone;
+  kpiInflowIcon: "down-left" | "up-right";
+  kpiOutflowTitle: string;
+  kpiOutflowSubtitle: string;
+  kpiOutflowTone: SemanticTone;
+  kpiOutflowIcon: "down-left" | "up-right";
+  kpiNetTitle: string;
+  kpiNetSubtitle: string;
+  kpiCountTitle: string;
+  kpiCountSubtitle: string;
+  sumInTitle: string;
+  sumInSingular: string;
+  sumInPlural: string;
+  sumInTone: SemanticTone;
+  sumInIcon: "down-left" | "up-right";
+  sumOutTitle: string;
+  sumOutSingular: string;
+  sumOutPlural: string;
+  sumOutTone: SemanticTone;
+  sumOutIcon: "down-left" | "up-right";
+  /** Non-null on liability accounts: replaces "Expenses Only" with Collection / Payoff Progress. */
+  progressTitle: string | null;
+  sumNetTitle: string;
+  topSpendLabel: string;
+  flowOptions: Array<{ value: AccountFlowOptionValue; label: string }>;
+  flowBadgeLabels: Record<Exclude<AccountFlowOptionValue, "">, string>;
+}
+
+/**
+ * Returns account-perspective labels, semantic tones, and filter options for the Account Detail page.
+ * Asset accounts keep standard inflow/outflow wording; liabilities, merchants, and payers get
+ * intuitive terminology that matches double-entry direction.
+ */
+export function getAccountDetailLabels(
+  account: Resource<Account> | null | undefined,
+): AccountDetailLabels {
+  if (account && isLiabilityAccount(account)) {
+    const isCredit = account.attributes.liability_direction === "credit";
+    if (isCredit) {
+      return {
+        mode: "liability-credit",
+        isLiability: true,
+        negativeDeltaIsFavorable: true,
+        kpiInflowTitle: "30D Lent",
+        kpiInflowSubtitle: "Money lent out (30d)",
+        kpiInflowTone: "warning",
+        kpiInflowIcon: "up-right",
+        kpiOutflowTitle: "30D Collected",
+        kpiOutflowSubtitle: "Repayments received (30d)",
+        kpiOutflowTone: "success",
+        kpiOutflowIcon: "down-left",
+        kpiNetTitle: "30D Owed Change",
+        kpiNetSubtitle: "Lent vs collected",
+        kpiCountTitle: "30D Activity",
+        kpiCountSubtitle: "Loan entries in 30 days",
+        sumInTitle: "Total Lent",
+        sumInSingular: "loan",
+        sumInPlural: "loans",
+        sumInTone: "warning",
+        sumInIcon: "up-right",
+        sumOutTitle: "Total Collected",
+        sumOutSingular: "collection",
+        sumOutPlural: "collections",
+        sumOutTone: "success",
+        sumOutIcon: "down-left",
+        progressTitle: "Collection Progress",
+        sumNetTitle: "Remaining Owed",
+        topSpendLabel: "Top activity:",
+        flowOptions: [
+          { value: "", label: "All entries" },
+          { value: "in", label: "Lent / Given (+)" },
+          { value: "out", label: "Collected / Repaid (-)" },
+        ],
+        flowBadgeLabels: {
+          withdrawal: "Lent / Given",
+          deposit: "Collected / Repaid",
+          transfer: "Transfers",
+          in: "Lent / Given (+)",
+          out: "Collected / Repaid (-)",
+        },
+      };
+    }
+
+    return {
+      mode: "liability-debit",
+      isLiability: true,
+      negativeDeltaIsFavorable: false,
+      kpiInflowTitle: "30D Paid Back",
+      kpiInflowSubtitle: "Repayments made (30d)",
+      kpiInflowTone: "success",
+      kpiInflowIcon: "down-left",
+      kpiOutflowTitle: "30D Borrowed",
+      kpiOutflowSubtitle: "New borrowing (30d)",
+      kpiOutflowTone: "danger",
+      kpiOutflowIcon: "up-right",
+      kpiNetTitle: "30D Debt Change",
+      kpiNetSubtitle: "Paid back vs borrowed",
+      kpiCountTitle: "30D Activity",
+      kpiCountSubtitle: "Loan entries in 30 days",
+      sumInTitle: "Total Paid Back",
+      sumInSingular: "payment",
+      sumInPlural: "payments",
+      sumInTone: "success",
+      sumInIcon: "down-left",
+      sumOutTitle: "Total Borrowed",
+      sumOutSingular: "borrowing",
+      sumOutPlural: "borrowings",
+      sumOutTone: "danger",
+      sumOutIcon: "up-right",
+      progressTitle: "Payoff Progress",
+      sumNetTitle: "Remaining Debt",
+      topSpendLabel: "Top activity:",
+      flowOptions: [
+        { value: "", label: "All entries" },
+        { value: "in", label: "Paid back (+)" },
+        { value: "out", label: "Borrowed (-)" },
+      ],
+      flowBadgeLabels: {
+        withdrawal: "Paid back",
+        deposit: "Borrowed",
+        transfer: "Transfers",
+        in: "Paid back (+)",
+        out: "Borrowed (-)",
+      },
+    };
+  }
+
+  const accType = String(account?.attributes.type || "").toLowerCase().trim();
+
+  if (accType === "expense") {
+    return {
+      mode: "expense",
+      isLiability: false,
+      negativeDeltaIsFavorable: true,
+      kpiInflowTitle: "30D Spent",
+      kpiInflowSubtitle: "Paid to merchant (30d)",
+      kpiInflowTone: "danger",
+      kpiInflowIcon: "up-right",
+      kpiOutflowTitle: "30D Refunds",
+      kpiOutflowSubtitle: "Refunded by merchant (30d)",
+      kpiOutflowTone: "success",
+      kpiOutflowIcon: "down-left",
+      kpiNetTitle: "Net 30D Spend",
+      kpiNetSubtitle: "Spent vs refunds",
+      kpiCountTitle: "30D Transactions",
+      kpiCountSubtitle: "Total entries in 30 days",
+      sumInTitle: "Total Spent",
+      sumInSingular: "purchase",
+      sumInPlural: "purchases",
+      sumInTone: "danger",
+      sumInIcon: "up-right",
+      sumOutTitle: "Total Refunds",
+      sumOutSingular: "refund",
+      sumOutPlural: "refunds",
+      sumOutTone: "success",
+      sumOutIcon: "down-left",
+      progressTitle: null,
+      sumNetTitle: "Net Spent (Σ)",
+      topSpendLabel: "Top spend:",
+      flowOptions: [
+        { value: "", label: "All types" },
+        { value: "in", label: "Spent (+)" },
+        { value: "out", label: "Refunds (-)" },
+      ],
+      flowBadgeLabels: {
+        withdrawal: "Spent",
+        deposit: "Refunds",
+        transfer: "Transfers",
+        in: "Spent (+)",
+        out: "Refunds (-)",
+      },
+    };
+  }
+
+  if (accType === "revenue") {
+    return {
+      mode: "revenue",
+      isLiability: false,
+      negativeDeltaIsFavorable: true,
+      kpiInflowTitle: "30D Returned",
+      kpiInflowSubtitle: "Sent back to payer (30d)",
+      kpiInflowTone: "danger",
+      kpiInflowIcon: "up-right",
+      kpiOutflowTitle: "30D Received",
+      kpiOutflowSubtitle: "Income from payer (30d)",
+      kpiOutflowTone: "success",
+      kpiOutflowIcon: "down-left",
+      kpiNetTitle: "Net 30D Flow",
+      kpiNetSubtitle: "Returned vs received",
+      kpiCountTitle: "30D Transactions",
+      kpiCountSubtitle: "Total entries in 30 days",
+      sumInTitle: "Total Returned",
+      sumInSingular: "return",
+      sumInPlural: "returns",
+      sumInTone: "danger",
+      sumInIcon: "up-right",
+      sumOutTitle: "Total Received",
+      sumOutSingular: "receipt",
+      sumOutPlural: "receipts",
+      sumOutTone: "success",
+      sumOutIcon: "down-left",
+      progressTitle: null,
+      sumNetTitle: "Net Sum (Σ)",
+      topSpendLabel: "Top activity:",
+      flowOptions: [
+        { value: "", label: "All types" },
+        { value: "out", label: "Received (-)" },
+        { value: "in", label: "Returned (+)" },
+      ],
+      flowBadgeLabels: {
+        withdrawal: "Returned",
+        deposit: "Received",
+        transfer: "Transfers",
+        in: "Returned (+)",
+        out: "Received (-)",
+      },
+    };
+  }
+
+  return {
+    mode: "asset",
+    isLiability: false,
+    negativeDeltaIsFavorable: false,
+    kpiInflowTitle: "30D Inflow",
+    kpiInflowSubtitle: "Total received (30d)",
+    kpiInflowTone: "success",
+    kpiInflowIcon: "down-left",
+    kpiOutflowTitle: "30D Outflow",
+    kpiOutflowSubtitle: "Total spent (30d)",
+    kpiOutflowTone: "danger",
+    kpiOutflowIcon: "up-right",
+    kpiNetTitle: "Net 30D Change",
+    kpiNetSubtitle: "Inflow vs outflow",
+    kpiCountTitle: "30D Transactions",
+    kpiCountSubtitle: "Total entries in 30 days",
+    sumInTitle: "Sum Inflow",
+    sumInSingular: "inflow",
+    sumInPlural: "inflows",
+    sumInTone: "success",
+    sumInIcon: "down-left",
+    sumOutTitle: "Sum Outflow",
+    sumOutSingular: "outflow",
+    sumOutPlural: "outflows",
+    sumOutTone: "danger",
+    sumOutIcon: "up-right",
+    progressTitle: null,
+    sumNetTitle: "Net Sum (Σ)",
+    topSpendLabel: "Top spend:",
+    flowOptions: [
+      { value: "", label: "All types" },
+      { value: "withdrawal", label: "Expenses only" },
+      { value: "deposit", label: "Income only" },
+      { value: "transfer", label: "Transfers only" },
+      { value: "in", label: "All inflows (+)" },
+      { value: "out", label: "All outflows (-)" },
+    ],
+    flowBadgeLabels: {
+      withdrawal: "Expenses",
+      deposit: "Income",
+      transfer: "Transfers",
+      in: "All inflows (+)",
+      out: "All outflows (-)",
+    },
+  };
+}
+
+/**
+ * Computes collection / payoff progress (0–100%) and remaining principal for a liability account.
+ */
+export function computeLiabilityProgress(params: {
+  account: Resource<Account> | null | undefined;
+  inflowSum: Decimal;
+  outflowSum: Decimal;
+}): { pct: number; settledAmount: Decimal; principalAmount: Decimal; remainingAmount: Decimal } {
+  const { account, inflowSum, outflowSum } = params;
+  const remaining = getLiabilityRemainingAmount(account);
+  const isCredit = account?.attributes.liability_direction === "credit";
+
+  // Credit ("Owed to me"): inflowSum = lent, outflowSum = collected
+  // Debit ("I owe"): inflowSum = paid back, outflowSum = borrowed
+  const settled = isCredit ? outflowSum.abs() : inflowSum.abs();
+  const advanced = isCredit ? inflowSum.abs() : outflowSum.abs();
+  const inferredTotal = remaining.plus(settled);
+  const principal = advanced.gt(inferredTotal) ? advanced : inferredTotal;
+
+  let pct = 0;
+  if (principal.gt(0)) {
+    pct = Math.max(0, Math.min(100, Math.round(settled.div(principal).mul(100).toNumber())));
+  } else if (remaining.lte(0)) {
+    pct = 100;
+  }
+
+  return {
+    pct,
+    settledAmount: settled,
+    principalAmount: principal,
+    remainingAmount: remaining,
+  };
+}
+

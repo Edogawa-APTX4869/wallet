@@ -11,6 +11,7 @@ import { accountHref, budgetHref } from "@/lib/native-wallet";
 import { computeSwipeAction, type SwipeAction } from "@/lib/swipe-row";
 import { triggerNativeHaptic } from "@/components/capacitor-bridge";
 import { Badge, Money } from "@/components/ui";
+import { isLiabilityTypeName } from "@/lib/liability-actions";
 
 export function signFor(split: TransactionSplit, perspectiveAccountId?: string): 1 | -1 | 0 {
   if (split.type === "withdrawal") return -1;
@@ -234,6 +235,8 @@ export interface RunningBalanceDisplay {
 export function TransactionRow({
   group,
   perspectiveAccountId,
+  perspectiveAccountType,
+  perspectiveLiabilityDirection,
   accountCurrencyCode,
   accountDecimals,
   runningBalance,
@@ -247,6 +250,8 @@ export function TransactionRow({
 }: {
   group: Resource<TransactionGroup>;
   perspectiveAccountId?: string;
+  perspectiveAccountType?: string | null;
+  perspectiveLiabilityDirection?: string | null;
   accountCurrencyCode?: string | null;
   accountDecimals?: number | null;
   runningBalance?: RunningBalanceDisplay | null;
@@ -376,6 +381,48 @@ export function TransactionRow({
   const iconColor = catMeta?.color || inferredCat?.color;
   const Icon = (iconName && ICON_CATALOG[iconName]) || DefaultIcon;
 
+  const isForgiven = splits.some((s) => (s.tags ?? []).some((t) => t.toLowerCase() === "loan-forgiven"));
+  const isLiabilityPerspective = Boolean(perspectiveAccountId) && isLiabilityTypeName(perspectiveAccountType);
+  const isSpecialType = first.type === "opening balance" || first.type === "reconciliation";
+
+  let loanBadge: { label: string; tone: "success" | "warning" | "danger" } | null = null;
+  let amountToneClass: string;
+  if (isLiabilityPerspective && sign !== 0) {
+    const isCredit = perspectiveLiabilityDirection === "credit";
+    if (isForgiven) {
+      amountToneClass = "text-warning";
+    } else if (isCredit) {
+      if (sign < 0) {
+        amountToneClass = "text-success";
+        if (!isSpecialType) loanBadge = { label: "Collected", tone: "success" };
+      } else {
+        amountToneClass = "text-warning";
+        if (!isSpecialType) loanBadge = { label: "Lent", tone: "warning" };
+      }
+    } else if (sign > 0) {
+      amountToneClass = "text-success";
+      if (!isSpecialType) loanBadge = { label: "Paid", tone: "success" };
+    } else {
+      amountToneClass = "text-danger";
+      if (!isSpecialType) loanBadge = { label: "Borrowed", tone: "danger" };
+    }
+  } else {
+    amountToneClass = sign > 0 ? "text-success" : sign < 0 ? "text-danger" : "text-fg";
+  }
+
+  const defaultIconToneClass =
+    isLiabilityPerspective && sign !== 0
+      ? amountToneClass === "text-success"
+        ? "bg-success-soft text-success"
+        : amountToneClass === "text-warning"
+          ? "bg-warning-soft text-warning"
+          : "bg-danger-soft text-danger"
+      : first.type === "withdrawal" || sign < 0
+        ? "bg-danger-soft text-danger"
+        : first.type === "deposit" || sign > 0
+          ? "bg-success-soft text-success"
+          : "bg-primary-soft text-primary";
+
   return (
     <li
       onTouchStart={handleTouchStart}
@@ -436,9 +483,7 @@ export function TransactionRow({
         style={iconColor ? { backgroundColor: `${iconColor}22`, color: iconColor } : undefined}
         className={cn(
           "flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-xl",
-          !iconColor && (first.type === "withdrawal" || sign < 0) && "bg-danger-soft text-danger",
-          !iconColor && (first.type === "deposit" || sign > 0) && "bg-success-soft text-success",
-          !iconColor && first.type !== "withdrawal" && first.type !== "deposit" && sign === 0 && "bg-primary-soft text-primary",
+          !iconColor && defaultIconToneClass,
         )}
       >
         <Icon className="size-3.5 sm:size-4" aria-hidden />
@@ -465,8 +510,11 @@ export function TransactionRow({
           {first.type === "opening balance" && (
             <Badge tone="neutral" className="ml-1.5 text-[10px] sm:text-xs">Opening balance</Badge>
           )}
-          {splits.some((s) => (s.tags ?? []).some((t) => t.toLowerCase() === "loan-forgiven")) && (
+          {isForgiven && (
             <Badge tone="warning" className="ml-1.5 text-[10px] sm:text-xs">Forgiven</Badge>
+          )}
+          {loanBadge && (
+            <Badge tone={loanBadge.tone} className="ml-1.5 text-[10px] sm:text-xs">{loanBadge.label}</Badge>
           )}
           {isOfflinePending && (
             <Badge tone="warning" className="ml-1.5 text-[10px] sm:text-xs">Pending sync</Badge>
@@ -563,14 +611,7 @@ export function TransactionRow({
         </div>
       </div>
       <div className="text-right shrink-0">
-        <p
-          className={cn(
-            "text-xs sm:text-sm font-semibold tabular",
-            sign > 0 && "text-success",
-            sign < 0 && "text-danger",
-            sign === 0 && "text-fg",
-          )}
-        >
+        <p className={cn("text-xs sm:text-sm font-semibold tabular", amountToneClass)}>
           <Money amount={sign * shownAmount || shownAmount} code={shownCode} decimals={shownDecimals} signed={sign !== 0} />
         </p>
         {perspectiveSummary?.hasPartialSplitShare && (

@@ -51,8 +51,11 @@ import { buildTransactionsCsv, downloadTextFile } from "@/lib/transaction-tools"
 import {
   buildLiabilityActionHref,
   buildLiabilityUpdatePayload,
+  computeLiabilityProgress,
+  getAccountDetailLabels,
   isLiabilityAccount,
   isLiabilitySettled,
+  type SemanticTone,
 } from "@/lib/liability-actions";
 import { buildContextualNewTxHref } from "@/lib/recent-selections";
 import { CategoryCascadeSelect } from "@/components/category-cascade";
@@ -1114,6 +1117,52 @@ export function AccountDetailClient({ id }: { id: string }) {
         return "—";
       })();
 
+  const labels = getAccountDetailLabels(accQ.data);
+  const liabilityProgress = labels.isLiability
+    ? computeLiabilityProgress({
+        account: accQ.data,
+        inflowSum: accountSummary.inflowSum,
+        outflowSum: accountSummary.outflowSum,
+      })
+    : null;
+
+  const toneIconBg = (tone: SemanticTone) =>
+    tone === "success"
+      ? "bg-success-soft text-success"
+      : tone === "danger"
+        ? "bg-danger-soft text-danger"
+        : tone === "warning"
+          ? "bg-warning-soft text-warning"
+          : tone === "primary"
+            ? "bg-primary-soft text-primary"
+            : "bg-surface-2 text-fg";
+
+  const toneText = (tone: SemanticTone) =>
+    tone === "success"
+      ? "text-success"
+      : tone === "danger"
+        ? "text-danger"
+        : tone === "warning"
+          ? "text-warning"
+          : tone === "primary"
+            ? "text-primary"
+            : "text-fg";
+
+  const toneActiveBorder = (tone: SemanticTone) =>
+    tone === "success"
+      ? "border-success bg-success-soft/35 ring-1 ring-success/30"
+      : tone === "danger"
+        ? "border-danger bg-danger-soft/35 ring-1 ring-danger/30"
+        : tone === "warning"
+          ? "border-warning bg-warning-soft/35 ring-1 ring-warning/30"
+          : "border-primary bg-primary-soft/35 ring-1 ring-primary/30";
+
+  const isDeltaFavorable = (val: number | Decimal) => {
+    const n = typeof val === "number" ? val : val.toNumber();
+    if (n === 0) return null;
+    return labels.negativeDeltaIsFavorable ? n < 0 : n > 0;
+  };
+
   return (
     <div className="flex flex-col gap-5">
       {accQ.isLoading ? (
@@ -1334,10 +1383,12 @@ export function AccountDetailClient({ id }: { id: string }) {
               <p
                 className={cn(
                   "mt-0.5 tabular font-mono text-base sm:text-lg font-bold",
-                  pctChange30d > 0
+                  isDeltaFavorable(pctChange30d) === true
                     ? "text-success"
-                    : pctChange30d < 0
-                      ? "text-danger"
+                    : isDeltaFavorable(pctChange30d) === false
+                      ? labels.mode === "liability-credit"
+                        ? "text-warning"
+                        : "text-danger"
                       : "text-muted",
                 )}
               >
@@ -1405,12 +1456,16 @@ export function AccountDetailClient({ id }: { id: string }) {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          {/* Inflow Card */}
+          {/* Inflow / Lent / Paid Back / Spent Card */}
           <Card className="flex flex-col justify-between gap-2 p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">30D Inflow</span>
-              <span className="flex size-7 items-center justify-center rounded-lg bg-success-soft text-success">
-                <ArrowDownLeft className="size-4" aria-hidden />
+              <span className="text-xs font-medium text-muted">{labels.kpiInflowTitle}</span>
+              <span className={cn("flex size-7 items-center justify-center rounded-lg", toneIconBg(labels.kpiInflowTone))}>
+                {labels.kpiInflowIcon === "down-left" ? (
+                  <ArrowDownLeft className="size-4" aria-hidden />
+                ) : (
+                  <ArrowUpRight className="size-4" aria-hidden />
+                )}
               </span>
             </div>
             <div>
@@ -1422,16 +1477,20 @@ export function AccountDetailClient({ id }: { id: string }) {
                   symbol={a?.currency_symbol}
                 />
               </p>
-              <p className="text-[11px] text-muted">Total received (30d)</p>
+              <p className="text-[11px] text-muted">{labels.kpiInflowSubtitle}</p>
             </div>
           </Card>
 
-          {/* Outflow Card */}
+          {/* Outflow / Collected / Borrowed / Refunds Card */}
           <Card className="flex flex-col justify-between gap-2 p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">30D Outflow</span>
-              <span className="flex size-7 items-center justify-center rounded-lg bg-danger-soft text-danger">
-                <ArrowUpRight className="size-4" aria-hidden />
+              <span className="text-xs font-medium text-muted">{labels.kpiOutflowTitle}</span>
+              <span className={cn("flex size-7 items-center justify-center rounded-lg", toneIconBg(labels.kpiOutflowTone))}>
+                {labels.kpiOutflowIcon === "down-left" ? (
+                  <ArrowDownLeft className="size-4" aria-hidden />
+                ) : (
+                  <ArrowUpRight className="size-4" aria-hidden />
+                )}
               </span>
             </div>
             <div>
@@ -1443,20 +1502,22 @@ export function AccountDetailClient({ id }: { id: string }) {
                   symbol={a?.currency_symbol}
                 />
               </p>
-              <p className="text-[11px] text-muted">Total spent (30d)</p>
+              <p className="text-[11px] text-muted">{labels.kpiOutflowSubtitle}</p>
             </div>
           </Card>
 
           {/* Net 30D Change Card */}
           <Card className="flex flex-col justify-between gap-2 p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">Net 30D Change</span>
+              <span className="text-xs font-medium text-muted">{labels.kpiNetTitle}</span>
               <span
                 className={cn(
                   "flex size-7 items-center justify-center rounded-lg",
-                  stats.netChange.gte(0)
+                  isDeltaFavorable(stats.netChange) !== false
                     ? "bg-success-soft text-success"
-                    : "bg-danger-soft text-danger",
+                    : labels.mode === "liability-credit"
+                      ? "bg-warning-soft text-warning"
+                      : "bg-danger-soft text-danger",
                 )}
               >
                 {stats.netChange.gte(0) ? (
@@ -1470,7 +1531,13 @@ export function AccountDetailClient({ id }: { id: string }) {
               <p
                 className={cn(
                   "text-lg font-bold sm:text-xl",
-                  stats.netChange.gte(0) ? "text-success" : "text-danger",
+                  isDeltaFavorable(stats.netChange) === true
+                    ? "text-success"
+                    : isDeltaFavorable(stats.netChange) === false
+                      ? labels.mode === "liability-credit"
+                        ? "text-warning"
+                        : "text-danger"
+                      : "text-fg",
                 )}
               >
                 <Money
@@ -1481,21 +1548,21 @@ export function AccountDetailClient({ id }: { id: string }) {
                   signed
                 />
               </p>
-              <p className="text-[11px] text-muted">Inflow vs outflow</p>
+              <p className="text-[11px] text-muted">{labels.kpiNetSubtitle}</p>
             </div>
           </Card>
 
           {/* 30D Transactions Count Card */}
           <Card className="flex flex-col justify-between gap-2 p-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">30D Transactions</span>
+              <span className="text-xs font-medium text-muted">{labels.kpiCountTitle}</span>
               <span className="flex size-7 items-center justify-center rounded-lg bg-primary-soft text-primary">
                 <Receipt className="size-4" aria-hidden />
               </span>
             </div>
             <div>
               <p className="text-lg font-bold sm:text-xl">{stats.count}</p>
-              <p className="text-[11px] text-muted">Total entries in 30 days</p>
+              <p className="text-[11px] text-muted">{labels.kpiCountSubtitle}</p>
             </div>
           </Card>
         </div>
@@ -1636,32 +1703,37 @@ export function AccountDetailClient({ id }: { id: string }) {
             className={cn(
               "!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border p-3 text-left transition cursor-pointer",
               txFilters.flow === "in"
-                ? "border-success bg-success-soft/35 ring-1 ring-success/30"
+                ? toneActiveBorder(labels.sumInTone)
                 : "border-border bg-surface hover:bg-surface-2/60",
             )}
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Sum Inflow
+                {labels.sumInTitle}
               </span>
-              <span className="flex size-6 items-center justify-center rounded-lg bg-success-soft text-success">
-                <ArrowDownLeft className="size-3.5" aria-hidden />
+              <span className={cn("flex size-6 items-center justify-center rounded-lg", toneIconBg(labels.sumInTone))}>
+                {labels.sumInIcon === "down-left" ? (
+                  <ArrowDownLeft className="size-3.5" aria-hidden />
+                ) : (
+                  <ArrowUpRight className="size-3.5" aria-hidden />
+                )}
               </span>
             </div>
-            <p className="truncate text-sm sm:text-base font-bold tabular text-success">
+            <p className={cn("truncate text-sm sm:text-base font-bold tabular", toneText(labels.sumInTone))}>
               <Money
                 amount={accountSummary.inflowSum.toString()}
                 code={a?.currency_code}
                 decimals={a?.currency_decimal_places}
                 symbol={a?.currency_symbol}
-                signed={accountSummary.inflowSum.gt(0)}
+                signed={!labels.isLiability && accountSummary.inflowSum.gt(0)}
               />
             </p>
             <span className="truncate text-[11px] text-muted">
-              {accountSummary.inflowCount} {accountSummary.inflowCount === 1 ? "inflow" : "inflows"}
-              {accountSummary.transferInSum.gt(0) && accountSummary.incomeOnlySum.gt(0) && (
-                <> · incl. transfers</>
-              )}
+              {accountSummary.inflowCount}{" "}
+              {accountSummary.inflowCount === 1 ? labels.sumInSingular : labels.sumInPlural}
+              {!labels.isLiability &&
+                accountSummary.transferInSum.gt(0) &&
+                accountSummary.incomeOnlySum.gt(0) && <> · incl. transfers</>}
             </span>
           </button>
 
@@ -1674,86 +1746,151 @@ export function AccountDetailClient({ id }: { id: string }) {
             className={cn(
               "!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border p-3 text-left transition cursor-pointer",
               txFilters.flow === "out"
-                ? "border-danger bg-danger-soft/35 ring-1 ring-danger/30"
+                ? toneActiveBorder(labels.sumOutTone)
                 : "border-border bg-surface hover:bg-surface-2/60",
             )}
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Sum Outflow
+                {labels.sumOutTitle}
               </span>
-              <span className="flex size-6 items-center justify-center rounded-lg bg-danger-soft text-danger">
-                <ArrowUpRight className="size-3.5" aria-hidden />
+              <span className={cn("flex size-6 items-center justify-center rounded-lg", toneIconBg(labels.sumOutTone))}>
+                {labels.sumOutIcon === "down-left" ? (
+                  <ArrowDownLeft className="size-3.5" aria-hidden />
+                ) : (
+                  <ArrowUpRight className="size-3.5" aria-hidden />
+                )}
               </span>
             </div>
-            <p className="truncate text-sm sm:text-base font-bold tabular text-danger">
+            <p className={cn("truncate text-sm sm:text-base font-bold tabular", toneText(labels.sumOutTone))}>
               <Money
-                amount={accountSummary.outflowSum.neg().toString()}
+                amount={
+                  labels.isLiability
+                    ? accountSummary.outflowSum.toString()
+                    : accountSummary.outflowSum.neg().toString()
+                }
                 code={a?.currency_code}
                 decimals={a?.currency_decimal_places}
                 symbol={a?.currency_symbol}
-                signed={accountSummary.outflowSum.gt(0)}
+                signed={!labels.isLiability && accountSummary.outflowSum.gt(0)}
               />
             </p>
             <span className="truncate text-[11px] text-muted">
-              {accountSummary.outflowCount} {accountSummary.outflowCount === 1 ? "outflow" : "outflows"}
-              {accountSummary.transferOutSum.gt(0) && accountSummary.expenseOnlySum.gt(0) && (
-                <>
-                  {" · Exp "}
-                  <Money
-                    amount={accountSummary.expenseOnlySum.toString()}
-                    code={a?.currency_code}
-                    decimals={a?.currency_decimal_places}
-                    symbol={a?.currency_symbol}
-                  />
-                </>
-              )}
+              {accountSummary.outflowCount}{" "}
+              {accountSummary.outflowCount === 1 ? labels.sumOutSingular : labels.sumOutPlural}
+              {!labels.isLiability &&
+                accountSummary.transferOutSum.gt(0) &&
+                accountSummary.expenseOnlySum.gt(0) && (
+                  <>
+                    {" · Exp "}
+                    <Money
+                      amount={accountSummary.expenseOnlySum.toString()}
+                      code={a?.currency_code}
+                      decimals={a?.currency_decimal_places}
+                      symbol={a?.currency_symbol}
+                    />
+                  </>
+                )}
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              updateTxFilters((f) => ({
-                ...f,
-                flow: f.flow === "withdrawal" ? "" : "withdrawal",
-              }))
-            }
-            aria-pressed={txFilters.flow === "withdrawal"}
-            className={cn(
-              "!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border p-3 text-left transition cursor-pointer",
-              txFilters.flow === "withdrawal"
-                ? "border-danger bg-danger-soft/35 ring-1 ring-danger/30"
-                : "border-border bg-surface hover:bg-surface-2/60",
-            )}
-          >
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Expenses Only
-              </span>
-              <span className="flex size-6 items-center justify-center rounded-lg bg-surface-2 text-fg">
-                <Receipt className="size-3.5" aria-hidden />
-              </span>
+          {labels.progressTitle && liabilityProgress ? (
+            <div className="!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border border-border bg-surface p-3 text-left">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  {labels.progressTitle}
+                </span>
+                <span
+                  className={cn(
+                    "flex size-6 items-center justify-center rounded-lg",
+                    liabilityProgress.pct >= 100
+                      ? "bg-success-soft text-success"
+                      : "bg-primary-soft text-primary",
+                  )}
+                >
+                  <CheckCircle2 className="size-3.5" aria-hidden />
+                </span>
+              </div>
+              <p
+                className={cn(
+                  "truncate text-sm sm:text-base font-bold tabular",
+                  liabilityProgress.pct >= 100 ? "text-success" : "text-fg",
+                )}
+              >
+                {liabilityProgress.pct}%
+              </p>
+              <div className="flex flex-col gap-1">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all duration-300",
+                      liabilityProgress.pct >= 100 ? "bg-success" : "bg-primary",
+                    )}
+                    style={{ width: `${liabilityProgress.pct}%` }}
+                  />
+                </div>
+                <span className="truncate text-[11px] text-muted">
+                  {liabilityProgress.remainingAmount.lte(0) ? (
+                    "Settled"
+                  ) : (
+                    <>
+                      <Money
+                        amount={liabilityProgress.remainingAmount.toString()}
+                        code={a?.currency_code}
+                        decimals={a?.currency_decimal_places}
+                        symbol={a?.currency_symbol}
+                      />{" "}
+                      remaining
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
-            <p className="truncate text-sm sm:text-base font-bold tabular text-fg">
-              <Money
-                amount={accountSummary.expenseOnlySum.neg().toString()}
-                code={a?.currency_code}
-                decimals={a?.currency_decimal_places}
-                symbol={a?.currency_symbol}
-                signed={accountSummary.expenseOnlySum.gt(0)}
-              />
-            </p>
-            <span className="truncate text-[11px] text-muted">
-              {accountSummary.expenseCount} {accountSummary.expenseCount === 1 ? "expense" : "expenses"}
-              {accountSummary.transferVolume.gt(0) && (
-                <>
-                  {" · "}
-                  {accountSummary.transferCount} xfer
-                </>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                updateTxFilters((f) => ({
+                  ...f,
+                  flow: f.flow === "withdrawal" ? "" : "withdrawal",
+                }))
+              }
+              aria-pressed={txFilters.flow === "withdrawal"}
+              className={cn(
+                "!min-h-0 flex flex-col justify-between gap-1 rounded-2xl border p-3 text-left transition cursor-pointer",
+                txFilters.flow === "withdrawal"
+                  ? "border-danger bg-danger-soft/35 ring-1 ring-danger/30"
+                  : "border-border bg-surface hover:bg-surface-2/60",
               )}
-            </span>
-          </button>
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  Expenses Only
+                </span>
+                <span className="flex size-6 items-center justify-center rounded-lg bg-surface-2 text-fg">
+                  <Receipt className="size-3.5" aria-hidden />
+                </span>
+              </div>
+              <p className="truncate text-sm sm:text-base font-bold tabular text-fg">
+                <Money
+                  amount={accountSummary.expenseOnlySum.neg().toString()}
+                  code={a?.currency_code}
+                  decimals={a?.currency_decimal_places}
+                  symbol={a?.currency_symbol}
+                  signed={accountSummary.expenseOnlySum.gt(0)}
+                />
+              </p>
+              <span className="truncate text-[11px] text-muted">
+                {accountSummary.expenseCount} {accountSummary.expenseCount === 1 ? "expense" : "expenses"}
+                {accountSummary.transferVolume.gt(0) && (
+                  <>
+                    {" · "}
+                    {accountSummary.transferCount} xfer
+                  </>
+                )}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1762,7 +1899,7 @@ export function AccountDetailClient({ id }: { id: string }) {
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Net Sum (Σ)
+                {labels.sumNetTitle}
               </span>
               <span className="flex size-6 items-center justify-center rounded-lg bg-primary-soft text-primary">
                 <TrendingUp className="size-3.5" aria-hidden />
@@ -1771,20 +1908,37 @@ export function AccountDetailClient({ id }: { id: string }) {
             <p
               className={cn(
                 "truncate text-sm sm:text-base font-bold tabular",
-                accountSummary.netSum.gt(0)
-                  ? "text-success"
-                  : accountSummary.netSum.lt(0)
-                    ? "text-danger"
-                    : "text-fg",
+                labels.isLiability && !hasActiveFilters && liabilityProgress
+                  ? liabilityProgress.remainingAmount.lte(0)
+                    ? "text-success"
+                    : labels.mode === "liability-credit"
+                      ? "text-fg"
+                      : "text-danger"
+                  : isDeltaFavorable(accountSummary.netSum) === true
+                    ? "text-success"
+                    : isDeltaFavorable(accountSummary.netSum) === false
+                      ? labels.mode === "liability-credit"
+                        ? "text-warning"
+                        : "text-danger"
+                      : "text-fg",
               )}
             >
-              <Money
-                amount={accountSummary.netSum.toString()}
-                code={a?.currency_code}
-                decimals={a?.currency_decimal_places}
-                symbol={a?.currency_symbol}
-                signed={!accountSummary.netSum.isZero()}
-              />
+              {labels.isLiability && !hasActiveFilters && liabilityProgress ? (
+                <Money
+                  amount={liabilityProgress.remainingAmount.toString()}
+                  code={a?.currency_code}
+                  decimals={a?.currency_decimal_places}
+                  symbol={a?.currency_symbol}
+                />
+              ) : (
+                <Money
+                  amount={accountSummary.netSum.toString()}
+                  code={a?.currency_code}
+                  decimals={a?.currency_decimal_places}
+                  symbol={a?.currency_symbol}
+                  signed={!accountSummary.netSum.isZero()}
+                />
+              )}
             </p>
             <span className="truncate text-[11px] text-muted">
               Sum of {accountSummary.totalCount} {accountSummary.totalCount === 1 ? "record" : "records"}
@@ -1797,7 +1951,7 @@ export function AccountDetailClient({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/80 bg-surface-2/40 px-3 py-2 text-xs">
             <span className="inline-flex items-center gap-1 font-semibold text-muted">
               <Sparkles className="size-3.5 text-primary" aria-hidden />
-              Top spend:
+              {labels.topSpendLabel}
             </span>
             {accountSummary.topCategory && (
               <button
@@ -1887,12 +2041,11 @@ export function AccountDetailClient({ id }: { id: string }) {
               }
               className="w-44"
             >
-              <option value="">All types</option>
-              <option value="withdrawal">Expenses only</option>
-              <option value="deposit">Income only</option>
-              <option value="transfer">Transfers only</option>
-              <option value="in">All inflows (+)</option>
-              <option value="out">All outflows (-)</option>
+              {labels.flowOptions.map((opt) => (
+                <option key={opt.value || "all"} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </Select>
           </div>
 
@@ -1916,16 +2069,7 @@ export function AccountDetailClient({ id }: { id: string }) {
               )}
               {txFilters.flow && (
                 <Badge tone="primary" className="gap-1 pr-1">
-                  Flow:{" "}
-                  {txFilters.flow === "withdrawal"
-                    ? "Expenses"
-                    : txFilters.flow === "deposit"
-                      ? "Income"
-                      : txFilters.flow === "transfer"
-                        ? "Transfers"
-                        : txFilters.flow === "in"
-                          ? "All inflows (+)"
-                          : "All outflows (-)"}
+                  Flow: {labels.flowBadgeLabels[txFilters.flow]}
                   <button
                     data-compact-control="true"
                     type="button"
@@ -2189,10 +2333,12 @@ export function AccountDetailClient({ id }: { id: string }) {
                     <span
                       className={cn(
                         "tabular font-mono font-semibold",
-                        sec.netSum.gt(0)
+                        isDeltaFavorable(sec.netSum) === true
                           ? "text-success"
-                          : sec.netSum.lt(0)
-                            ? "text-danger"
+                          : isDeltaFavorable(sec.netSum) === false
+                            ? labels.mode === "liability-credit"
+                              ? "text-warning"
+                              : "text-danger"
                             : "text-muted",
                       )}
                     >
@@ -2214,6 +2360,8 @@ export function AccountDetailClient({ id }: { id: string }) {
                           key={g.id}
                           group={g}
                           perspectiveAccountId={id}
+                          perspectiveAccountType={a?.liability_type || a?.type}
+                          perspectiveLiabilityDirection={a?.liability_direction}
                           accountCurrencyCode={a?.currency_code}
                           accountDecimals={a?.currency_decimal_places}
                           runningBalance={

@@ -320,3 +320,115 @@ describe("4-way liability category mapping (give, take, pay, collect)", () => {
     expect(new URLSearchParams(buildLiabilityActionHref({ account: debitAcc, action: "repay", prefs }).split("?")[1]).get("category")).toBe("Loans: Repay Loan");
   });
 });
+
+import Decimal from "decimal.js";
+import { computeLiabilityProgress, getAccountDetailLabels } from "@/lib/liability-actions";
+
+describe("Account-perspective detail labels & liability progress", () => {
+  it("returns loan-aware labels for 'Owed to me' (credit) liabilities", () => {
+    const creditLoan = makeAccount({
+      id: "lc1",
+      name: "Ali Abdulwahed - 200",
+      type: "liabilities",
+      liability_type: "loan",
+      liability_direction: "credit",
+      current_balance: "150.000",
+    });
+
+    const labels = getAccountDetailLabels(creditLoan);
+    expect(labels.mode).toBe("liability-credit");
+    expect(labels.isLiability).toBe(true);
+    expect(labels.negativeDeltaIsFavorable).toBe(true);
+    expect(labels.kpiInflowTitle).toBe("30D Lent");
+    expect(labels.kpiOutflowTitle).toBe("30D Collected");
+    expect(labels.kpiOutflowTone).toBe("success");
+    expect(labels.sumInTitle).toBe("Total Lent");
+    expect(labels.sumOutTitle).toBe("Total Collected");
+    expect(labels.progressTitle).toBe("Collection Progress");
+    expect(labels.sumNetTitle).toBe("Remaining Owed");
+    expect(labels.flowOptions.map((o) => o.value)).toEqual(["", "in", "out"]);
+  });
+
+  it("returns debt-aware labels for 'I owe' (debit) liabilities", () => {
+    const debitLoan = makeAccount({
+      id: "ld1",
+      name: "Car Loan",
+      type: "liabilities",
+      liability_type: "loan",
+      liability_direction: "debit",
+      current_balance: "-150.000",
+    });
+
+    const labels = getAccountDetailLabels(debitLoan);
+    expect(labels.mode).toBe("liability-debit");
+    expect(labels.isLiability).toBe(true);
+    expect(labels.negativeDeltaIsFavorable).toBe(false);
+    expect(labels.kpiInflowTitle).toBe("30D Paid Back");
+    expect(labels.kpiInflowTone).toBe("success");
+    expect(labels.kpiOutflowTitle).toBe("30D Borrowed");
+    expect(labels.sumInTitle).toBe("Total Paid Back");
+    expect(labels.sumOutTitle).toBe("Total Borrowed");
+    expect(labels.progressTitle).toBe("Payoff Progress");
+    expect(labels.sumNetTitle).toBe("Remaining Debt");
+  });
+
+  it("returns merchant/payer labels for expense and revenue accounts", () => {
+    const merchant = makeAccount({ id: "e1", type: "expense", liability_type: undefined, liability_direction: undefined });
+    const payer = makeAccount({ id: "r1", type: "revenue", liability_type: undefined, liability_direction: undefined });
+
+    const expLabels = getAccountDetailLabels(merchant);
+    expect(expLabels.mode).toBe("expense");
+    expect(expLabels.kpiInflowTitle).toBe("30D Spent");
+    expect(expLabels.kpiOutflowTitle).toBe("30D Refunds");
+    expect(expLabels.progressTitle).toBeNull();
+
+    const revLabels = getAccountDetailLabels(payer);
+    expect(revLabels.mode).toBe("revenue");
+    expect(revLabels.kpiOutflowTitle).toBe("30D Received");
+    expect(revLabels.kpiInflowTitle).toBe("30D Returned");
+    expect(revLabels.progressTitle).toBeNull();
+  });
+
+  it("preserves exact standard asset labels for asset accounts", () => {
+    const asset = makeAccount({ id: "a1", type: "asset", liability_type: undefined, liability_direction: undefined });
+    const labels = getAccountDetailLabels(asset);
+    expect(labels.mode).toBe("asset");
+    expect(labels.isLiability).toBe(false);
+    expect(labels.negativeDeltaIsFavorable).toBe(false);
+    expect(labels.kpiInflowTitle).toBe("30D Inflow");
+    expect(labels.kpiOutflowTitle).toBe("30D Outflow");
+    expect(labels.sumInTitle).toBe("Sum Inflow");
+    expect(labels.sumOutTitle).toBe("Sum Outflow");
+    expect(labels.progressTitle).toBeNull();
+    expect(labels.sumNetTitle).toBe("Net Sum (Σ)");
+  });
+
+  it("computes collection & payoff progress accurately", () => {
+    const creditLoan = makeAccount({
+      id: "p1",
+      liability_direction: "credit",
+      current_balance: "150.000",
+    });
+    const creditProg = computeLiabilityProgress({
+      account: creditLoan,
+      inflowSum: new Decimal("200"),
+      outflowSum: new Decimal("50"),
+    });
+    expect(creditProg.pct).toBe(25);
+    expect(creditProg.remainingAmount.toNumber()).toBe(150);
+
+    const debitLoan = makeAccount({
+      id: "p2",
+      liability_direction: "debit",
+      current_balance: "-100.000",
+    });
+    const debitProg = computeLiabilityProgress({
+      account: debitLoan,
+      inflowSum: new Decimal("100"),
+      outflowSum: new Decimal("200"),
+    });
+    expect(debitProg.pct).toBe(50);
+    expect(debitProg.remainingAmount.toNumber()).toBe(100);
+  });
+});
+
