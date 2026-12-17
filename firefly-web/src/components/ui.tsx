@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { forwardRef, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Loader2, X } from "lucide-react";
 import { cn, formatMoney } from "@/lib/utils";
@@ -378,14 +378,19 @@ export function ModalSheet({
     () => false,
   );
   const [rendered, setRendered] = useState(open);
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragStartYRef = useRef<number | null>(null);
 
   if (open && !rendered) {
     setRendered(true);
+    if (dragY !== 0) setDragY(0);
+    if (isDragging) setIsDragging(false);
   }
 
   useEffect(() => {
     if (!open && rendered) {
-      const timer = window.setTimeout(() => setRendered(false), 220);
+      const timer = window.setTimeout(() => setRendered(false), 240);
       return () => window.clearTimeout(timer);
     }
   }, [open, rendered]);
@@ -393,6 +398,29 @@ export function ModalSheet({
   if (!open && !rendered) return null;
 
   const isClosing = !open && rendered;
+
+  const handleHeaderTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    dragStartYRef.current = e.touches[0].clientY;
+    setIsDragging(true);
+  };
+
+  const handleHeaderTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - dragStartYRef.current;
+    setDragY(dy > 0 ? dy : 0);
+  };
+
+  const handleHeaderTouchEnd = () => {
+    if (dragStartYRef.current === null) return;
+    const finalDrag = dragY;
+    dragStartYRef.current = null;
+    setIsDragging(false);
+    setDragY(0);
+    if (finalDrag >= 84) {
+      onClose();
+    }
+  };
 
   const modalNode = (
     <div
@@ -406,30 +434,46 @@ export function ModalSheet({
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        style={
+          dragY > 0
+            ? {
+                transform: `translate3d(0, ${dragY}px, 0)`,
+                transition: isDragging ? "none" : "transform 220ms cubic-bezier(0.16, 1, 0.3, 1)",
+              }
+            : undefined
+        }
         className={cn(
           "flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-border bg-surface shadow-2xl touch-auto sm:rounded-3xl",
           maxWidth,
           isClosing ? "sheet-down pointer-events-none" : "sheet-up",
         )}
       >
-        {/* Mobile grab pill */}
-        <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden>
-          <span className="h-1.5 w-10 rounded-full bg-border" />
-        </div>
-
-        <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-bold">{title}</h3>
-            {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+        {/* Mobile grab pill + swipe-down handle */}
+        <div
+          onTouchStart={handleHeaderTouchStart}
+          onTouchMove={handleHeaderTouchMove}
+          onTouchEnd={handleHeaderTouchEnd}
+          onTouchCancel={handleHeaderTouchEnd}
+          className="touch-none select-none"
+        >
+          <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden>
+            <span className="h-1.5 w-10 rounded-full bg-border" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="flex min-h-[48px] min-w-[48px] size-12 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-fg active:scale-[0.96] transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]"
-          >
-            <X className="size-5" />
-          </button>
+
+          <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
+            <div className="min-w-0">
+              <h3 className="truncate text-base font-bold">{title}</h3>
+              {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="flex min-h-[48px] min-w-[48px] size-12 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-fg active:scale-[0.96] transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto overscroll-contain touch-pan-y p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5">

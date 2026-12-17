@@ -149,7 +149,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <div
                 key={t.id}
                 className={cn(
-                  "fade-in pointer-events-auto flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-lg",
+                  "toast-slide-up pointer-events-auto flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-lg",
                   t.tone === "success" && "bg-success text-white",
                   t.tone === "error" && "bg-danger text-white",
                   t.tone === "info" && "bg-fg text-bg",

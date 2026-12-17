@@ -1100,40 +1100,70 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
       </div>
 
       {/* Mobile bottom nav — only visible on the 5 main tab routes when no overlay layer is active */}
-      {!hideMobileBottomNav && (
-        <nav
-          aria-label="Main"
-          data-mobile-bottom-nav="true"
-          data-nav-hidden="false"
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden select-none"
-        >
-          {MOBILE_NAV.map((item) => {
-            const active = item.match === "/" ? pathname === "/" : pathname === item.match;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                replace
-                onTouchStart={() => {
-                  try {
-                    router.prefetch(item.href);
-                  } catch {
-                    // ignore
-                  }
-                }}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex min-h-[50px] flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-medium transition-all duration-150 active:scale-90",
-                  active ? "font-semibold text-primary" : "text-muted hover:text-fg",
-                )}
+      {!hideMobileBottomNav && (() => {
+        const activeNavIdx = MOBILE_NAV.findIndex((item) =>
+          item.match === "/" ? pathname === "/" : pathname === item.match,
+        );
+        return (
+          <nav
+            aria-label="Main"
+            data-mobile-bottom-nav="true"
+            data-nav-hidden="false"
+            className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden select-none"
+          >
+            {activeNavIdx >= 0 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 left-0 h-0.5 w-1/5 px-4 transition-transform duration-280 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                style={{ transform: `translate3d(${activeNavIdx * 100}%, 0, 0)` }}
               >
-                <item.icon className={cn("size-5 transition-transform duration-200", active && "scale-110")} aria-hidden />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      )}
+                <div className="h-full w-full rounded-full bg-primary" />
+              </div>
+            )}
+            {MOBILE_NAV.map((item) => {
+              const active = item.match === "/" ? pathname === "/" : pathname === item.match;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  replace
+                  onClick={() => {
+                    if (!active) void triggerNativeHaptic();
+                  }}
+                  onTouchStart={() => {
+                    try {
+                      router.prefetch(item.href);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-[54px] flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium transition-all duration-150 active:scale-90",
+                    active ? "font-semibold text-primary" : "text-muted hover:text-fg",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-7 w-11 items-center justify-center rounded-full transition-colors duration-200",
+                      active ? "bg-primary-soft text-primary" : "bg-transparent",
+                    )}
+                  >
+                    <item.icon
+                      className={cn(
+                        "size-5 transition-transform duration-200",
+                        active && "nav-icon-pop scale-105",
+                      )}
+                      aria-hidden
+                    />
+                  </span>
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        );
+      })()}
     </div>
   );
 }

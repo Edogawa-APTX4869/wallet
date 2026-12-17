@@ -258,7 +258,7 @@ dialog.sheet::backdrop {
 @keyframes tab-content-enter {
   0% {
     opacity: 0;
-    transform: translate3d(0, 8px, 0);
+    transform: translate3d(0, 12px, 0);
   }
   100% {
     opacity: 1;
@@ -267,7 +267,7 @@ dialog.sheet::backdrop {
 }
 
 .animate-tab-enter {
-  animation: tab-content-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tab-content-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Voice pulse wave animation for Ramble AI */
@@ -329,13 +329,13 @@ dialog.sheet::backdrop {
     animation: 150ms cubic-bezier(0.4, 0, 1, 1) both view-fade-out;
   }
   ::view-transition-new(root) {
-    animation: 200ms cubic-bezier(0.16, 1, 0.3, 1) both page-enter;
+    animation: 240ms cubic-bezier(0.16, 1, 0.3, 1) both page-enter;
   }
   ::view-transition-old(page-content) {
     animation: 150ms cubic-bezier(0.4, 0, 1, 1) both view-fade-out;
   }
   ::view-transition-new(page-content) {
-    animation: 200ms cubic-bezier(0.16, 1, 0.3, 1) both page-enter;
+    animation: 240ms cubic-bezier(0.16, 1, 0.3, 1) both page-enter;
   }
   @keyframes view-fade-out {
     from {
@@ -355,11 +355,23 @@ dialog.sheet::backdrop {
   .sheet-down {
     animation: sheet-down 200ms cubic-bezier(0.4, 0, 0.2, 1) both;
   }
+  @media (max-width: 639px) {
+    .sheet-up {
+      animation: mobile-sheet-up 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      will-change: transform, opacity;
+    }
+    .sheet-down {
+      animation: mobile-sheet-down 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+      will-change: transform, opacity;
+    }
+  }
   .drawer-slide-in {
     animation: drawer-slide-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    will-change: transform;
   }
   .drawer-slide-out {
     animation: drawer-slide-out 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+    will-change: transform;
   }
   .drawer-backdrop-in {
     animation: drawer-backdrop-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -381,15 +393,74 @@ dialog.sheet::backdrop {
     animation: popover-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
-  /* Page / Route Change Smooth Screen Transitions */
+  /* Spring Toast Entrance */
+  .toast-slide-up {
+    animation: toast-slide-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Active Mobile Bottom Nav Icon Spring */
+  .nav-icon-pop {
+    animation: nav-icon-pop 300ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+
+  /* Page / Route Change Smooth Screen Transitions (GPU-composited) */
   .page-enter {
-    animation: page-enter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: page-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    will-change: transform, opacity;
+  }
+  .page-enter.page-enter-slide-left {
+    animation: page-enter-slide-left 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .page-enter.page-enter-slide-right {
+    animation: page-enter-slide-right 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .page-enter.page-enter-push {
+    animation: page-enter-push 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .page-enter.page-enter-pop {
+    animation: page-enter-pop 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .page-enter.page-enter-modal {
+    animation: page-enter-modal 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Automatic Subtle Staggered Entrance for Screen Sections & Cards */
+  .page-enter > div > :nth-child(1) {
+    animation: card-rise-in 260ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both;
+  }
+  .page-enter > div > :nth-child(2) {
+    animation: card-rise-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 35ms both;
+  }
+  .page-enter > div > :nth-child(3) {
+    animation: card-rise-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
+  }
+  .page-enter > div > :nth-child(4) {
+    animation: card-rise-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 105ms both;
+  }
+  .page-enter > div > :nth-child(5) {
+    animation: card-rise-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
+  }
+  .page-enter > div > :nth-child(6) {
+    animation: card-rise-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 175ms both;
+  }
+
+  .animate-tab-enter > :nth-child(1) {
+    animation: card-rise-in 240ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both;
+  }
+  .animate-tab-enter > :nth-child(2) {
+    animation: card-rise-in 260ms cubic-bezier(0.16, 1, 0.3, 1) 30ms both;
+  }
+  .animate-tab-enter > :nth-child(3) {
+    animation: card-rise-in 260ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+  }
+  .animate-tab-enter > :nth-child(4) {
+    animation: card-rise-in 260ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
   }
 
   @keyframes fade-in {
     from {
       opacity: 0;
-      transform: translate3d(0, 4px, 0);
+      transform: translate3d(0, 6px, 0);
     }
     to {
       opacity: 1;
@@ -399,21 +470,41 @@ dialog.sheet::backdrop {
   @keyframes sheet-up {
     from {
       opacity: 0;
-      transform: translate3d(0, 16px, 0);
+      transform: translate3d(0, 20px, 0) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  @keyframes sheet-down {
+    from {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translate3d(0, 20px, 0) scale(0.98);
+    }
+  }
+  @keyframes mobile-sheet-up {
+    from {
+      opacity: 0.4;
+      transform: translate3d(0, 100%, 0);
     }
     to {
       opacity: 1;
       transform: translate3d(0, 0, 0);
     }
   }
-  @keyframes sheet-down {
+  @keyframes mobile-sheet-down {
     from {
       opacity: 1;
       transform: translate3d(0, 0, 0);
     }
     to {
-      opacity: 0;
-      transform: translate3d(0, 16px, 0);
+      opacity: 0.2;
+      transform: translate3d(0, 100%, 0);
     }
   }
   @keyframes drawer-slide-in {
@@ -481,10 +572,91 @@ dialog.sheet::backdrop {
       transform: translate3d(0, 0, 0) scale(1);
     }
   }
+  @keyframes toast-slide-up {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 20px, 0) scale(0.94);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  @keyframes nav-icon-pop {
+    0% {
+      transform: scale(0.82);
+    }
+    60% {
+      transform: scale(1.16);
+    }
+    100% {
+      transform: scale(1.08);
+    }
+  }
+  @keyframes card-rise-in {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 14px, 0) scale(0.988);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
   @keyframes page-enter {
     0% {
       opacity: 0;
-      transform: translate3d(0, 8px, 0);
+      transform: translate3d(0, 14px, 0);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @keyframes page-enter-slide-left {
+    0% {
+      opacity: 0;
+      transform: translate3d(20px, 0, 0);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @keyframes page-enter-slide-right {
+    0% {
+      opacity: 0;
+      transform: translate3d(-20px, 0, 0);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @keyframes page-enter-push {
+    0% {
+      opacity: 0;
+      transform: translate3d(28px, 0, 0) scale(0.99);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  @keyframes page-enter-pop {
+    0% {
+      opacity: 0;
+      transform: translate3d(-18px, 0, 0);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @keyframes page-enter-modal {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 32px, 0);
     }
     100% {
       opacity: 1;
@@ -533,7 +705,8 @@ dialog.sheet::backdrop {
   .animate-pop-in {
     animation: none !important;
   }
-  .animate-tab-enter {
+  .animate-tab-enter,
+  .animate-tab-enter > * {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
@@ -549,7 +722,10 @@ dialog.sheet::backdrop {
   .animate-placeholder-enter,
   .fab-pill-in,
   .popover-in,
-  .page-enter {
+  .toast-slide-up,
+  .nav-icon-pop,
+  .page-enter,
+  .page-enter > div > * {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;

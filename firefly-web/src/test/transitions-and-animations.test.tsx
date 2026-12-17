@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SpeedDialFab } from "@/components/speed-dial-fab";
 import { ModalSheet } from "@/components/ui";
-import { PageTransition } from "@/components/page-transition";
+import { PageTransition, resolveRouteTransitionClass } from "@/components/page-transition";
 import fs from "fs";
 import path from "path";
 
@@ -85,6 +85,14 @@ describe("PageTransition Architecture", () => {
     expect(html).toContain("view-transition-name:page-content");
     expect(html).toContain("Dashboard Screen");
   });
+  it("computes directional mobile transitions for tabs, detail push/pop, and /new modal", () => {
+    expect(resolveRouteTransitionClass("/", "/accounts")).toBe("page-enter-slide-left");
+    expect(resolveRouteTransitionClass("/budgets", "/")).toBe("page-enter-slide-right");
+    expect(resolveRouteTransitionClass("/accounts", "/accounts/5")).toBe("page-enter-push");
+    expect(resolveRouteTransitionClass("/accounts/5", "/accounts")).toBe("page-enter-pop");
+    expect(resolveRouteTransitionClass("/", "/new")).toBe("page-enter-modal");
+    expect(resolveRouteTransitionClass(null, "/")).toBe("");
+  });
 });
 
 describe("CSS Motion & Reduced-Motion Contracts", () => {
@@ -94,6 +102,10 @@ describe("CSS Motion & Reduced-Motion Contracts", () => {
 
     // Check keyframe definitions
     expect(cssContent).toContain("@keyframes page-enter");
+    expect(cssContent).toContain("@keyframes mobile-sheet-up");
+    expect(cssContent).toContain("@keyframes card-rise-in");
+    expect(cssContent).toContain("@keyframes toast-slide-up");
+    expect(cssContent).toContain("@keyframes nav-icon-pop");
     expect(cssContent).toContain("@keyframes fab-pill-in");
     expect(cssContent).toContain("@keyframes fab-pill-out");
     expect(cssContent).toContain("@keyframes sheet-down");
