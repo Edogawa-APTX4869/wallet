@@ -97,6 +97,7 @@ export function isLoanPrincipalOrForgivenessSplit(
 }
 
 export type BudgetPaceStatus = "over" | "ahead" | "on_track" | "under" | "none";
+export type BudgetForecastModel = "scheduled" | "hybrid" | "blended" | "linear";
 
 export interface BudgetPaceResult {
   totalDays: number;
@@ -109,10 +110,19 @@ export interface BudgetPaceResult {
   paceDeltaPct: number | null;
   paceStatus: BudgetPaceStatus;
   daysUntilExhausted: number | null;
+  forecastModel: BudgetForecastModel;
+  upcomingScheduledAmount: Decimal;
 }
 
 /**
- * Computes mid-period calendar pace, Today-marker percentage, and end-of-period spend forecast.
+ * Computes mid-period calendar pace, Today-marker percentage, and schedule-aware end-of-period spend forecast.
+ *
+ * When linked subscriptions/bills are provided:
+ * - `"scheduled"`: discrete fixed bills -> `spent + upcomingLinkedBills` (no phantom daily extrapolation).
+ * - `"hybrid"`: linked bills + variable discretionary spend -> `spent + upcomingLinkedBills + variableDaily * remainingDays`.
+ * When no linked bills exist:
+ * - `"blended"`: early in period (`elapsedDays < 5`) with historical average -> smooths Day 1–4 spikes.
+ * - `"linear"`: standard linear burn rate extrapolation.
  */
 export function computeBudgetPace(params: {
   spent: Decimal.Value;
@@ -120,9 +130,16 @@ export function computeBudgetPace(params: {
   rangeStart: string;
   rangeEnd: string;
   todayIso: string;
+  linkedUpcomingBills?: Decimal.Value;
+  linkedPaidBills?: Decimal.Value;
+  hasLinkedBills?: boolean;
+  historicalMonthlyAvg?: Decimal.Value;
 }): BudgetPaceResult {
   let spentDec: Decimal;
   let limitDec: Decimal;
+  let linkedUpcomingDec: Decimal;
+  let linkedPaidDec: Decimal;
+  let histAvgDec: Decimal;
   try {
     spentDec = new Decimal(params.spent || 0).abs();
   } catch {
@@ -132,6 +149,21 @@ export function computeBudgetPace(params: {
     limitDec = new Decimal(params.limit || 0);
   } catch {
     limitDec = new Decimal(0);
+  }
+  try {
+    linkedUpcomingDec = new Decimal(params.linkedUpcomingBills || 0).abs();
+  } catch {
+    linkedUpcomingDec = new Decimal(0);
+  }
+  try {
+    linkedPaidDec = new Decimal(params.linkedPaidBills || 0).abs();
+  } catch {
+    linkedPaidDec = new Decimal(0);
+  }
+  try {
+    histAvgDec = new Decimal(params.historicalMonthlyAvg || 0).abs();
+  } catch {
+    histAvgDec = new Decimal(0);
   }
 
   const startStr = params.rangeStart.slice(0, 10);
@@ -171,8 +203,33 @@ export function computeBudgetPace(params: {
   const usedPct = limitDec.gt(0) ? spentDec.div(limitDec).mul(100).toNumber() : 0;
 
   let projectedEndSpend: Decimal | null = null;
+  let forecastModel: BudgetForecastModel = "linear";
+
   if (isCurrentPeriod && elapsedDays >= 1) {
-    projectedEndSpend = spentDec.div(elapsedDays).mul(totalDays);
+    if (params.hasLinkedBills) {
+      const variableSpent = Decimal.max(0, spentDec.minus(linkedPaidDec));
+      const isMostlyScheduled =
+        spentDec.isZero() || variableSpent.lte(spentDec.mul("0.15"));
+      if (isMostlyScheduled) {
+        forecastModel = "scheduled";
+        projectedEndSpend = spentDec.plus(linkedUpcomingDec);
+      } else {
+        forecastModel = "hybrid";
+        const variableDailyRate = variableSpent.div(elapsedDays);
+        projectedEndSpend = spentDec
+          .plus(linkedUpcomingDec)
+          .plus(variableDailyRate.mul(remainingDays));
+      }
+    } else if (elapsedDays < 5 && histAvgDec.gt(0)) {
+      forecastModel = "blended";
+      const weight = elapsedDays / 5;
+      const linearProj = spentDec.div(elapsedDays).mul(totalDays);
+      const blended = linearProj.mul(weight).plus(histAvgDec.mul(1 - weight));
+      projectedEndSpend = Decimal.max(spentDec, blended);
+    } else {
+      forecastModel = "linear";
+      projectedEndSpend = spentDec.div(elapsedDays).mul(totalDays);
+    }
   } else if (isPastPeriod) {
     projectedEndSpend = spentDec;
   }
@@ -191,6 +248,10 @@ export function computeBudgetPace(params: {
   if (limitDec.gt(0)) {
     if (spentDec.gt(limitDec)) {
       paceStatus = "over";
+    } else if (params.hasLinkedBills && forecastModel === "scheduled" && projectedEndSpend) {
+      if (projectedEndSpend.gt(limitDec)) paceStatus = "ahead";
+      else if (projectedEndSpend.lt(limitDec.mul("0.92"))) paceStatus = "under";
+      else paceStatus = "on_track";
     } else if (paceDeltaPct !== null) {
       if (paceDeltaPct > 8) paceStatus = "ahead";
       else if (paceDeltaPct < -8) paceStatus = "under";
@@ -219,6 +280,8 @@ export function computeBudgetPace(params: {
     paceDeltaPct,
     paceStatus,
     daysUntilExhausted,
+    forecastModel,
+    upcomingScheduledAmount: isCurrentPeriod ? linkedUpcomingDec : new Decimal(0),
   };
 }
 
@@ -227,11 +290,13 @@ export interface BurnDownPoint {
   displayDate: string;
   ideal: number;
   actual: number | null;
+  forecast: number | null;
   daily: number;
 }
 
 /**
- * Generates an intra-period daily cumulative burn-up series (`Actual Cumulative Spend` vs `Ideal Linear Pace`).
+ * Generates an intra-period daily cumulative burn-up series (`Actual Cumulative Spend` vs `Ideal Linear Pace`
+ * and optional schedule-aware `Smart Forecast` from today through period end).
  * Leaves `actual` as `null` for future dates so charts stop cleanly at today.
  */
 export function computeBudgetBurnDownSeries(params: {
@@ -246,6 +311,10 @@ export function computeBudgetBurnDownSeries(params: {
   decimals?: number;
   ratesToPrimary?: CurrencyRateMap;
   primaryCode?: string | null;
+  /** Optional map of YYYY-MM-DD -> scheduled upcoming bill total due on that date. */
+  upcomingScheduledByDate?: Record<string, Decimal.Value>;
+  /** Optional projected daily variable spend rate added on future days. */
+  projectedDailyVariableRate?: Decimal.Value;
 }): BurnDownPoint[] {
   const startStr = params.startDate.slice(0, 10);
   const endStr = params.endDate.slice(0, 10);
@@ -265,6 +334,12 @@ export function computeBudgetBurnDownSeries(params: {
   } catch {
     limitDec = new Decimal(0);
   }
+  let dailyVarRate = new Decimal(0);
+  try {
+    dailyVarRate = new Decimal(params.projectedDailyVariableRate || 0).abs();
+  } catch {
+    dailyVarRate = new Decimal(0);
+  }
 
   const dailyTotals = new Map<string, Decimal>();
   for (const g of params.groups) {
@@ -282,8 +357,29 @@ export function computeBudgetBurnDownSeries(params: {
     }
   }
 
+  const scheduledMap = new Map<string, Decimal>();
+  if (params.upcomingScheduledByDate) {
+    for (const [k, v] of Object.entries(params.upcomingScheduledByDate)) {
+      const ymd = k.slice(0, 10);
+      try {
+        const d = new Decimal(v || 0).abs();
+        if (d.gt(0)) {
+          scheduledMap.set(ymd, (scheduledMap.get(ymd) ?? new Decimal(0)).plus(d));
+        }
+      } catch {
+        // ignore invalid
+      }
+    }
+  }
+
+  const hasForecastSeries =
+    todayStr >= startStr &&
+    todayStr < endStr &&
+    (scheduledMap.size > 0 || dailyVarRate.gt(0) || params.upcomingScheduledByDate !== undefined);
+
   const points: BurnDownPoint[] = [];
   let running = new Decimal(0);
+  let forecastRunning = new Decimal(0);
   const showAllAsPast = todayStr > endStr;
 
   for (let i = 0; i < totalDays; i++) {
@@ -298,11 +394,24 @@ export function computeBudgetBurnDownSeries(params: {
       running = running.plus(dayAmt);
     }
 
+    let forecastVal: number | null = null;
+    if (hasForecastSeries) {
+      if (dateIso === todayStr) {
+        forecastRunning = running;
+        forecastVal = Number(forecastRunning.toFixed(decimals));
+      } else if (dateIso > todayStr) {
+        const sched = scheduledMap.get(dateIso) ?? new Decimal(0);
+        forecastRunning = forecastRunning.plus(sched).plus(dailyVarRate);
+        forecastVal = Number(forecastRunning.toFixed(decimals));
+      }
+    }
+
     points.push({
       date: dateIso,
       displayDate: dateIso.slice(5),
       ideal: idealVal,
       actual: isReached ? Number(running.toFixed(decimals)) : null,
+      forecast: forecastVal,
       daily: Number(dayAmt.toFixed(decimals)),
     });
   }

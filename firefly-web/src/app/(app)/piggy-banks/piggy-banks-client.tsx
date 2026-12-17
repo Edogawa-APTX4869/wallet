@@ -732,7 +732,7 @@ export function PiggyBanksClient() {
                   )}
                 </div>
 
-                <Progress value={pct} tone={summary.isComplete || pct >= 100 ? "success" : "primary"} />
+                <Progress value={pct} tone="success" />
 
                 {/* Progress Milestones Strip (25% / 50% / 75% / 100%) */}
                 {Number(a.target_amount || 0) > 0 && (

@@ -20,8 +20,10 @@ import { Badge, Card, CardTitle, Skeleton } from "@/components/ui";
 import { COLOR_PALETTE, inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { getLiabilityRemainingAmount, isLiabilityAccount } from "@/lib/liability-actions";
 import {
+  buildDailyAssetTrajectory,
   buildNetWorthTrajectory,
   computeBalanceTrend,
+  computeChartYDomain,
   computeCurrencyExposure,
 } from "./reports-math";
 
@@ -157,12 +159,25 @@ export function BalanceTab({
     });
   }, [allAccounts, selectedAccountIds, isAccountIncluded]);
 
-  // Lazily fetch transactions for backward liability balance reconstruction when True Net Worth chart is toggled on
+  const rangeDays = useMemo(() => {
+    const s = Date.parse(`${startDate.slice(0, 10)}T00:00:00Z`);
+    const e = Date.parse(`${endDate.slice(0, 10)}T00:00:00Z`);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return 31;
+    return Math.round((e - s) / 86_400_000) + 1;
+  }, [startDate, endDate]);
+
+  const isShortRange = rangeDays <= 62;
+
+  // Fetch transactions for daily asset balance reconstruction on short/monthly periods
+  // (where Firefly III's /chart/account/overview collapses to 1 point) and for True Net Worth.
   const reconstructEnd = endDate > todayIso ? endDate : todayIso;
-  const reconstructStart = priorPeriod.startDate < startDate ? priorPeriod.startDate : startDate;
+  const reconstructStart =
+    includeLiabilitiesInChart && priorPeriod.startDate < startDate
+      ? priorPeriod.startDate
+      : startDate;
   const liabilityHistoryTxQ = useQuery({
     queryKey: ["reports", "net-worth-liab-tx", reconstructStart, reconstructEnd],
-    enabled: includeLiabilitiesInChart && includedLiabilities.length > 0,
+    enabled: isShortRange || (includeLiabilitiesInChart && includedLiabilities.length > 0),
     queryFn: () => api.transactionsInRange(reconstructStart, reconstructEnd),
     staleTime: 5 * 60_000,
   });
@@ -265,7 +280,7 @@ export function BalanceTab({
   }, [includedLiabilities, toPrimary, accountBreakdown.portfolioTotal]);
 
   // Transform current period chart datasets into primary-currency timeline points
-  const assetChartPoints = useMemo(() => {
+  const rawAssetChartPoints = useMemo(() => {
     const sets = currentChartQ.data ?? [];
     const filteredSets = sets.filter((s) => accountNamesSet.has((s.label || "").toLowerCase()));
     const effectiveSets = filteredSets.length > 0 ? filteredSets : sets;
@@ -287,6 +302,21 @@ export function BalanceTab({
       balance: Math.round(balance * 100) / 100,
     }));
   }, [currentChartQ.data, accountNamesSet, accountCurrencyByName, primaryCode, toPrimary]);
+
+  const dailyAssetPoints = useMemo(() => {
+    if (!isShortRange || !liabilityHistoryTxQ.data || accounts.length === 0) return [];
+    return buildDailyAssetTrajectory({
+      accounts,
+      transactions: liabilityHistoryTxQ.data,
+      startDate,
+      endDate,
+      todayIso,
+      toPrimary,
+    });
+  }, [isShortRange, liabilityHistoryTxQ.data, accounts, startDate, endDate, todayIso, toPrimary]);
+
+  const isDailyView = dailyAssetPoints.length > 1 && (isShortRange || rawAssetChartPoints.length <= 2);
+  const assetChartPoints = isDailyView ? dailyAssetPoints : rawAssetChartPoints;
 
   // Prior period asset chart timeline points
   const priorAssetPoints = useMemo(() => {
@@ -394,10 +424,29 @@ export function BalanceTab({
     accountBreakdown.portfolioTotal,
   ]);
 
+  const periodSummary = useMemo(() => {
+    if (chartPoints.length === 0) return null;
+    const startPt = chartPoints[0];
+    const endPt = chartPoints[chartPoints.length - 1];
+    let highPt = startPt;
+    let lowPt = startPt;
+    for (const pt of chartPoints) {
+      if (pt.balance > highPt.balance) highPt = pt;
+      if (pt.balance < lowPt.balance) lowPt = pt;
+    }
+    const delta = new Decimal(endPt.balance).minus(startPt.balance);
+    return { startPt, endPt, highPt, lowPt, delta };
+  }, [chartPoints]);
+
+  const yDomain = useMemo(
+    () => computeChartYDomain(chartPoints.map((pt) => pt.balance)),
+    [chartPoints],
+  );
+
   const isLoading =
     currentChartQ.isLoading ||
     priorChartQ.isLoading ||
-    (includeLiabilitiesInChart && liabilityHistoryTxQ.isLoading);
+    ((isShortRange || includeLiabilitiesInChart) && liabilityHistoryTxQ.isLoading);
 
   return (
     <div className="flex flex-col gap-5">
@@ -405,7 +454,14 @@ export function BalanceTab({
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
           <div>
-            <CardTitle>Balance Trend &amp; Net Worth</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle>Balance Trend &amp; Net Worth</CardTitle>
+              {isDailyView && (
+                <Badge tone="primary" className="text-[10px] font-semibold">
+                  Daily view
+                </Badge>
+              )}
+            </div>
             <p className="text-xs text-muted">
               Do I have more money than before? Multi-currency FX-normalized trajectory across active accounts.
             </p>
@@ -517,6 +573,54 @@ export function BalanceTab({
               )}
             </div>
           )}
+
+          {/* Period Highlights Strip (Start -> Latest, High, Low) */}
+          {!isLoading && periodSummary && chartPoints.length > 1 && (
+            <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-xl border border-border/70 bg-surface-2/40 px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Start ({periodSummary.startPt.displayDate})
+                </p>
+                <p className="mt-0.5 truncate font-mono text-xs sm:text-sm font-semibold text-fg tabular">
+                  {formatMoney(periodSummary.startPt.balance, primaryCode, primaryDecimals)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-border/70 bg-surface-2/40 px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  In-Period Change
+                </p>
+                <p
+                  className={cn(
+                    "mt-0.5 truncate font-mono text-xs sm:text-sm font-semibold tabular",
+                    periodSummary.delta.gt(0)
+                      ? "text-success"
+                      : periodSummary.delta.lt(0)
+                        ? "text-danger"
+                        : "text-fg",
+                  )}
+                >
+                  {periodSummary.delta.gt(0) ? "+" : ""}
+                  {formatMoney(periodSummary.delta.toString(), primaryCode, primaryDecimals)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-border/70 bg-surface-2/40 px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Period High ({periodSummary.highPt.displayDate})
+                </p>
+                <p className="mt-0.5 truncate font-mono text-xs sm:text-sm font-semibold text-success tabular">
+                  {formatMoney(periodSummary.highPt.balance, primaryCode, primaryDecimals)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-border/70 bg-surface-2/40 px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  Period Low ({periodSummary.lowPt.displayDate})
+                </p>
+                <p className="mt-0.5 truncate font-mono text-xs sm:text-sm font-semibold text-danger tabular">
+                  {formatMoney(periodSummary.lowPt.balance, primaryCode, primaryDecimals)}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Recharts spline Area Chart */}
@@ -545,7 +649,8 @@ export function BalanceTab({
                   tickLine={false}
                 />
                 <YAxis
-                  width={48}
+                  width={52}
+                  domain={yDomain ?? ["auto", "auto"]}
                   tick={{ fontSize: 11, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
@@ -554,7 +659,7 @@ export function BalanceTab({
                     if (!Number.isFinite(n)) return "";
                     const abs = Math.abs(n);
                     if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-                    if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+                    if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 2)}k`;
                     return String(Math.round(n));
                   }}
                 />

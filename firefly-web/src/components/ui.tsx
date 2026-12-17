@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, Loader2, X } from "lucide-react";
 import { cn, formatMoney } from "@/lib/utils";
 import { isPrivacyMode, subscribePrivacyMode } from "@/lib/privacy-mode";
+import { progressToneBarClass, type ProgressTone } from "@/lib/progress-colors";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -322,7 +323,7 @@ export function Progress({
   markerLabel,
 }: {
   value: number;
-  tone?: "primary" | "danger" | "warning" | "success";
+  tone?: ProgressTone;
   markerPct?: number | null;
   markerLabel?: string;
 }) {
@@ -333,10 +334,7 @@ export function Progress({
       <div
         className={cn(
           "h-full rounded-full transition-all duration-500 ease-out",
-          tone === "primary" && "bg-primary",
-          tone === "danger" && "bg-danger",
-          tone === "warning" && "bg-warning",
-          tone === "success" && "bg-success",
+          progressToneBarClass(tone),
         )}
         style={{ width: `${pct}%`, transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)" }}
       />

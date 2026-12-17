@@ -40,6 +40,11 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
+import {
+  computeLinkedBillsPeriodBreakdown,
+  resolveEffectiveBillBudgetMap,
+} from "@/lib/bill-budget-links";
+import { budgetProgressTone } from "@/lib/progress-colors";
 import { useUndoableDeleteTransaction } from "@/lib/use-undoable-delete";
 import { buildTransactionsCsv, downloadTextFile } from "@/lib/transaction-tools";
 import type {
@@ -718,6 +723,12 @@ export function BudgetDetailClient({ id }: { id: string }) {
     staleTime: 60_000,
   });
 
+  const billsQ = useQuery({
+    queryKey: ["bills", startDate || defaultMonth.start, endDate || defaultMonth.end],
+    queryFn: () => api.bills(startDate || defaultMonth.start, endDate || defaultMonth.end),
+    staleTime: 60_000,
+  });
+
   const { pendingDeleteIds, scheduleDelete } = useUndoableDeleteTransaction({
     extraQueryKeys: [["budget", id]],
   });
@@ -1026,6 +1037,53 @@ export function BudgetDetailClient({ id }: { id: string }) {
     ? periodHeadlineSpent.div(periodHeadlineLimit).mul(100).toNumber()
     : 0;
 
+  const billBudgetMap = resolveEffectiveBillBudgetMap(
+    dashboardPrefsQ.data?.billBudgetMap,
+  );
+
+  const paidBillIdsInPeriod = useMemo(() => {
+    const set = new Set<string>();
+    if (period === "all" || !startDate || !endDate) return set;
+    for (const g of allBudgetGroups) {
+      for (const s of g.attributes.transactions) {
+        if (!splitBelongsToBudget(s, id, bAttr?.name)) continue;
+        const ymd = (s.date ?? "").slice(0, 10);
+        if (ymd >= startDate && ymd <= endDate && s.bill_id) {
+          set.add(String(s.bill_id));
+        }
+      }
+    }
+    return set;
+  }, [allBudgetGroups, id, bAttr?.name, period, startDate, endDate]);
+
+  const linkedBillsBreakdown = useMemo(
+    () =>
+      computeLinkedBillsPeriodBreakdown({
+        bills: billsQ.data ?? [],
+        billBudgetMap,
+        budgetId: id,
+        rangeStart: startDate || defaultMonth.start,
+        rangeEnd: endDate || defaultMonth.end,
+        todayIso,
+        targetCode: budgetCode,
+        rates: ratesToPrimaryQ.data,
+        paidBillIdsInPeriod,
+      }),
+    [
+      billsQ.data,
+      billBudgetMap,
+      id,
+      startDate,
+      endDate,
+      defaultMonth.start,
+      defaultMonth.end,
+      todayIso,
+      budgetCode,
+      ratesToPrimaryQ.data,
+      paidBillIdsInPeriod,
+    ],
+  );
+
   const periodPace = useMemo(() => {
     if (period === "all" || !startDate || !endDate) return null;
     return computeBudgetPace({
@@ -1034,11 +1092,41 @@ export function BudgetDetailClient({ id }: { id: string }) {
       rangeStart: startDate,
       rangeEnd: endDate,
       todayIso,
+      hasLinkedBills: linkedBillsBreakdown.linkedBills.length > 0,
+      linkedPaidBills: linkedBillsBreakdown.paidInPeriod,
+      linkedUpcomingBills: linkedBillsBreakdown.upcomingInPeriod,
+      historicalMonthlyAvg: historyStats.monthlyAvg,
     });
-  }, [period, startDate, endDate, periodHeadlineSpent, periodHeadlineLimit, todayIso]);
+  }, [
+    period,
+    startDate,
+    endDate,
+    periodHeadlineSpent,
+    periodHeadlineLimit,
+    todayIso,
+    linkedBillsBreakdown,
+    historyStats.monthlyAvg,
+  ]);
 
   const burnDownSeries = useMemo(() => {
     if (period === "all" || !startDate || !endDate) return [];
+    const upcomingByDate: Record<string, Decimal> = {};
+    for (const occ of linkedBillsBreakdown.upcomingOccurrences) {
+      const targetDay = occ.dueDate > todayIso ? occ.dueDate : todayIso;
+      upcomingByDate[targetDay] = (upcomingByDate[targetDay] ?? new Decimal(0)).plus(occ.amount);
+    }
+    const projectedDailyVar =
+      periodPace && periodPace.remainingDays > 0 && periodPace.projectedEndSpend
+        ? periodPace.forecastModel === "scheduled"
+          ? new Decimal(0)
+          : Decimal.max(
+              0,
+              periodPace.projectedEndSpend
+                .minus(periodHeadlineSpent)
+                .minus(linkedBillsBreakdown.upcomingInPeriod),
+            ).div(periodPace.remainingDays)
+        : new Decimal(0);
+
     return computeBudgetBurnDownSeries({
       groups: allBudgetGroups,
       budgetId: id,
@@ -1051,6 +1139,9 @@ export function BudgetDetailClient({ id }: { id: string }) {
       decimals: budgetDecimals,
       ratesToPrimary: ratesToPrimaryQ.data,
       primaryCode: defaultCode,
+      upcomingScheduledByDate:
+        linkedBillsBreakdown.linkedBills.length > 0 ? upcomingByDate : undefined,
+      projectedDailyVariableRate: projectedDailyVar,
     });
   }, [
     period,
@@ -1061,10 +1152,13 @@ export function BudgetDetailClient({ id }: { id: string }) {
     bAttr?.name,
     budgetCode,
     periodHeadlineLimit,
+    periodHeadlineSpent,
     todayIso,
     budgetDecimals,
     ratesToPrimaryQ.data,
     defaultCode,
+    linkedBillsBreakdown,
+    periodPace,
   ]);
 
   const hasLocalTxFilters = hasActiveBudgetTxFilters(txFilters);
@@ -1383,8 +1477,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {periodPace?.projectedEndSpend && periodPace.elapsedPct !== null && (
-                <span className="text-xs text-muted tabular">
-                  Projected end:{" "}
+                <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-muted tabular">
+                  <span>Projected end:</span>
                   <strong
                     className={cn(
                       periodPace.projectedOverAmount.gt(0) ? "text-warning" : "text-fg",
@@ -1396,6 +1490,15 @@ export function BudgetDetailClient({ id }: { id: string }) {
                       decimals={budgetDecimals}
                     />
                   </strong>
+                  {periodPace.forecastModel !== "linear" && (
+                    <Badge tone="primary" className="text-[10px] font-medium">
+                      {periodPace.forecastModel === "scheduled"
+                        ? "Scheduled bills"
+                        : periodPace.forecastModel === "hybrid"
+                          ? "Bills + variable"
+                          : "3M blended"}
+                    </Badge>
+                  )}
                 </span>
               )}
               <span className="font-mono text-xs text-muted tabular">
@@ -1415,7 +1518,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
           </div>
           <Progress
             value={periodPct}
-            tone={periodPct >= 100 ? "danger" : periodPct >= 80 ? "warning" : "primary"}
+            tone={budgetProgressTone(periodPct, periodHeadlineLeft.lt(0))}
             markerPct={periodPace?.elapsedPct}
             markerLabel={
               periodPace?.elapsedPct !== null && periodPace?.elapsedPct !== undefined
@@ -1474,7 +1577,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                     {!sl.isSynthesized && sl.amount.gt(0) && (
                       <Progress
                         value={slPct}
-                        tone={slPct >= 100 ? "danger" : slPct >= 80 ? "warning" : "primary"}
+                        tone={budgetProgressTone(slPct, sl.left.lt(0))}
                       />
                     )}
                   </div>
@@ -1565,9 +1668,63 @@ export function BudgetDetailClient({ id }: { id: string }) {
                   animationDuration={600}
                   animationEasing="ease-out"
                 />
+                {burnDownSeries.some((pt) => pt.forecast !== null) && (
+                  <Line
+                    type="stepAfter"
+                    dataKey="forecast"
+                    name="Smart forecast"
+                    stroke="var(--warning)"
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                    dot={false}
+                    connectNulls={false}
+                    isAnimationActive
+                    animationDuration={600}
+                    animationEasing="ease-out"
+                  />
+                )}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
+
+          {linkedBillsBreakdown.linkedBills.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface-2/40 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-fg">
+                  Linked subscriptions ({linkedBillsBreakdown.linkedBills.length}):
+                </span>
+                <Badge tone="success" className="text-[10px]">
+                  {linkedBillsBreakdown.paidOccurrences.length} paid
+                </Badge>
+                <Badge
+                  tone={linkedBillsBreakdown.upcomingOccurrences.length > 0 ? "warning" : "neutral"}
+                  className="text-[10px]"
+                >
+                  {linkedBillsBreakdown.upcomingOccurrences.length} upcoming
+                  {linkedBillsBreakdown.upcomingInPeriod.gt(0) && (
+                    <>
+                      {" · "}
+                      <Money
+                        amount={linkedBillsBreakdown.upcomingInPeriod.toString()}
+                        code={budgetCode}
+                        decimals={budgetDecimals}
+                      />
+                    </>
+                  )}
+                </Badge>
+              </div>
+              <span className="font-mono text-[11px] text-muted tabular">
+                Monthly equiv:{" "}
+                <strong className="text-fg">
+                  <Money
+                    amount={linkedBillsBreakdown.monthlyEquivalentTotal.toString()}
+                    code={budgetCode}
+                    decimals={budgetDecimals}
+                  />
+                </strong>
+              </span>
+            </div>
+          )}
         </Card>
       )}
 
@@ -1760,13 +1917,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                       <div className="flex-1">
                         <Progress
                           value={pt.utilizationPct}
-                          tone={
-                            pt.utilizationPct >= 100
-                              ? "danger"
-                              : pt.utilizationPct >= 80
-                                ? "warning"
-                                : "primary"
-                          }
+                          tone={budgetProgressTone(pt.utilizationPct, pt.remaining.lt(0))}
                         />
                       </div>
                       <span className="w-9 text-right font-mono text-[11px] text-muted tabular">
@@ -1861,13 +2012,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                             <div className="flex-1">
                               <Progress
                                 value={pt.utilizationPct}
-                                tone={
-                                  pt.utilizationPct >= 100
-                                    ? "danger"
-                                    : pt.utilizationPct >= 80
-                                      ? "warning"
-                                      : "primary"
-                                }
+                                tone={budgetProgressTone(pt.utilizationPct, pt.remaining.lt(0))}
                               />
                             </div>
                             <span className="w-10 text-right font-mono text-[11px] text-muted tabular">

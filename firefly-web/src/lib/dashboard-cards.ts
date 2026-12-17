@@ -38,6 +38,7 @@ export interface DashboardPreferences {
   cards: DashboardCardConfig[];
   categoryOrder?: string[];
   categoryBudgetMap?: Record<string, string>;
+  billBudgetMap?: Record<string, string>;
   liabilityCategories?: {
     giveCategory?: string;
     takeCategory?: string;

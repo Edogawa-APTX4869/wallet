@@ -38,6 +38,12 @@ import { ASSET_LIKE, useAccounts, useCurrencies, usePrimaryCurrency, useRatesToP
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
 import { pushRecentAccountId, resolveDefaultAccountForList } from "@/lib/recent-selections";
 import { isLiabilityAccount } from "@/lib/liability-actions";
+import { companionFetch } from "@/lib/offline-sync";
+import type { DashboardPreferences } from "@/lib/dashboard-cards";
+import {
+  resolveEffectiveBillBudgetMap,
+  saveLocalBillBudgetMap,
+} from "@/lib/bill-budget-links";
 import { cn, formatDate, formatMoney, isoDate, isoDateTimeWithOffset, isoTime, monthRange, parseAmount } from "@/lib/utils";
 import {
   buildBillRulePayload,
@@ -1855,6 +1861,53 @@ function BillsSection() {
   const ruleGroupsQ = useQuery({ queryKey: ["rule-groups"], queryFn: api.ruleGroups });
   const categoriesQ = useQuery({ queryKey: ["categories-list"], queryFn: () => api.categories(), staleTime: 5 * 60_000 });
   const budgetsQ = useQuery({ queryKey: ["budgets-list"], queryFn: () => api.budgets(month.start, month.end), staleTime: 5 * 60_000 });
+  const dashboardPrefsQ = useQuery({
+    queryKey: ["dashboard-prefs"],
+    queryFn: async () => {
+      try {
+        const json = await companionFetch<{ data?: DashboardPreferences }>("/api/companion/dashboard");
+        return json.data ?? null;
+      } catch {
+        return null as DashboardPreferences | null;
+      }
+    },
+    staleTime: 60_000,
+  });
+  const activeBudgets = useMemo(
+    () => (budgetsQ.data ?? []).filter((b) => b.attributes.active !== false),
+    [budgetsQ.data],
+  );
+  const billBudgetMap = resolveEffectiveBillBudgetMap(dashboardPrefsQ.data?.billBudgetMap);
+  const linkBillBudgetMut = useMutation({
+    mutationFn: async ({ billId, billName, budgetId }: { billId: string; billName: string; budgetId: string }) => {
+      const nextMap: Record<string, string> = { ...billBudgetMap };
+      if (budgetId) {
+        nextMap[billId] = budgetId;
+      } else {
+        delete nextMap[billId];
+      }
+      saveLocalBillBudgetMap(nextMap);
+      try {
+        await companionFetch("/api/companion/dashboard", {
+          method: "PUT",
+          label: "Link subscription to budget",
+          body: { billBudgetMap: nextMap },
+        });
+      } catch {
+        // LocalStorage fallback already saved
+      }
+      return { billName, budgetId };
+    },
+    onSuccess: ({ billName, budgetId }) => {
+      qc.invalidateQueries({ queryKey: ["dashboard-prefs"] });
+      const bName = activeBudgets.find((b) => String(b.id) === budgetId)?.attributes.name;
+      toast(
+        bName
+          ? `Linked "${billName}" → ${bName} (included in budget forecast)`
+          : `Unlinked budget from "${billName}"`,
+      );
+    },
+  });
   const accountsQ = useAccounts("asset");
   const allAccountsQ = useAccounts("all");
   const currenciesQ = useCurrencies();
@@ -2255,6 +2308,28 @@ function BillsSection() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {activeBudgets.length > 0 && (
+                        <Select
+                          aria-label={`Linked budget for ${a.name}`}
+                          title="Link this subscription to a budget for smart forecasting"
+                          value={billBudgetMap[String(b.id)] ?? ""}
+                          onChange={(e) =>
+                            linkBillBudgetMut.mutate({
+                              billId: String(b.id),
+                              billName: a.name,
+                              budgetId: e.target.value,
+                            })
+                          }
+                          className="h-8 w-auto max-w-[145px] py-0 text-base md:text-xs"
+                        >
+                          <option value="">No budget</option>
+                          {activeBudgets.map((bg) => (
+                            <option key={bg.id} value={String(bg.id)}>
+                              {bg.attributes.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
                       <Button
                         size="sm"
                         onClick={() => {

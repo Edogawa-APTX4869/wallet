@@ -26,6 +26,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
+import { budgetProgressTone } from "@/lib/progress-colors";
 import type { Account, Resource } from "@/lib/firefly/types";
 import {
   convertCurrencyAmount,
@@ -630,8 +631,7 @@ export function BudgetsReportTab({
           <div className="flex flex-col divide-y divide-border">
             {reportData.items.map(
               ({ row, limitPrimary, spentPrimary, variancePrimary, pct, isOver, pace, safeDailySpend, isPacingOver }) => {
-                const tone =
-                  pct >= 100 || isOver ? "danger" : pct >= 80 || isPacingOver ? "warning" : "primary";
+                const tone = budgetProgressTone(pct, isOver);
 
                 return (
                   <Link

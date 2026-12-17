@@ -232,3 +232,103 @@ describe("Milestone 4 Reports Mathematical Engine & Aggregations", () => {
     });
   });
 });
+
+import Decimal from "decimal.js";
+import type { Account, Resource, TransactionGroup } from "@/lib/firefly/types";
+import { buildDailyAssetTrajectory, computeChartYDomain } from "./reports-math";
+
+describe("buildDailyAssetTrajectory & computeChartYDomain", () => {
+  const toPrimary = (amt: string | number | Decimal) => new Decimal(amt);
+
+  it("reconstructs daily balances for 'This month' and caps future days at todayIso", () => {
+    const accounts: Resource<Account>[] = [
+      {
+        id: "1",
+        type: "accounts",
+        attributes: {
+          name: "Checking",
+          type: "asset",
+          active: true,
+          current_balance: "1000",
+          currency_code: "BHD",
+        },
+      },
+      {
+        id: "2",
+        type: "accounts",
+        attributes: {
+          name: "Savings",
+          type: "asset",
+          active: true,
+          current_balance: "500",
+          currency_code: "BHD",
+        },
+      },
+    ];
+
+    const transactions: Resource<TransactionGroup>[] = [
+      // Dec 03: expense of 100 from Checking -> balance dropped from 1600 to 1500
+      {
+        id: "t1",
+        type: "transactions",
+        attributes: {
+          transactions: [
+            {
+              type: "withdrawal",
+              date: "2026-12-03T10:00:00Z",
+              amount: "100",
+              description: "Groceries",
+              source_id: "1",
+              destination_id: "99",
+              currency_code: "BHD",
+            },
+          ],
+        },
+      },
+      // Dec 02: internal transfer Checking -> Savings (net 0 across total assets)
+      {
+        id: "t2",
+        type: "transactions",
+        attributes: {
+          transactions: [
+            {
+              type: "transfer",
+              date: "2026-12-02T10:00:00Z",
+              amount: "200",
+              description: "Move to savings",
+              source_id: "1",
+              destination_id: "2",
+              currency_code: "BHD",
+            },
+          ],
+        },
+      },
+    ];
+
+    const pts = buildDailyAssetTrajectory({
+      accounts,
+      transactions,
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+      todayIso: "2026-12-04",
+      toPrimary,
+    });
+
+    expect(pts).toEqual([
+      { fullDate: "2026-12-01", displayDate: "12-01", balance: 1600 },
+      { fullDate: "2026-12-02", displayDate: "12-02", balance: 1600 },
+      { fullDate: "2026-12-03", displayDate: "12-03", balance: 1500 },
+      { fullDate: "2026-12-04", displayDate: "12-04", balance: 1500 },
+    ]);
+  });
+
+  it("computes a zoomed Y-axis domain around narrow balance ranges", () => {
+    const domain = computeChartYDomain([4390, 4401.63, 4413.5]);
+    expect(domain).toBeDefined();
+    expect(domain![0]).toBeGreaterThan(4300);
+    expect(domain![0]).toBeLessThan(4390);
+    expect(domain![1]).toBeGreaterThan(4413.5);
+    expect(domain![1]).toBeLessThan(4500);
+  });
+});
+

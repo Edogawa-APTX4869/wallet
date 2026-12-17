@@ -9,6 +9,12 @@ import { companionFetch } from "@/lib/offline-sync";
 import type { AutoBudgetPeriod, AutoBudgetType, Budget, Resource } from "@/lib/firefly/types";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import {
+  billIdsForBudget,
+  normalizeBillToMonthlyAmount,
+  resolveEffectiveBillBudgetMap,
+  saveLocalBillBudgetMap,
+} from "@/lib/bill-budget-links";
+import {
   categoriesForBudget,
   resolveEffectiveCategoryBudgetMap,
   saveLocalCategoryBudgetMap,
@@ -195,12 +201,19 @@ function BudgetConfigModalContent({
   const [attachments, setAttachments] = useState<Array<{ name: string; type: string; dataUrl: string }>>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [linkedCatsDraft, setLinkedCatsDraft] = useState<string[] | null>(null);
+  const [linkedBillsDraft, setLinkedBillsDraft] = useState<string[] | null>(null);
   const [backfillCurrentMonth, setBackfillCurrentMonth] = useState(false);
 
   const month = monthRange(0);
   const categoriesQ = useQuery({
     queryKey: ["categories-list"],
     queryFn: () => api.categories(),
+    staleTime: 5 * 60_000,
+    enabled: open,
+  });
+  const billsQ = useQuery({
+    queryKey: ["bills-list", month.start, month.end],
+    queryFn: () => api.bills(month.start, month.end),
     staleTime: 5 * 60_000,
     enabled: open,
   });
@@ -227,9 +240,20 @@ function BudgetConfigModalContent({
   const effectiveCategoryBudgetMap = resolveEffectiveCategoryBudgetMap(
     dashboardPrefsQ.data?.categoryBudgetMap,
   );
+  const effectiveBillBudgetMap = resolveEffectiveBillBudgetMap(
+    dashboardPrefsQ.data?.billBudgetMap,
+  );
   const linkedCats =
     linkedCatsDraft ??
     (budget ? categoriesForBudget(effectiveCategoryBudgetMap, budget.id) : []);
+  const linkedBillIds =
+    linkedBillsDraft ??
+    (budget ? billIdsForBudget(effectiveBillBudgetMap, budget.id) : []);
+
+  const activeBills = (billsQ.data ?? []).filter((b) => b.attributes.active !== false);
+  const linkedBillsMonthlyTotal = activeBills
+    .filter((b) => linkedBillIds.includes(String(b.id)))
+    .reduce((sum, b) => sum.plus(normalizeBillToMonthlyAmount(b)), new Decimal(0));
 
   const toggleLinkedCategory = (catName: string) => {
     const current =
@@ -243,7 +267,19 @@ function BudgetConfigModalContent({
     );
   };
 
+  const toggleLinkedBill = (billId: string) => {
+    const current =
+      linkedBillsDraft ??
+      (budget ? billIdsForBudget(effectiveBillBudgetMap, budget.id) : []);
+    const exists = current.includes(billId);
+    setLinkedBillsDraft(
+      exists ? current.filter((id) => id !== billId) : [...current, billId],
+    );
+  };
+
   const currencyCode = selectedCurrency ?? primaryCode;
+  const currencyDecimals =
+    currencies.find((c) => c.attributes.code === currencyCode)?.attributes.decimal_places ?? 2;
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ["budgets"] });
@@ -277,22 +313,39 @@ function BudgetConfigModalContent({
         }
       }
 
-      if (budgetId && linkedCatsDraft !== null) {
-        const nextMap: Record<string, string> = {};
-        for (const [cat, bId] of Object.entries(effectiveCategoryBudgetMap)) {
-          if (bId !== String(budgetId)) {
-            nextMap[cat] = bId;
+      if (budgetId && (linkedCatsDraft !== null || linkedBillsDraft !== null)) {
+        const prefBody: Partial<DashboardPreferences> = {};
+        if (linkedCatsDraft !== null) {
+          const nextMap: Record<string, string> = {};
+          for (const [cat, bId] of Object.entries(effectiveCategoryBudgetMap)) {
+            if (bId !== String(budgetId)) {
+              nextMap[cat] = bId;
+            }
           }
+          for (const cat of linkedCatsDraft) {
+            nextMap[cat] = String(budgetId);
+          }
+          saveLocalCategoryBudgetMap(nextMap);
+          prefBody.categoryBudgetMap = nextMap;
         }
-        for (const cat of linkedCatsDraft) {
-          nextMap[cat] = String(budgetId);
+        if (linkedBillsDraft !== null) {
+          const nextBillMap: Record<string, string> = {};
+          for (const [billId, bId] of Object.entries(effectiveBillBudgetMap)) {
+            if (bId !== String(budgetId)) {
+              nextBillMap[billId] = bId;
+            }
+          }
+          for (const billId of linkedBillsDraft) {
+            nextBillMap[billId] = String(budgetId);
+          }
+          saveLocalBillBudgetMap(nextBillMap);
+          prefBody.billBudgetMap = nextBillMap;
         }
-        saveLocalCategoryBudgetMap(nextMap);
         try {
           await companionFetch("/api/companion/dashboard", {
             method: "PUT",
-            label: "Save category-budget links",
-            body: { categoryBudgetMap: nextMap },
+            label: "Save budget links",
+            body: prefBody,
           });
         } catch {
           // LocalStorage fallback already saved for offline / standalone APK mode
@@ -329,6 +382,7 @@ function BudgetConfigModalContent({
     onSuccess: ({ backfilledCount }) => {
       invalidateAll();
       setLinkedCatsDraft(null);
+      setLinkedBillsDraft(null);
       setBackfillCurrentMonth(false);
       if (!isEdit && returnHere) {
         toast(
@@ -628,6 +682,76 @@ function BudgetConfigModalContent({
                 {month.label}
               </span>
             </label>
+          )}
+        </div>
+
+        {/* Linked subscriptions & bills for smart schedule-aware forecasting & limit building */}
+        <div className="rounded-xl border border-border bg-surface-2/40 p-3.5 flex flex-col gap-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                Linked subscriptions &amp; bills (smart forecast)
+              </p>
+              <p className="mt-0.5 text-xs text-muted">
+                Link fixed recurring bills so end-of-month forecasts use exact due dates instead of daily extrapolation.
+              </p>
+            </div>
+            {linkedBillsMonthlyTotal.gt(0) && (
+              <button
+                data-compact-control="true"
+                type="button"
+                onClick={() => {
+                  if (autoBudgetType === "none") setAutoBudgetType("reset");
+                  setAutoBudgetPeriod("monthly");
+                  setAutoBudgetAmount(linkedBillsMonthlyTotal.toFixed(currencyDecimals));
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary-soft px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/15 transition cursor-pointer"
+                title="Set monthly auto-budget limit from linked subscriptions"
+              >
+                Use {currencyCode} {linkedBillsMonthlyTotal.toFixed(currencyDecimals)}/mo as limit
+              </button>
+            )}
+          </div>
+          {activeBills.length === 0 ? (
+            <p className="text-xs text-muted">
+              {billsQ.isLoading ? "Loading subscriptions…" : "No active subscriptions or bills found yet."}
+            </p>
+          ) : (
+            <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pt-1">
+              {activeBills.map((bill) => {
+                const bId = String(bill.id);
+                const isSelected = linkedBillIds.includes(bId);
+                const otherBudgetId =
+                  effectiveBillBudgetMap[bId] && effectiveBillBudgetMap[bId] !== String(budget?.id ?? "")
+                    ? effectiveBillBudgetMap[bId]
+                    : undefined;
+                const otherBudgetName = otherBudgetId
+                  ? budgetsQ.data?.find((b) => String(b.id) === otherBudgetId)?.attributes.name
+                  : undefined;
+
+                return (
+                  <button
+                    data-compact-control="true"
+                    key={bill.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => toggleLinkedBill(bId)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                      isSelected
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-border bg-surface text-fg hover:bg-surface-2",
+                    )}
+                  >
+                    {isSelected && <Check className="size-3 shrink-0" aria-hidden />}
+                    <span>{bill.attributes.name}</span>
+                    {!isSelected && otherBudgetName && (
+                      <span className="text-[10px] text-muted">· {otherBudgetName}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
 

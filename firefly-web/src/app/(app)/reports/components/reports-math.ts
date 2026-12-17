@@ -1274,3 +1274,169 @@ export function computeCurrencyExposure(params: {
   return { rows, totalPrimary: totalPositivePrimary, foreignSharePct };
 }
 
+export interface DailyAssetPoint {
+  fullDate: string;
+  displayDate: string;
+  balance: number;
+}
+
+/**
+ * Reconstructs a day-by-day primary-currency asset balance series from `startDate` through
+ * `min(endDate, todayIso)` by walking backward from each active account's current balance using
+ * the period's transactions. Solves Firefly III's `/chart/account/overview` collapsing single-month
+ * ranges (like "This month" or "Last month") into a single static point.
+ */
+export function buildDailyAssetTrajectory(params: {
+  accounts: Resource<Account>[];
+  transactions: Resource<TransactionGroup>[];
+  startDate: string;
+  endDate: string;
+  todayIso: string;
+  toPrimary: (amount: string | number | Decimal, code?: string | null) => Decimal;
+}): DailyAssetPoint[] {
+  const { accounts, transactions, startDate, endDate, todayIso, toPrimary } = params;
+  const cleanStart = startDate.slice(0, 10);
+  const cleanEnd = endDate.slice(0, 10);
+  const cleanToday = todayIso.slice(0, 10);
+  if (!cleanStart || !cleanEnd || cleanStart > cleanEnd) return [];
+
+  // Cap future dates at today so "This month" plots up through today instead of flat future days
+  const effectiveEnd =
+    cleanStart <= cleanToday && cleanEnd > cleanToday ? cleanToday : cleanEnd;
+
+  const activeAssets = accounts.filter((a) => a.attributes.active !== false);
+  const accountIds = new Set(activeAssets.map((a) => String(a.id)));
+  const accountCurrencyById = new Map<string, string>();
+
+  let currentTotalPrimary = new Decimal(0);
+  for (const acc of activeAssets) {
+    const code = acc.attributes.currency_code || "";
+    accountCurrencyById.set(String(acc.id), code);
+    currentTotalPrimary = currentTotalPrimary.plus(
+      toPrimary(new Decimal(acc.attributes.current_balance || 0), code),
+    );
+  }
+
+  // Group net primary-currency deltas by YYYY-MM-DD across the included asset accounts
+  const dailyNetDelta = new Map<string, Decimal>();
+  for (const g of transactions) {
+    for (const s of g.attributes.transactions ?? []) {
+      const rawDate = (s.date ?? "").trim();
+      const ymd = /^\d{4}-\d{2}-\d{2}/.test(rawDate) ? rawDate.slice(0, 10) : extractLocalDate(rawDate);
+      if (!ymd) continue;
+
+      const srcId = s.source_id ? String(s.source_id) : "";
+      const destId = s.destination_id ? String(s.destination_id) : "";
+      const srcIn = Boolean(srcId && accountIds.has(srcId));
+      const destIn = Boolean(destId && accountIds.has(destId));
+
+      if (!srcIn && !destIn) continue;
+
+      let amtDec = new Decimal(0);
+      try {
+        amtDec = new Decimal(s.amount || 0).abs();
+      } catch {
+        continue;
+      }
+      if (amtDec.lte(0)) continue;
+
+      // Transfers between two included accounts have zero net impact on total assets (aside from FX diff)
+      let delta = new Decimal(0);
+      if (destIn) {
+        const destCode = accountCurrencyById.get(destId) || s.currency_code;
+        const useForeign =
+          s.foreign_amount &&
+          s.foreign_currency_code &&
+          destCode &&
+          s.foreign_currency_code.toUpperCase() === destCode.toUpperCase();
+        const destVal = useForeign
+          ? toPrimary(new Decimal(s.foreign_amount!).abs(), s.foreign_currency_code)
+          : toPrimary(amtDec, s.currency_code);
+        delta = delta.plus(destVal);
+      }
+      if (srcIn) {
+        const srcVal = toPrimary(amtDec, s.currency_code);
+        delta = delta.minus(srcVal);
+      }
+
+      if (!delta.isZero()) {
+        dailyNetDelta.set(ymd, (dailyNetDelta.get(ymd) ?? new Decimal(0)).plus(delta));
+      }
+    }
+  }
+
+  // Generate calendar days from cleanStart to effectiveEnd
+  const days: string[] = [];
+  const [sy, sm, sd] = parseIsoCalendarParts(cleanStart);
+  const [ey, em, ed] = parseIsoCalendarParts(effectiveEnd);
+  if (!sy || !sm || !sd || !ey || !em || !ed) return [];
+
+  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
+  const endUtc = new Date(Date.UTC(ey, em - 1, ed));
+  let guard = 0;
+  while (cursor <= endUtc && guard < 400) {
+    const y = cursor.getUTCFullYear();
+    const m = String(cursor.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(cursor.getUTCDate()).padStart(2, "0");
+    days.push(`${y}-${m}-${d}`);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    guard++;
+  }
+
+  if (days.length === 0) return [];
+
+  // Anchor at effectiveEnd: walk from todayIso to effectiveEnd first if they differ
+  let running = currentTotalPrimary;
+  if (effectiveEnd < cleanToday) {
+    for (const [ymd, delta] of dailyNetDelta.entries()) {
+      if (ymd > effectiveEnd && ymd <= cleanToday) {
+        running = running.minus(delta);
+      }
+    }
+  } else if (effectiveEnd > cleanToday) {
+    for (const [ymd, delta] of dailyNetDelta.entries()) {
+      if (ymd > cleanToday && ymd <= effectiveEnd) {
+        running = running.plus(delta);
+      }
+    }
+  }
+
+  // Walk backward from effectiveEnd down to cleanStart
+  const pointsReversed: DailyAssetPoint[] = [];
+  for (let i = days.length - 1; i >= 0; i--) {
+    const day = days[i];
+    pointsReversed.push({
+      fullDate: day,
+      displayDate: day.slice(5),
+      balance: running.toDecimalPlaces(2).toNumber(),
+    });
+    const deltaOnDay = dailyNetDelta.get(day);
+    if (deltaOnDay) {
+      running = running.minus(deltaOnDay);
+    }
+  }
+
+  return pointsReversed.reverse();
+}
+
+/**
+ * Computes a zoomed, padded Y-axis domain `[min, max]` so subtle daily balance changes
+ * (e.g. +/- 15 BHD on a 4,400 BHD portfolio) remain clearly visible instead of flattening out.
+ */
+export function computeChartYDomain(values: number[]): [number, number] | undefined {
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (finite.length === 0) return undefined;
+  let min = finite[0];
+  let max = finite[0];
+  for (const v of finite) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const span = max - min;
+  const pad = span > 0 ? span * 0.2 : Math.max(Math.abs(max) * 0.02, 5);
+  const lower = min >= 0 ? Math.max(0, Math.floor(min - pad)) : Math.floor(min - pad);
+  const upper = Math.ceil(max + pad);
+  return [lower, upper === lower ? upper + 1 : upper];
+}
+
+

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getKv, setKv } from "@/lib/server/db";
 import { getSession } from "@/lib/server/session";
+import { sanitizeBillBudgetMap } from "@/lib/bill-budget-links";
 import { sanitizeCategoryBudgetMap } from "@/lib/category-budget-links";
 import { DEFAULT_DASHBOARD_PREFS, sanitizeCards, type DashboardPreferences } from "@/lib/dashboard-cards";
 
@@ -13,6 +14,9 @@ function read(): DashboardPreferences {
     ...(Array.isArray(saved.categoryOrder) ? { categoryOrder: saved.categoryOrder.map(String) } : {}),
     ...(saved.categoryBudgetMap && typeof saved.categoryBudgetMap === "object"
       ? { categoryBudgetMap: sanitizeCategoryBudgetMap(saved.categoryBudgetMap) }
+      : {}),
+    ...(saved.billBudgetMap && typeof saved.billBudgetMap === "object"
+      ? { billBudgetMap: sanitizeBillBudgetMap(saved.billBudgetMap) }
       : {}),
     ...(saved.liabilityCategories && typeof saved.liabilityCategories === "object"
       ? {
@@ -54,6 +58,11 @@ export async function PUT(req: NextRequest) {
       ? { categoryBudgetMap: sanitizeCategoryBudgetMap(body.categoryBudgetMap) }
       : current.categoryBudgetMap
         ? { categoryBudgetMap: current.categoryBudgetMap }
+        : {}),
+    ...(body.billBudgetMap && typeof body.billBudgetMap === "object"
+      ? { billBudgetMap: sanitizeBillBudgetMap(body.billBudgetMap) }
+      : current.billBudgetMap
+        ? { billBudgetMap: current.billBudgetMap }
         : {}),
     ...(body.liabilityCategories && typeof body.liabilityCategories === "object"
       ? {

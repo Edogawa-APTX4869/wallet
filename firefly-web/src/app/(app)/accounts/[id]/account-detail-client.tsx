@@ -82,6 +82,7 @@ import {
   Input,
   Money,
   PageHeader,
+  Progress,
   Select,
   Skeleton,
 } from "@/components/ui";
@@ -1820,15 +1821,7 @@ export function AccountDetailClient({ id }: { id: string }) {
                 {liabilityProgress.pct}%
               </p>
               <div className="flex flex-col gap-1">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                  <div
-                    className={cn(
-                      "h-full rounded-full transition-all duration-300",
-                      liabilityProgress.pct >= 100 ? "bg-success" : "bg-primary",
-                    )}
-                    style={{ width: `${liabilityProgress.pct}%` }}
-                  />
-                </div>
+                <Progress value={liabilityProgress.pct} tone="success" />
                 <span className="truncate text-[11px] text-muted">
                   {liabilityProgress.remainingAmount.lte(0) ? (
                     "Settled"

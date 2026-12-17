@@ -20,7 +20,13 @@ import { DirectPeriodControl } from "@/components/direct-period-picker";
 import { inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { cn } from "@/lib/utils";
 import { companionFetch } from "@/lib/offline-sync";
-import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Money, PageHeader, Skeleton } from "@/components/ui";
+import type { DashboardPreferences } from "@/lib/dashboard-cards";
+import {
+  resolveEffectiveCategoryBudgetMap,
+  resolveLinkedBudgetId,
+  saveLocalCategoryBudgetMap,
+} from "@/lib/category-budget-links";
+import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
 import { ConfirmSheet } from "@/components/action-sheets";
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
@@ -83,6 +89,67 @@ export function CategoriesClient() {
   const categoriesQ = useQuery({
     queryKey: ["categories", startDate, endDate],
     queryFn: () => api.categories(startDate, endDate),
+  });
+
+  const budgetsQ = useQuery({
+    queryKey: ["budgets-list"],
+    queryFn: () => api.budgets(startDate, endDate),
+    staleTime: 5 * 60_000,
+  });
+
+  const dashboardPrefsQ = useQuery({
+    queryKey: ["dashboard-prefs"],
+    queryFn: async () => {
+      try {
+        const json = await companionFetch<{ data?: DashboardPreferences }>("/api/companion/dashboard");
+        return json.data ?? null;
+      } catch {
+        return null as DashboardPreferences | null;
+      }
+    },
+    staleTime: 60_000,
+  });
+
+  const activeBudgets = useMemo(
+    () => (budgetsQ.data ?? []).filter((b) => b.attributes.active !== false),
+    [budgetsQ.data],
+  );
+  const categoryBudgetMap = resolveEffectiveCategoryBudgetMap(
+    dashboardPrefsQ.data?.categoryBudgetMap,
+  );
+
+  const linkCategoryBudgetMut = useMutation({
+    mutationFn: async ({ categoryName, budgetId }: { categoryName: string; budgetId: string }) => {
+      const nextMap: Record<string, string> = {};
+      for (const [k, v] of Object.entries(categoryBudgetMap)) {
+        if (k.toLowerCase() !== categoryName.toLowerCase()) {
+          nextMap[k] = v;
+        }
+      }
+      if (budgetId) {
+        nextMap[categoryName] = budgetId;
+      }
+      saveLocalCategoryBudgetMap(nextMap);
+      try {
+        await companionFetch("/api/companion/dashboard", {
+          method: "PUT",
+          label: "Link category to budget",
+          body: { categoryBudgetMap: nextMap },
+        });
+      } catch {
+        // LocalStorage fallback already saved
+      }
+      return { categoryName, budgetId };
+    },
+    onSuccess: ({ categoryName, budgetId }) => {
+      qc.invalidateQueries({ queryKey: ["dashboard-prefs"] });
+      const bName = activeBudgets.find((b) => String(b.id) === budgetId)?.attributes.name;
+      toast(
+        bName
+          ? `Linked "${categoryName}" → ${bName} (auto-fills on new expenses)`
+          : `Unlinked budget from "${categoryName}"`,
+      );
+    },
   });
 
   const primaryCode = primaryQ.data?.code || "USD";
@@ -547,7 +614,33 @@ export function CategoriesClient() {
                   )}
 
                   {!isEditingParent && (
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1 shrink-0">
+                      {activeBudgets.length > 0 && (() => {
+                        const directBudgetId = Object.entries(categoryBudgetMap).find(
+                          ([k]) => k.toLowerCase() === group.parent.toLowerCase(),
+                        )?.[1] ?? "";
+                        return (
+                          <Select
+                            aria-label={`Default budget for ${group.parent}`}
+                            title="Link category to a budget (auto-selects when creating expenses)"
+                            value={directBudgetId}
+                            onChange={(e) =>
+                              linkCategoryBudgetMut.mutate({
+                                categoryName: group.parent,
+                                budgetId: e.target.value,
+                              })
+                            }
+                            className="h-8 w-auto max-w-[140px] sm:max-w-[165px] py-0 text-base md:text-xs"
+                          >
+                            <option value="">No budget</option>
+                            {activeBudgets.map((b) => (
+                              <option key={b.id} value={String(b.id)}>
+                                {b.attributes.name}
+                              </option>
+                            ))}
+                          </Select>
+                        );
+                      })()}
                       <Button
                         variant="secondary"
                         size="icon"
@@ -634,8 +727,23 @@ export function CategoriesClient() {
                         const isEditingSub = editId === resource.id;
                         const spent = resource.attributes.spent ?? [];
                         const earned = resource.attributes.earned ?? [];
+                        const directSubBudgetId =
+                          Object.entries(categoryBudgetMap).find(
+                            ([k]) => k.toLowerCase() === full.toLowerCase(),
+                          )?.[1] ?? "";
+                        const inheritedBudgetId = !directSubBudgetId
+                          ? resolveLinkedBudgetId({
+                              category: full,
+                              map: categoryBudgetMap,
+                              activeBudgets,
+                            })
+                          : null;
+                        const inheritedBudgetName = inheritedBudgetId
+                          ? activeBudgets.find((b) => String(b.id) === inheritedBudgetId)?.attributes.name
+                          : undefined;
+
                         return (
-                          <li key={resource.id} className="flex items-center justify-between gap-2 py-2.5">
+                          <li key={resource.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                             {isEditingSub ? (
                               <form
                                 onSubmit={(e) => {
@@ -691,7 +799,30 @@ export function CategoriesClient() {
                             )}
 
                             {!isEditingSub && (
-                              <div className="flex items-center gap-0.5 shrink-0">
+                              <div className="flex items-center gap-1 shrink-0">
+                                {activeBudgets.length > 0 && (
+                                  <Select
+                                    aria-label={`Default budget for ${full}`}
+                                    title="Override default budget for this sub-category"
+                                    value={directSubBudgetId}
+                                    onChange={(e) =>
+                                      linkCategoryBudgetMut.mutate({
+                                        categoryName: full,
+                                        budgetId: e.target.value,
+                                      })
+                                    }
+                                    className="h-8 w-auto max-w-[130px] sm:max-w-[155px] py-0 text-base md:text-xs"
+                                  >
+                                    <option value="">
+                                      {inheritedBudgetName ? `Inherit (${inheritedBudgetName})` : "No budget"}
+                                    </option>
+                                    {activeBudgets.map((b) => (
+                                      <option key={b.id} value={String(b.id)}>
+                                        {b.attributes.name}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                )}
                                 <Button
                                   variant="ghost"
                                   size="icon"

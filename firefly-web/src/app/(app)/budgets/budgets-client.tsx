@@ -23,7 +23,12 @@ import { budgetHref } from "@/lib/native-wallet";
 import { companionFetch } from "@/lib/offline-sync";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import { categoriesForBudget, resolveEffectiveCategoryBudgetMap } from "@/lib/category-budget-links";
+import {
+  computeLinkedBillsPeriodBreakdown,
+  resolveEffectiveBillBudgetMap,
+} from "@/lib/bill-budget-links";
 import { isLiabilityAccount } from "@/lib/liability-actions";
+import { BUDGET_LEGEND_ITEMS, budgetProgressTone } from "@/lib/progress-colors";
 import {
   analyzeUnbudgetedSpending,
   buildTargetedBudgetAssignmentPatch,
@@ -114,8 +119,16 @@ export function BudgetsClient() {
     },
     staleTime: 60_000,
   });
+  const billsQ = useQuery({
+    queryKey: ["bills", range.start, range.end],
+    queryFn: () => api.bills(range.start, range.end),
+    staleTime: 60_000,
+  });
   const categoryBudgetMap = resolveEffectiveCategoryBudgetMap(
     dashboardPrefsQ.data?.categoryBudgetMap,
+  );
+  const billBudgetMap = resolveEffectiveBillBudgetMap(
+    dashboardPrefsQ.data?.billBudgetMap,
   );
   const liabilityAccountIds = useMemo(
     () => new Set((accountsQ.data ?? []).filter(isLiabilityAccount).map((a) => String(a.id))),
@@ -939,6 +952,17 @@ export function BudgetsClient() {
         </div>
       )}
 
+      {!budgetsQ.isLoading && rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
+          {BUDGET_LEGEND_ITEMS.map((item) => (
+            <span key={item.tone} className="inline-flex items-center gap-1.5">
+              <span className={cn("size-2.5 rounded-xs", item.swatchClass)} aria-hidden="true" />
+              <span>{item.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
       {budgetsQ.isLoading ? (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -974,18 +998,31 @@ export function BudgetsClient() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {visibleRows.map((r) => {
             const pct = r.limit.gt(0) ? r.spent.div(r.limit).mul(100).toNumber() : 0;
-            const tone = pct >= 100 ? "danger" : pct >= 80 ? "warning" : "primary";
+            const isOver = isBudgetRowOverspent(r);
+            const tone = budgetProgressTone(pct, isOver);
             const isEditing = editingLimitId === r.id;
             const slices = r.periodLimits ?? [];
-            const isOver = isBudgetRowOverspent(r);
             const monthShort = range.label.split(" ")[0] || range.label;
             const linkedCats = categoriesForBudget(categoryBudgetMap, r.id);
+            const linkedBills = computeLinkedBillsPeriodBreakdown({
+              bills: billsQ.data ?? [],
+              billBudgetMap,
+              budgetId: r.id,
+              rangeStart: r.limitStart,
+              rangeEnd: r.limitEnd,
+              todayIso,
+              targetCode: r.code,
+              rates: ratesToPrimaryQ.data,
+            });
             const pace = computeBudgetPace({
               spent: r.spent,
               limit: r.limit,
               rangeStart: r.limitStart,
               rangeEnd: r.limitEnd,
               todayIso,
+              hasLinkedBills: linkedBills.linkedBills.length > 0,
+              linkedPaidBills: linkedBills.paidInPeriod,
+              linkedUpcomingBills: linkedBills.upcomingInPeriod,
             });
 
             const detailHref = budgetHref(

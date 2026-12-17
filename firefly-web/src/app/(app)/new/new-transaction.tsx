@@ -38,6 +38,10 @@ import {
   resolveLiabilityCategory,
 } from "@/lib/liability-actions";
 import {
+  resolveEffectiveBillBudgetMap,
+  resolveLinkedBudgetIdForBill,
+} from "@/lib/bill-budget-links";
+import {
   computeBudgetOnCategoryChange,
   resolveEffectiveCategoryBudgetMap,
   resolveLinkedBudgetId,
@@ -372,18 +376,27 @@ function WalletCalculatorForm({
   if (
     !seededInitialCategoryBudget &&
     type === "withdrawal" &&
-    category.trim() &&
+    (Boolean(billId) || Boolean(category.trim())) &&
     !budgetManuallySet &&
     !budgetId &&
     budgetsQ.data !== undefined &&
     dashboardPrefsQ.data !== undefined
   ) {
     setSeededInitialCategoryBudget(true);
-    const linked = resolveLinkedBudgetId({
-      category,
-      map: effectiveCategoryBudgetMap,
-      activeBudgets,
-    });
+    const effectiveBillBudgetMap = resolveEffectiveBillBudgetMap(
+      dashboardPrefsQ.data?.billBudgetMap,
+    );
+    const linked =
+      resolveLinkedBudgetIdForBill({
+        billId,
+        map: effectiveBillBudgetMap,
+        activeBudgets,
+      }) ??
+      resolveLinkedBudgetId({
+        category,
+        map: effectiveCategoryBudgetMap,
+        activeBudgets,
+      });
     if (linked) {
       setBudgetId(linked);
       setBudgetAutoFilled(true);

@@ -45,3 +45,44 @@ describe("budgetBarVisual", () => {
     expect(budgetBarVisual(5, 0)).toEqual({ widthPct: 0, tone: "none", rawPct: 0 });
   });
 });
+
+import {
+  BUDGET_LEGEND_ITEMS,
+  budgetProgressTone,
+  progressToneBarClass,
+} from "@/lib/progress-colors";
+
+describe("budgetProgressTone & progressToneBarClass parity", () => {
+  it("matches budgetBarVisual across all percentage thresholds", () => {
+    const cases = [
+      { spent: 38, limit: 100, expected: "success" },
+      { spent: 59.9, limit: 100, expected: "success" },
+      { spent: 60, limit: 100, expected: "caution" },
+      { spent: 79.9, limit: 100, expected: "caution" },
+      { spent: 80, limit: 100, expected: "warning" },
+      { spent: 90, limit: 100, expected: "warning" },
+      { spent: 100, limit: 100, expected: "warning" },
+      { spent: 100.1, limit: 100, expected: "danger" },
+      { spent: 134, limit: 100, expected: "danger" },
+    ] as const;
+
+    for (const c of cases) {
+      const vis = budgetBarVisual(c.spent, c.limit);
+      expect(vis.tone).toBe(c.expected);
+      expect(budgetProgressTone(vis.rawPct)).toBe(c.expected);
+    }
+  });
+
+  it("forces danger tone when isOver is true", () => {
+    expect(budgetProgressTone(100, true)).toBe("danger");
+    expect(budgetProgressTone(50, true)).toBe("danger");
+  });
+
+  it("maps every legend item tone to its exact swatch class", () => {
+    expect(BUDGET_LEGEND_ITEMS).toHaveLength(4);
+    for (const item of BUDGET_LEGEND_ITEMS) {
+      expect(progressToneBarClass(item.tone)).toBe(item.swatchClass);
+    }
+  });
+});
+
