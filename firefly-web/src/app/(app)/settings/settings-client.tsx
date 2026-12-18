@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CategoryCascadeSelect } from "@/components/category-cascade";
 import Decimal from "decimal.js";
 import {
   Check,
@@ -192,8 +194,6 @@ export function SettingsClient() {
   const [takeCatDraft, setTakeCatDraft] = useState<string | null>(null);
   const [payCatDraft, setPayCatDraft] = useState<string | null>(null);
   const [collectCatDraft, setCollectCatDraft] = useState<string | null>(null);
-  const [activeLoanCatField, setActiveLoanCatField] = useState<"give" | "take" | "pay" | "collect">("give");
-  const [newLoanCatName, setNewLoanCatName] = useState("");
   const [linkCatDraft, setLinkCatDraft] = useState("");
   const [linkBudgetDraft, setLinkBudgetDraft] = useState("");
 
@@ -270,13 +270,6 @@ export function SettingsClient() {
     };
   };
 
-  const setActiveLoanCatValue = (name: string) => {
-    if (activeLoanCatField === "give") setGiveCatDraft(name);
-    else if (activeLoanCatField === "take") setTakeCatDraft(name);
-    else if (activeLoanCatField === "pay") setPayCatDraft(name);
-    else setCollectCatDraft(name);
-  };
-
   const saveLiabilityCatsMut = useMutation({
     mutationFn: async (nextPrefs: LiabilityCategoryPrefs) => {
       saveLocalLiabilityCategoryPrefs(nextPrefs);
@@ -302,23 +295,6 @@ export function SettingsClient() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
-  const createLoanCatMut = useMutation({
-    mutationFn: async () => {
-      const trimmed = newLoanCatName.trim();
-      if (!trimmed) throw new Error("Enter a category name.");
-      return api.createCategory(trimmed);
-    },
-    onSuccess: (res) => {
-      const createdName = res.data.attributes.name;
-      setNewLoanCatName("");
-      setActiveLoanCatValue(createdName);
-      qc.invalidateQueries({ queryKey: ["categories-list"] });
-      qc.invalidateQueries({ queryKey: ["categories"] });
-      toast(`Category "${createdName}" created`);
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
-
   const enabledCodesKey = (currenciesQ.data ?? [])
     .filter((c) => c.attributes.enabled !== false)
     .map((c) => c.attributes.code)
@@ -332,6 +308,9 @@ export function SettingsClient() {
   const [rateToDelete, setRateToDelete] = useState<{ id: string; label: string } | null>(null);
   const [curSearch, setCurSearch] = useState("");
   const [curShowAll, setCurShowAll] = useState(false);
+  const [showAddCurrency, setShowAddCurrency] = useState(false);
+  const [showAddRate, setShowAddRate] = useState(false);
+  const [showAddWebhook, setShowAddWebhook] = useState(false);
   const [rateFilter, setRateFilter] = useState<string | null>(null);
   const [alsoInverse, setAlsoInverse] = useState(false);
   const [selectedFromCode, setFromCode] = useState("");
@@ -371,6 +350,7 @@ export function SettingsClient() {
     onSuccess: () => {
       toast(`Saved rate 1 ${fromCode} = ${rateInput} ${toCode}${alsoInverse ? " (+ inverse)" : ""}`);
       setRateInput("");
+      setShowAddRate(false);
       invalidateFx();
     },
     onError: (e) => toast((e as Error).message, "error"),
@@ -413,6 +393,7 @@ export function SettingsClient() {
     }
     setRateFilter(code);
     setRateInput("");
+    setShowAddRate(true);
     document.getElementById("rates")?.scrollIntoView({ behavior: "smooth", block: "start" });
     window.setTimeout(() => document.getElementById("rate-input")?.focus(), 450);
   };
@@ -441,6 +422,7 @@ export function SettingsClient() {
       setNewCurName("");
       setNewCurSymbol("");
       setNewCurDecimals("2");
+      setShowAddCurrency(false);
       qc.invalidateQueries({ queryKey: qk.currencies });
     },
     onError: (e) => toast((e as Error).message, "error"),
@@ -517,6 +499,7 @@ export function SettingsClient() {
       toast("Webhook created");
       setWhTitle("");
       setWhUrl("");
+      setShowAddWebhook(false);
       qc.invalidateQueries({ queryKey: ["webhooks"] });
     },
     onError: (e) => toast((e as Error).message, "error"),
@@ -648,105 +631,145 @@ export function SettingsClient() {
   );
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5 sm:gap-6">
       <PageHeader
         title="Settings & Server Configuration"
         subtitle="Manage Firefly III server configuration, currencies & decimal places, exchange rates, and webhooks"
       />
 
+      {/* Quick-jump section bar for fast mobile navigation */}
+      <nav
+        aria-label="Settings sections"
+        className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {(
+          [
+            { id: "connection", label: "Server" },
+            ...(isNativeApp ? [{ id: "security", label: "Security" }] : []),
+            { id: "appearance", label: "Theme" },
+            { id: "privacy", label: "Display" },
+            { id: "backup", label: "Backup" },
+            { id: "liability-categories", label: "Loans" },
+            { id: "category-budget-links", label: "Budgets" },
+            { id: "currencies", label: "Currencies" },
+            { id: "rates", label: "FX Rates" },
+            { id: "system", label: "System" },
+            { id: "webhooks", label: "Webhooks" },
+            { id: "assistant", label: "AI" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            data-compact-control="true"
+            onClick={() => {
+              document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            className="shrink-0 rounded-full border border-border/80 bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:border-primary/40 hover:bg-primary-soft/40 hover:text-primary active:scale-95"
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
       {/* Connection info */}
-      <Card id="connection" className="scroll-mt-6 flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-primary-soft text-primary">
+      <Card id="connection" className="scroll-mt-20 flex flex-col gap-3.5">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
               <Server className="size-5" aria-hidden />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2 className="font-semibold">Firefly III Server</h2>
-              <p className="text-xs text-muted">{sessionQ.data?.url ?? "Connected"}</p>
+              <p className="truncate text-xs text-muted">{sessionQ.data?.url ?? "Connected"}</p>
             </div>
           </div>
-          <Button variant="danger" size="sm" onClick={disconnect}>
-            <LogOut className="size-4" aria-hidden /> Disconnect
+          <Button variant="danger" size="sm" data-compact-control="true" className="shrink-0" onClick={disconnect}>
+            <LogOut className="size-3.5" aria-hidden />
+            <span>Disconnect</span>
           </Button>
         </div>
 
-        <div className="grid gap-3 rounded-xl bg-surface-2 p-3 text-sm sm:grid-cols-3">
-          <div>
-            <p className="text-xs text-muted">Signed in as</p>
+        <div className="grid grid-cols-2 gap-3 rounded-xl bg-surface-2 p-3 text-sm sm:grid-cols-3">
+          <div className="col-span-2 min-w-0 sm:col-span-1">
+            <p className="text-[11px] font-medium text-muted">Signed in as</p>
             <p className="truncate font-medium">{userQ.data?.email ?? "—"}</p>
           </div>
-          <div>
-            <p className="text-xs text-muted">Firefly III version</p>
-            <p className="font-medium">
-              {aboutQ.data ? `v${aboutQ.data.version} (API ${aboutQ.data.api_version})` : "—"}
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-muted">Firefly III version</p>
+            <p className="truncate font-medium">
+              {aboutQ.data ? `v${aboutQ.data.version}` : "—"}
+              {aboutQ.data?.api_version ? (
+                <span className="ml-1 text-xs font-normal text-muted">(API {aboutQ.data.api_version})</span>
+              ) : null}
             </p>
           </div>
-            <div>
-              <p className="text-xs text-muted">Primary currency</p>
-              <p className="font-medium">
-                {primaryQ.data
-                  ? `${primaryQ.data.code} (${primaryQ.data.symbol}) · ${primaryQ.data.decimal_places} decimals`
-                  : "—"}
-              </p>
-            </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-muted">Primary currency</p>
+            <p className="truncate font-medium">
+              {primaryQ.data
+                ? `${primaryQ.data.code} (${primaryQ.data.symbol}) · ${primaryQ.data.decimal_places}d`
+                : "—"}
+            </p>
           </div>
+        </div>
 
-          {/* Offline Mode & Auth Validation Status Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={offlineSync.isOnline ? "success" : "warning"}>
-                {offlineSync.isOnline ? "Online" : "Offline mode"}
-              </Badge>
-              <span className="text-muted">
-                {offlineSync.queue.length > 0
-                  ? `${offlineSync.queue.length} offline change${offlineSync.queue.length === 1 ? "" : "s"} pending`
-                  : offlineSync.lastSyncedAt
-                    ? `Last synced ${formatDateTime(offlineSync.lastSyncedAt)}`
-                    : "All changes synced"}
-              </span>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={!offlineSync.isOnline}
-              loading={offlineSync.syncPhase === "validating_auth" || offlineSync.syncPhase === "syncing"}
-              onClick={async () => {
-                const res = await syncOfflineQueue({ validateOnlyWhenEmpty: true });
-                if (res.authRequired) {
-                  toast("Authentication check failed — please re-enter your token.", "error");
-                } else if (res.offline) {
-                  toast("Server unreachable right now.", "info");
-                } else if (res.synced > 0) {
-                  toast(`Validated auth & synced ${res.synced} change${res.synced === 1 ? "" : "s"}`);
-                  void qc.invalidateQueries();
-                } else {
-                  toast("Authentication validated ✓ Everything is up to date.");
-                }
-              }}
-            >
-              Validate Auth &amp; Sync
-            </Button>
+        {/* Offline Mode & Auth Validation Status Strip */}
+        <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={offlineSync.isOnline ? "success" : "warning"}>
+              {offlineSync.isOnline ? "Online" : "Offline mode"}
+            </Badge>
+            <span className="text-muted">
+              {offlineSync.queue.length > 0
+                ? `${offlineSync.queue.length} offline change${offlineSync.queue.length === 1 ? "" : "s"} pending`
+                : offlineSync.lastSyncedAt
+                  ? `Last synced ${formatDateTime(offlineSync.lastSyncedAt)}`
+                  : "All changes synced"}
+            </span>
           </div>
-        </Card>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="w-full sm:w-auto"
+            disabled={!offlineSync.isOnline}
+            loading={offlineSync.syncPhase === "validating_auth" || offlineSync.syncPhase === "syncing"}
+            onClick={async () => {
+              const res = await syncOfflineQueue({ validateOnlyWhenEmpty: true });
+              if (res.authRequired) {
+                toast("Authentication check failed — please re-enter your token.", "error");
+              } else if (res.offline) {
+                toast("Server unreachable right now.", "info");
+              } else if (res.synced > 0) {
+                toast(`Validated auth & synced ${res.synced} change${res.synced === 1 ? "" : "s"}`);
+                void qc.invalidateQueries();
+              } else {
+                toast("Authentication validated ✓ Everything is up to date.");
+              }
+            }}
+          >
+            Validate Auth &amp; Sync
+          </Button>
+        </div>
+      </Card>
 
       {/* Biometric Security (Standalone Android APK) */}
       {isNativeApp && (
-        <Card id="security" className="scroll-mt-6 flex flex-col gap-3">
+        <Card id="security" className="scroll-mt-20 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
                 <Fingerprint className="size-4" aria-hidden />
               </span>
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-semibold">Biometric Security</h2>
                 <p className="text-xs text-muted">
                   Standalone APK encryption &amp; fingerprint verification ({biometryType})
                 </p>
               </div>
             </div>
-            <Badge tone={bioAvailable && bioEnabled ? "success" : "neutral"}>
+            <Badge tone={bioAvailable && bioEnabled ? "success" : "neutral"} className="shrink-0">
               {bioAvailable
                 ? bioEnabled
                   ? "Protected"
@@ -773,11 +796,12 @@ export function SettingsClient() {
           </label>
 
           {bioAvailable && (
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               <Button
                 type="button"
                 size="sm"
                 variant="secondary"
+                className="w-full sm:w-auto"
                 disabled={bioBusy}
                 onClick={async () => {
                   const res = await verifyNativeBiometric({
@@ -788,17 +812,20 @@ export function SettingsClient() {
                   else toast(res.message || "Fingerprint verification failed.", "error");
                 }}
               >
-                <ShieldCheck className="size-4" aria-hidden /> Test Fingerprint
+                <ShieldCheck className="size-4 shrink-0" aria-hidden />
+                <span className="truncate">Test Fingerprint</span>
               </Button>
               {bioEnabled && (
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
+                  className="w-full sm:w-auto"
                   disabled={bioBusy}
                   onClick={() => void lockNativeApp()}
                 >
-                  <Lock className="size-4" aria-hidden /> Lock Wallet Now
+                  <Lock className="size-4 shrink-0" aria-hidden />
+                  <span className="truncate">Lock Now</span>
                 </Button>
               )}
             </div>
@@ -807,16 +834,17 @@ export function SettingsClient() {
       )}
 
       {/* Theme */}
-      <Card className="flex flex-col gap-3">
-        <CardTitle>Color scheme</CardTitle>
-        <div role="radiogroup" aria-label="Color scheme" className="grid gap-2 sm:grid-cols-3">
+      <Card id="appearance" className="scroll-mt-20 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle>Color scheme</CardTitle>
+          <span className="text-[11px] text-muted">
+            {theme === "system" ? `Auto (${isSystemDark ? "Dark" : "Light"})` : theme === "dark" ? "Dark mode" : "Light mode"}
+          </span>
+        </div>
+        <div role="radiogroup" aria-label="Color scheme" className="grid grid-cols-3 gap-2">
           {(
             [
-              {
-                key: "system",
-                label: `System (${isSystemDark ? "currently dark" : "currently light"})`,
-                icon: Monitor,
-              },
+              { key: "system", label: "System", icon: Monitor },
               { key: "light", label: "Light", icon: Sun },
               { key: "dark", label: "Dark", icon: Moon },
             ] as const
@@ -827,10 +855,11 @@ export function SettingsClient() {
                 key={opt.key}
                 type="button"
                 role="radio"
+                data-compact-control="true"
                 aria-checked={checked}
                 onClick={() => setTheme(opt.key)}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition-colors",
+                  "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-center text-xs font-medium transition-colors sm:flex-row sm:gap-2.5 sm:px-3.5 sm:text-left sm:text-sm",
                   checked ? "border-primary bg-primary-soft text-primary" : "border-border hover:bg-surface-2",
                 )}
               >
@@ -848,13 +877,13 @@ export function SettingsClient() {
       <CompanionBackupCard dashboardPrefs={dashboardPrefsQ.data} />
 
       {/* Liability & Loan Categories Mapping */}
-      <Card id="liability-categories" className="scroll-mt-6 flex flex-col gap-4">
+      <Card id="liability-categories" className="scroll-mt-20 flex flex-col gap-4">
         <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
             <Sliders className="size-4" aria-hidden />
           </span>
-          <div>
-            <h2 className="font-semibold">Liability & Loan Categories</h2>
+          <div className="min-w-0">
+            <h2 className="font-semibold">Liability &amp; Loan Categories</h2>
             <p className="text-xs text-muted">
               Connect your Firefly III categories to each loan action (&ldquo;Give / Lend&rdquo;, &ldquo;Take / Borrow&rdquo;, &ldquo;Pay / Repay&rdquo;, and &ldquo;Collect&rdquo;) so every loan or repayment is prefilled with the exact category.
             </p>
@@ -870,7 +899,6 @@ export function SettingsClient() {
                 hint: "Used when lending money out to someone (Owed to me).",
                 value: effectiveGiveCat,
                 onChange: setGiveCatDraft,
-                placeholder: "e.g. Loans: Give Loan",
               },
               {
                 key: "take",
@@ -878,7 +906,6 @@ export function SettingsClient() {
                 hint: "Used when borrowing money from someone (I owe).",
                 value: effectiveTakeCat,
                 onChange: setTakeCatDraft,
-                placeholder: "e.g. Loans: Take Loan",
               },
               {
                 key: "pay",
@@ -886,7 +913,6 @@ export function SettingsClient() {
                 hint: "Used when paying back a loan or debt you owe.",
                 value: effectivePayCat,
                 onChange: setPayCatDraft,
-                placeholder: "e.g. Loans: Repay Loan",
               },
               {
                 key: "collect",
@@ -894,123 +920,30 @@ export function SettingsClient() {
                 hint: "Used when collecting a repayment from someone who owes you.",
                 value: effectiveCollectCat,
                 onChange: setCollectCatDraft,
-                placeholder: "e.g. Loans: Collect Loan",
               },
             ] as const
           ).map((item) => (
-            <Field key={item.key} label={item.label} hint={item.hint}>
-              {(id) => (
-                <>
-                  <Input
-                    id={id}
-                    list={`${id}-list`}
-                    value={item.value}
-                    onFocus={() => setActiveLoanCatField(item.key)}
-                    onChange={(e) => item.onChange(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing && !saveLiabilityCatsMut.isPending) {
-                        e.preventDefault();
-                        saveLiabilityCatsMut.mutate(buildNextLiabilityPrefs());
-                      }
-                    }}
-                    placeholder={item.placeholder}
-                    className={cn(activeLoanCatField === item.key && "border-primary/60")}
-                  />
-                  <datalist id={`${id}-list`}>
-                    {(categoriesQ.data ?? []).map((c) => (
-                      <option key={c.id} value={c.attributes.name} />
-                    ))}
-                  </datalist>
-                </>
-              )}
-            </Field>
+            <div key={item.key} className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-fg">{item.label}</span>
+              <CategoryCascadeSelect
+                compact
+                categories={categoriesQ.data}
+                value={item.value}
+                onChange={item.onChange}
+                allowCreate={false}
+              />
+              <span className="text-xs text-muted">{item.hint}</span>
+            </div>
           ))}
         </div>
 
-        {(categoriesQ.data?.length ?? 0) > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted">
-              Quick pick for{" "}
-              <strong className="text-fg">
-                {activeLoanCatField === "give"
-                  ? "Give / Lend"
-                  : activeLoanCatField === "take"
-                    ? "Take / Borrow"
-                    : activeLoanCatField === "pay"
-                      ? "Pay / Repay"
-                      : "Collect"}
-              </strong>
-              :
-            </span>
-            {(categoriesQ.data ?? []).slice(0, 12).map((c) => {
-              const name = c.attributes.name;
-              const activeValue =
-                activeLoanCatField === "give"
-                  ? effectiveGiveCat
-                  : activeLoanCatField === "take"
-                    ? effectiveTakeCat
-                    : activeLoanCatField === "pay"
-                      ? effectivePayCat
-                      : effectiveCollectCat;
-              const isSelected = activeValue === name;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  data-compact-control="true"
-                  onClick={() => setActiveLoanCatValue(name)}
-                  className={cn(
-                    "rounded-full border px-2.5 py-1 text-xs font-medium transition",
-                    isSelected
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-border bg-surface hover:bg-surface-2",
-                  )}
-                >
-                  {name}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-          <div className="flex flex-wrap sm:flex-nowrap flex-1 items-center gap-2 min-w-0 w-full sm:min-w-[220px]">
-            <Input
-              value={newLoanCatName}
-              onChange={(e) => setNewLoanCatName(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.nativeEvent.isComposing &&
-                  newLoanCatName.trim() &&
-                  !createLoanCatMut.isPending
-                ) {
-                  e.preventDefault();
-                  createLoanCatMut.mutate();
-                }
-              }}
-              placeholder="Or create new category in Firefly III…"
-              className="h-9 min-w-[140px] flex-1 text-base md:text-xs"
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={createLoanCatMut.isPending}
-              disabled={!newLoanCatName.trim()}
-              onClick={() => createLoanCatMut.mutate()}
-              className="h-9 min-h-0 shrink-0 px-3 text-xs"
-            >
-              <Plus className="size-3.5" aria-hidden /> Create category
-            </Button>
-          </div>
-
+        <div className="flex justify-end border-t border-border/60 pt-3">
           <Button
             type="button"
             size="sm"
             loading={saveLiabilityCatsMut.isPending}
             onClick={() => saveLiabilityCatsMut.mutate(buildNextLiabilityPrefs())}
-            className="h-9 min-h-0 px-4 text-xs"
+            className="h-9 min-h-0 w-full px-4 text-xs sm:w-auto"
           >
             <Check className="size-3.5" aria-hidden /> Save category mapping
           </Button>
@@ -1018,17 +951,26 @@ export function SettingsClient() {
       </Card>
 
       {/* Category -> Budget Auto-Fill */}
-      <Card id="category-budget-links" className="scroll-mt-6 flex flex-col gap-4">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
-            <Sliders className="size-4" aria-hidden />
-          </span>
-          <div>
-            <h2 className="font-semibold">Category → Budget Auto-Fill</h2>
-            <p className="text-xs text-muted">
-              Link categories to a default budget so new expenses auto-fill the budget. You can still change or clear the budget manually on any transaction.
-            </p>
+      <Card id="category-budget-links" className="scroll-mt-20 flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <Sliders className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-semibold">Category → Budget Auto-Fill</h2>
+              <p className="text-xs text-muted">
+                Linking a parent category automatically applies to all its sub-categories unless you override a specific child.
+              </p>
+            </div>
           </div>
+          <Link
+            href="/categories"
+            data-compact-control="true"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface-2 px-3 py-1.5 text-xs font-semibold text-fg transition hover:bg-surface-3 active:scale-95"
+          >
+            <span>Manage on Categories →</span>
+          </Link>
         </div>
 
         <form
@@ -1047,24 +989,14 @@ export function SettingsClient() {
             saveCategoryBudgetMapMut.mutate(nextMap);
             setLinkCatDraft("");
           }}
-          className="grid gap-3 rounded-xl bg-surface-2 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          className="grid gap-3 rounded-xl bg-surface-2 p-3 sm:grid-cols-[1.2fr_1fr_auto] sm:items-end"
         >
-          <Field label="Category">
-            {(id) => (
-              <Select
-                id={id}
-                value={linkCatDraft}
-                onChange={(e) => setLinkCatDraft(e.target.value)}
-              >
-                <option value="">Choose category…</option>
-                {(categoriesQ.data ?? []).map((c) => (
-                  <option key={c.id} value={c.attributes.name}>
-                    {c.attributes.name.replace(/\s*:\s*/g, " › ")}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <CategoryCascadeSelect
+            categories={categoriesQ.data}
+            value={linkCatDraft}
+            onChange={setLinkCatDraft}
+            allowCreate={false}
+          />
 
           <Field label="Default Budget">
             {(id) => (
@@ -1090,7 +1022,7 @@ export function SettingsClient() {
             size="sm"
             loading={saveCategoryBudgetMapMut.isPending}
             disabled={!linkCatDraft.trim() || !linkBudgetDraft.trim()}
-            className="h-10 min-h-0 px-4 text-xs"
+            className="h-10 min-h-0 w-full px-4 text-xs sm:w-auto"
           >
             <Plus className="size-3.5" aria-hidden /> Link
           </Button>
@@ -1098,7 +1030,11 @@ export function SettingsClient() {
 
         {Object.keys(effectiveCategoryBudgetMap).length === 0 ? (
           <p className="text-xs text-muted">
-            No category-to-budget links configured yet. You can also assign categories directly when editing a budget on the Budgets page.
+            No category-to-budget links configured yet. You can manage links directly on{" "}
+            <Link href="/categories" className="font-semibold text-primary hover:underline">
+              Classification → Categories &amp; sub
+            </Link>{" "}
+            or when configuring a budget.
           </p>
         ) : (
           <div className="flex flex-col divide-y divide-border rounded-xl border border-border bg-surface">
@@ -1106,6 +1042,7 @@ export function SettingsClient() {
               .sort(([a], [b]) => a.localeCompare(b))
               .map(([catName, bId]) => {
                 const matchedBudget = (budgetsQ.data ?? []).find((b) => String(b.id) === String(bId));
+                const isParentOnly = !catName.includes(":");
                 return (
                   <div
                     key={catName}
@@ -1115,6 +1052,11 @@ export function SettingsClient() {
                       <span className="truncate font-medium text-fg">
                         {catName.replace(/\s*:\s*/g, " › ")}
                       </span>
+                      {isParentOnly && (
+                        <Badge tone="neutral" className="text-[10px]">
+                          + all sub-categories
+                        </Badge>
+                      )}
                       <span className="text-xs text-muted" aria-hidden>→</span>
                       <Badge tone={matchedBudget ? "primary" : "warning"} className="text-xs">
                         {matchedBudget ? matchedBudget.attributes.name : `Budget #${bId} (inactive/missing)`}
@@ -1141,96 +1083,126 @@ export function SettingsClient() {
       </Card>
 
       {/* Currencies & Decimal Places Configuration */}
-      <Card id="currencies" className="scroll-mt-6 flex flex-col gap-4">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
-            <Coins className="size-4" aria-hidden />
-          </span>
-          <div>
-            <h2 className="font-semibold">Currencies & Decimal Precision</h2>
-            <p className="text-xs text-muted">
-              Configure exact decimal places per currency (e.g. 3 decimals for BHD/KWD/OMR, 2 for USD/EUR, 0 for JPY),
-              enable/disable currencies, or change your primary currency.
-            </p>
+      <Card id="currencies" className="scroll-mt-20 flex flex-col gap-3.5">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <Coins className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-semibold">Currencies &amp; Precision</h2>
+              <p className="text-xs text-muted">
+                Manage enabled currencies, decimal places (e.g. 3 for BHD, 2 for USD), and your primary currency.
+              </p>
+            </div>
           </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={showAddCurrency ? "secondary" : "primary"}
+            data-compact-control="true"
+            className="shrink-0"
+            onClick={() => setShowAddCurrency((v) => !v)}
+          >
+            {showAddCurrency ? (
+              <>
+                <X className="size-3.5" aria-hidden />
+                <span>Close</span>
+              </>
+            ) : (
+              <>
+                <Plus className="size-3.5" aria-hidden />
+                <span>Add</span>
+              </>
+            )}
+          </Button>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            addCurMut.mutate();
-          }}
-          className="grid gap-3 rounded-xl bg-surface-2 p-3 sm:grid-cols-5"
-        >
-          <Field label="ISO Code">
-            {(id) => (
-              <Input
-                id={id}
-                placeholder="BHD"
-                maxLength={5}
-                value={newCurCode}
-                onChange={(e) => setNewCurCode(e.target.value.toUpperCase())}
-                required
-              />
-            )}
-          </Field>
-          <Field label="Name">
-            {(id) => (
-              <Input
-                id={id}
-                placeholder="Bahraini Dinar"
-                value={newCurName}
-                onChange={(e) => setNewCurName(e.target.value)}
-                required
-              />
-            )}
-          </Field>
-          <Field label="Symbol">
-            {(id) => (
-              <Input
-                id={id}
-                placeholder="BD"
-                value={newCurSymbol}
-                onChange={(e) => setNewCurSymbol(e.target.value)}
-                required
-              />
-            )}
-          </Field>
-          <Field label="Decimal places">
-            {(id) => (
-              <Select id={id} value={newCurDecimals} onChange={(e) => setNewCurDecimals(e.target.value)}>
-                {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                  <option key={n} value={String(n)}>
-                    {n} decimals{n === 3 ? " (BHD)" : n === 8 ? " (Crypto)" : ""}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <div className="flex items-end">
-            <Button type="submit" loading={addCurMut.isPending} className="w-full">
-              <Plus className="size-4" aria-hidden /> Add currency
-            </Button>
-          </div>
-        </form>
+        {showAddCurrency && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              addCurMut.mutate();
+            }}
+            className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-2 p-3 sm:grid-cols-5"
+          >
+            <Field label="ISO Code">
+              {(id) => (
+                <Input
+                  id={id}
+                  placeholder="BHD"
+                  maxLength={5}
+                  value={newCurCode}
+                  onChange={(e) => setNewCurCode(e.target.value.toUpperCase())}
+                  required
+                />
+              )}
+            </Field>
+            <Field label="Symbol">
+              {(id) => (
+                <Input
+                  id={id}
+                  placeholder="BD"
+                  value={newCurSymbol}
+                  onChange={(e) => setNewCurSymbol(e.target.value)}
+                  required
+                />
+              )}
+            </Field>
+            <div className="col-span-2 sm:col-span-1">
+              <Field label="Name">
+                {(id) => (
+                  <Input
+                    id={id}
+                    placeholder="Bahraini Dinar"
+                    value={newCurName}
+                    onChange={(e) => setNewCurName(e.target.value)}
+                    required
+                  />
+                )}
+              </Field>
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <Field label="Decimal places">
+                {(id) => (
+                  <Select id={id} value={newCurDecimals} onChange={(e) => setNewCurDecimals(e.target.value)}>
+                    {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                      <option key={n} value={String(n)}>
+                        {n} decimals{n === 3 ? " (BHD)" : n === 8 ? " (Crypto)" : ""}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            </div>
+            <div className="col-span-2 flex items-end sm:col-span-1">
+              <Button type="submit" loading={addCurMut.isPending} className="w-full">
+                <Plus className="size-4" aria-hidden /> Add currency
+              </Button>
+            </div>
+          </form>
+        )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
             <Input
               value={curSearch}
               onChange={(e) => setCurSearch(e.target.value)}
               placeholder="Search code, name or symbol"
-              className="pl-8"
+              className="pl-9"
               aria-label="Search currencies"
             />
           </div>
-          <div className="flex gap-1 rounded-xl bg-surface-2 p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1 sm:flex sm:w-auto sm:shrink-0">
             <button
               type="button"
               data-compact-control="true"
               onClick={() => setCurShowAll(false)}
-              className={cn("rounded-lg px-2.5 py-1 text-xs font-medium", !curShowAll && "bg-surface shadow-sm")}
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                !curShowAll ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
             >
               Enabled ({totalEnabled})
             </button>
@@ -1238,7 +1210,10 @@ export function SettingsClient() {
               type="button"
               data-compact-control="true"
               onClick={() => setCurShowAll(true)}
-              className={cn("rounded-lg px-2.5 py-1 text-xs font-medium", curShowAll && "bg-surface shadow-sm")}
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                curShowAll ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
+              )}
             >
               All ({(currenciesQ.data ?? []).length})
             </button>
@@ -1246,15 +1221,34 @@ export function SettingsClient() {
         </div>
 
         {currenciesQ.isLoading ? (
-          <Skeleton className="h-24" />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-20 rounded-xl" />
+            <Skeleton className="h-20 rounded-xl" />
+          </div>
+        ) : visibleCurrencies.length === 0 ? (
+          <EmptyState title="No matching currencies">
+            Try another code, name, or switch to All currencies.
+          </EmptyState>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="flex flex-col gap-2.5">
             {visibleCurrencies.map((c) => {
               const a = c.attributes;
               const isPrimary = a.default === true || a.primary === true || primaryQ.data?.code === a.code;
               const isEditing = editingCur === a.code;
+              const lr =
+                !isPrimary && a.enabled !== false && primaryQ.data?.code
+                  ? latestRateToPrimary(ratesQ.data ?? [], a.code, primaryQ.data.code)
+                  : null;
               return (
-                <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                <li
+                  key={c.id}
+                  className={cn(
+                    "rounded-xl border p-3 transition-colors",
+                    isPrimary
+                      ? "border-primary/35 bg-primary-soft/15"
+                      : "border-border/80 bg-surface",
+                  )}
+                >
                   {isEditing ? (
                     <form
                       onSubmit={(e) => {
@@ -1266,9 +1260,11 @@ export function SettingsClient() {
                           decimal_places: Number(editDecimals),
                         });
                       }}
-                      className="grid flex-1 gap-2 sm:grid-cols-4"
+                      className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
                     >
-                      <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Name" autoFocus />
+                      <div className="col-span-2 sm:col-span-1">
+                        <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Name" autoFocus />
+                      </div>
                       <Input value={editSymbol} onChange={(e) => setEditSymbol(e.target.value)} placeholder="Symbol" />
                       <Select value={editDecimals} onChange={(e) => setEditDecimals(e.target.value)}>
                         {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
@@ -1277,74 +1273,126 @@ export function SettingsClient() {
                           </option>
                         ))}
                       </Select>
-                      <div className="flex gap-1.5">
+                      <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
                         <Button
                           type="submit"
                           size="sm"
+                          className="flex-1 sm:flex-none"
                           loading={updateCurMut.isPending}
                         >
                           <Check className="size-4" aria-hidden /> Save
                         </Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={() => setEditingCur(null)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="flex-1 sm:flex-none"
+                          onClick={() => setEditingCur(null)}
+                        >
                           Cancel
                         </Button>
                       </div>
                     </form>
                   ) : (
-                    <>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-bold">{a.code}</span>
-                        <span className="font-medium">{a.name}</span>
-                        <Badge tone="neutral">{a.symbol}</Badge>
-                        <Badge tone="primary">{a.decimal_places} decimals</Badge>
-                        {isPrimary && <Badge tone="success">Primary</Badge>}
-                        {a.enabled === false && <Badge tone="warning">Disabled</Badge>}
-                        {!isPrimary && a.enabled !== false && primaryQ.data?.code && (() => {
-                          const lr = latestRateToPrimary(ratesQ.data ?? [], a.code, primaryQ.data.code);
-                          return lr ? (
-                            <Badge tone="neutral">
-                              1 {a.code} = {formatRate(lr.rate)} {primaryQ.data.code}
-                            </Badge>
-                          ) : (
-                            <Badge tone="warning">No FX rate</Badge>
-                          );
-                        })()}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {a.enabled !== false && (
-                          <Button variant="ghost" size="sm" onClick={() => jumpToRate(a.code)} title="Set or view exchange rate">
-                            <ArrowLeftRight className="size-3.5" aria-hidden /> {isPrimary ? "Rates" : "Set rate"}
-                          </Button>
-                        )}
-                        {!isPrimary && a.enabled !== false && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => defaultCurMut.mutate(a.code)}
-                            title="Set as Primary Currency"
+                    <div className="flex flex-col gap-2.5">
+                      {/* Top row: Code pill + Name + Meta + Edit button */}
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span
+                            className={cn(
+                              "flex h-10 min-w-12 shrink-0 items-center justify-center rounded-xl px-2 font-mono text-xs font-bold tracking-tight",
+                              isPrimary
+                                ? "bg-primary text-primary-fg"
+                                : a.enabled === false
+                                  ? "bg-surface-2 text-muted"
+                                  : "bg-surface-2 text-fg",
+                            )}
                           >
-                            <Star className="size-3.5" aria-hidden /> Make Primary
-                          </Button>
-                        )}
-                        {!isPrimary && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => toggleCurMut.mutate({ code: a.code, enabled: a.enabled === false })}
-                          >
-                            {a.enabled === false ? "Enable" : "Disable"}
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
+                            {a.code}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold text-fg">{a.name}</span>
+                              {isPrimary && <Badge tone="success">Primary</Badge>}
+                              {a.enabled === false && <Badge tone="warning">Disabled</Badge>}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                              <span className="font-mono font-medium text-fg/80">{a.symbol}</span>
+                              <span>·</span>
+                              <span>{a.decimal_places} dec</span>
+                              {!isPrimary && a.enabled !== false && primaryQ.data?.code && (
+                                <>
+                                  <span>·</span>
+                                  {lr ? (
+                                    <span className="tabular font-medium text-fg/90">
+                                      1 {a.code} = {formatRate(lr.rate)} {primaryQ.data.code}
+                                    </span>
+                                  ) : (
+                                    <span className="font-medium text-warning">No FX rate</span>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-compact-control="true"
                           onClick={() => startEditCurrency(c)}
                           aria-label={`Edit ${a.code}`}
+                          className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface-2/60 text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                         >
-                          <Pencil className="size-4" />
-                        </Button>
+                          <Pencil className="size-3.5" aria-hidden />
+                        </button>
                       </div>
-                    </>
+
+                      {/* Bottom compact action bar */}
+                      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2">
+                        {a.enabled !== false && (
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            onClick={() => jumpToRate(a.code)}
+                            className={cn(
+                              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+                              !isPrimary && !lr
+                                ? "border-primary/40 bg-primary-soft/50 text-primary hover:bg-primary-soft"
+                                : "border-border/70 bg-surface-2/60 text-fg hover:bg-surface-2",
+                            )}
+                          >
+                            <ArrowLeftRight className="size-3.5 shrink-0" aria-hidden />
+                            <span>{isPrimary ? "View rates" : lr ? "Update rate" : "Set rate"}</span>
+                          </button>
+                        )}
+                        {!isPrimary && a.enabled !== false && (
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            onClick={() => defaultCurMut.mutate(a.code)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-surface-2/60 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
+                          >
+                            <Star className="size-3.5 shrink-0" aria-hidden />
+                            <span>Make primary</span>
+                          </button>
+                        )}
+                        {!isPrimary && (
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            onClick={() => toggleCurMut.mutate({ code: a.code, enabled: a.enabled === false })}
+                            className={cn(
+                              "inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors",
+                              a.enabled === false
+                                ? "border-primary/40 bg-primary-soft/40 text-primary hover:bg-primary-soft"
+                                : "ml-auto border-border/70 bg-surface text-muted hover:border-danger/40 hover:text-danger",
+                            )}
+                          >
+                            {a.enabled === false ? "Enable" : "Disable"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </li>
               );
@@ -1354,93 +1402,147 @@ export function SettingsClient() {
       </Card>
 
       {/* Exchange-rate manager */}
-      <Card id="rates" className="scroll-mt-6 flex flex-col gap-4">
-        <div>
-          <h2 className="font-semibold">Stored Exchange Rates</h2>
-          <p className="text-xs text-muted">
-            Cross-currency transfers and foreign expenses automatically use these rates (direct, inverse, or triangulated via{" "}
-            {primaryQ.data?.code ?? "your primary currency"}).
-          </p>
+      <Card id="rates" className="scroll-mt-20 flex flex-col gap-3.5">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <ArrowLeftRight className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-semibold">Stored Exchange Rates</h2>
+              <p className="text-xs text-muted">
+                Used automatically for foreign transfers and expenses (direct, inverse, or via{" "}
+                {primaryQ.data?.code ?? "your primary currency"}).
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={showAddRate ? "secondary" : "primary"}
+            data-compact-control="true"
+            className="shrink-0"
+            onClick={() => setShowAddRate((v) => !v)}
+          >
+            {showAddRate ? (
+              <>
+                <X className="size-3.5" aria-hidden />
+                <span>Close</span>
+              </>
+            ) : (
+              <>
+                <Plus className="size-3.5" aria-hidden />
+                <span>Add rate</span>
+              </>
+            )}
+          </Button>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            addRateMut.mutate();
-          }}
-          className="grid gap-3 rounded-xl bg-surface-2 p-3 sm:grid-cols-6"
-        >
-          <Field label="From">
-            {(id) => (
-              <Select id={id} value={fromCode} onChange={(e) => setFromCode(e.target.value)}>
-                {enabledCurrencies.map((c) => (
-                  <option key={c.id} value={c.attributes.code}>
-                    {c.attributes.code} · {c.attributes.name}
-                  </option>
-                ))}
-              </Select>
+        {showAddRate && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              addRateMut.mutate();
+            }}
+            className="flex flex-col gap-3 rounded-xl border border-border/70 bg-surface-2 p-3"
+          >
+            {/* Row 1: From [Swap] To */}
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+              <div className="min-w-0">
+                <Field label="From">
+                  {(id) => (
+                    <Select id={id} value={fromCode} onChange={(e) => setFromCode(e.target.value)}>
+                      {enabledCurrencies.map((c) => (
+                        <option key={c.id} value={c.attributes.code}>
+                          {c.attributes.code} · {c.attributes.name}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+              </div>
+              <button
+                type="button"
+                data-compact-control="true"
+                aria-label="Swap currencies"
+                title="Swap From and To currencies"
+                onClick={() => {
+                  const s = swapPair(fromCode, toCode, rateInput);
+                  setFromCode(s.from);
+                  setToCode(s.to);
+                  setRateInput(s.rate);
+                }}
+                className="mb-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-surface text-muted transition-colors hover:border-primary/40 hover:text-primary active:scale-95"
+              >
+                <ArrowLeftRight className="size-4" aria-hidden />
+              </button>
+              <div className="min-w-0">
+                <Field label="To">
+                  {(id) => (
+                    <Select id={id} value={toCode} onChange={(e) => setToCode(e.target.value)}>
+                      {enabledCurrencies.map((c) => (
+                        <option key={c.id} value={c.attributes.code}>
+                          {c.attributes.code} · {c.attributes.name}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+              </div>
+            </div>
+
+            {/* Row 2: Rate + Effective date */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="min-w-0">
+                <Field label={`1 ${fromCode || "FROM"} = ? ${toCode || "TO"}`}>
+                  {() => (
+                    <Input
+                      id="rate-input"
+                      inputMode="decimal"
+                      placeholder="0.376"
+                      value={rateInput}
+                      onChange={(e) => setRateInput(e.target.value)}
+                      required
+                    />
+                  )}
+                </Field>
+              </div>
+              <div className="min-w-0">
+                <Field label="Effective date">
+                  {(id) => <Input id={id} type="date" value={rateDate} onChange={(e) => setRateDate(e.target.value)} required />}
+                </Field>
+              </div>
+            </div>
+
+            {ratePreview(fromCode, toCode, rateInput) && (
+              <p className="rounded-lg bg-surface px-2.5 py-1.5 text-xs font-medium text-fg/85">
+                {ratePreview(fromCode, toCode, rateInput)}
+              </p>
             )}
-          </Field>
-          <Field label="To">
-            {(id) => (
-              <Select id={id} value={toCode} onChange={(e) => setToCode(e.target.value)}>
-                {enabledCurrencies.map((c) => (
-                  <option key={c.id} value={c.attributes.code}>
-                    {c.attributes.code} · {c.attributes.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <div className="flex items-end">
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full"
-              onClick={() => {
-                const s = swapPair(fromCode, toCode, rateInput);
-                setFromCode(s.from);
-                setToCode(s.to);
-                setRateInput(s.rate);
-              }}
-            >
-              <ArrowLeftRight className="size-4" aria-hidden /> Swap
-            </Button>
-          </div>
-          <Field label={`Rate (1 ${fromCode || "FROM"} = ? ${toCode || "TO"})`}>
-            {() => (
-              <Input
-                id="rate-input"
-                inputMode="decimal"
-                placeholder="0.376"
-                value={rateInput}
-                onChange={(e) => setRateInput(e.target.value)}
-                required
-              />
-            )}
-          </Field>
-          <Field label="Effective date">
-            {(id) => <Input id={id} type="date" value={rateDate} onChange={(e) => setRateDate(e.target.value)} required />}
-          </Field>
-          <div className="flex items-end">
-            <Button type="submit" loading={addRateMut.isPending} className="w-full">
-              <Plus className="size-4" aria-hidden /> Save rate
-            </Button>
-          </div>
-          {ratePreview(fromCode, toCode, rateInput) && (
-            <p className="text-xs text-muted sm:col-span-6">{ratePreview(fromCode, toCode, rateInput)}</p>
-          )}
-          <label className="flex items-center gap-2 text-xs text-muted sm:col-span-6">
-            <input type="checkbox" checked={alsoInverse} onChange={(e) => setAlsoInverse(e.target.checked)} />
-            Also store the inverse rate ({toCode || "TO"} → {fromCode || "FROM"})
-          </label>
-        </form>
+
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+                <input
+                  type="checkbox"
+                  checked={alsoInverse}
+                  onChange={(e) => setAlsoInverse(e.target.checked)}
+                  className="size-4 shrink-0 accent-primary"
+                />
+                <span>Also store inverse ({toCode || "TO"} → {fromCode || "FROM"})</span>
+              </label>
+              <Button type="submit" size="sm" loading={addRateMut.isPending} className="w-full sm:w-auto">
+                <Check className="size-4" aria-hidden /> Save rate
+              </Button>
+            </div>
+          </form>
+        )}
 
         {(configQ.data ?? []).some((e) => e.title === "configuration.enable_exchange_rates" && e.value === false) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning-soft/40 p-3 text-xs">
+          <div className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning-soft/40 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
             <span>Exchange rates are turned off on your Firefly III server, so stored rates are not applied.</span>
             <Button
               size="sm"
+              className="w-full sm:w-auto"
               loading={configMut.isPending}
               onClick={() => configMut.mutate({ title: "configuration.enable_exchange_rates", value: true })}
             >
@@ -1449,12 +1551,17 @@ export function SettingsClient() {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
             data-compact-control="true"
             onClick={() => setRateFilter(null)}
-            className={cn("rounded-full border border-border px-2.5 py-1 text-xs", !rateFilter && "bg-primary-soft text-primary")}
+            className={cn(
+              "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              !rateFilter
+                ? "border-primary/40 bg-primary-soft text-primary"
+                : "border-border bg-surface text-muted hover:text-fg",
+            )}
           >
             All pairs
           </button>
@@ -1465,8 +1572,10 @@ export function SettingsClient() {
               data-compact-control="true"
               onClick={() => setRateFilter(c.attributes.code)}
               className={cn(
-                "rounded-full border border-border px-2.5 py-1 text-xs",
-                rateFilter === c.attributes.code && "bg-primary-soft text-primary",
+                "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                rateFilter === c.attributes.code
+                  ? "border-primary/40 bg-primary-soft text-primary"
+                  : "border-border bg-surface text-muted hover:text-fg",
               )}
             >
               {c.attributes.code}
@@ -1478,51 +1587,59 @@ export function SettingsClient() {
 
         {ratesQ.isLoading ? (
           <div className="flex flex-col gap-2">
-            <Skeleton className="h-10" />
-            <Skeleton className="h-10" />
+            <Skeleton className="h-16 rounded-xl" />
+            <Skeleton className="h-16 rounded-xl" />
           </div>
         ) : shownRates.length === 0 ? (
-          <EmptyState title="No exchange rates stored in Firefly III yet">
-            Add a rate above or enter a custom rate during a transfer to save it automatically.
+          <EmptyState title="No exchange rates stored yet">
+            Tap “Add rate” above or enter a custom rate during a transfer to save it automatically.
           </EmptyState>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="flex flex-col gap-2">
             {shownRates.map((r) => {
               const from = rateFrom(r);
               const to = rateTo(r);
               return (
-                <li key={r.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="primary">
-                      {from} → {to}
-                    </Badge>
-                    <span className="tabular font-medium">
+                <li
+                  key={r.id}
+                  className="flex items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-surface p-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="primary">
+                        {from} → {to}
+                      </Badge>
+                      <span className="text-[11px] text-muted">{formatDate(r.attributes.date)}</span>
+                    </div>
+                    <p className="mt-1 truncate font-mono text-sm font-semibold tabular text-fg">
                       1 {from} = {formatRate(r.attributes.rate)} {to}
-                    </span>
-                    <span className="text-xs text-muted">· {formatDate(r.attributes.date)}</span>
+                    </p>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-compact-control="true"
                       onClick={() => {
                         setFromCode(from);
                         setToCode(to);
                         setRateInput(String(r.attributes.rate));
                         setRateDate(isoDate());
-                        document.getElementById("rate-input")?.focus();
+                        setShowAddRate(true);
+                        window.setTimeout(() => document.getElementById("rate-input")?.focus(), 100);
                       }}
+                      className="inline-flex h-8 items-center rounded-lg border border-border/70 bg-surface-2/60 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
                     >
                       Update
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
+                    </button>
+                    <button
+                      type="button"
+                      data-compact-control="true"
                       onClick={() => setRateToDelete({ id: r.id, label: `${from} → ${to} (${r.attributes.date})` })}
                       aria-label={`Delete rate ${from} to ${to}`}
+                      className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
                     >
-                      <Trash2 className="size-4 text-danger" />
-                    </Button>
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
                   </div>
                 </li>
               );
@@ -1543,12 +1660,12 @@ export function SettingsClient() {
       />
 
       {/* Firefly III Server Configuration */}
-      <Card id="system" className="scroll-mt-6 flex flex-col gap-4">
+      <Card id="system" className="scroll-mt-20 flex flex-col gap-3.5">
         <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
             <Sliders className="size-4" aria-hidden />
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-semibold">Firefly III System Configuration</h2>
             <p className="text-xs text-muted">
               Toggle Firefly III server-level settings directly via <code>/api/v1/configuration</code>.
@@ -1576,7 +1693,7 @@ export function SettingsClient() {
                   key={title}
                   className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-border p-3 hover:bg-surface-2"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-medium capitalize">{meta.label}</p>
                     <p className="text-xs text-muted">{meta.desc}</p>
                   </div>
@@ -1585,7 +1702,7 @@ export function SettingsClient() {
                     checked={val}
                     disabled={configMut.isPending}
                     onChange={(e) => configMut.mutate({ title, value: e.target.checked })}
-                    className="mt-1 size-4 accent-primary"
+                    className="mt-1 size-4 shrink-0 accent-primary"
                   />
                 </label>
               );
@@ -1595,93 +1712,129 @@ export function SettingsClient() {
       </Card>
 
       {/* Outgoing Webhooks */}
-      <Card id="webhooks" className="scroll-mt-6 flex flex-col gap-4">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
-            <WebhookIcon className="size-4" aria-hidden />
-          </span>
-          <div>
-            <h2 className="font-semibold">Webhooks</h2>
-            <p className="text-xs text-muted">
-              Trigger external automations (n8n, Home Assistant, custom scripts) when transactions are created or updated.
-            </p>
+      <Card id="webhooks" className="scroll-mt-20 flex flex-col gap-3.5">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <WebhookIcon className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-semibold">Webhooks</h2>
+              <p className="text-xs text-muted">
+                Trigger external automations (n8n, Home Assistant, custom scripts) when transactions change.
+              </p>
+            </div>
           </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={showAddWebhook ? "secondary" : "primary"}
+            data-compact-control="true"
+            className="shrink-0"
+            onClick={() => setShowAddWebhook((v) => !v)}
+          >
+            {showAddWebhook ? (
+              <>
+                <X className="size-3.5" aria-hidden />
+                <span>Close</span>
+              </>
+            ) : (
+              <>
+                <Plus className="size-3.5" aria-hidden />
+                <span>Add</span>
+              </>
+            )}
+          </Button>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            createWhMut.mutate();
-          }}
-          className="grid gap-3 rounded-xl bg-surface-2 p-3 sm:grid-cols-5"
-        >
-          <Field label="Title">
-            {(id) => (
-              <Input
-                id={id}
-                placeholder="Notify Telegram / n8n"
-                value={whTitle}
-                onChange={(e) => setWhTitle(e.target.value)}
-                required
-              />
-            )}
-          </Field>
-          <Field label="Target URL">
-            {(id) => (
-              <Input
-                id={id}
-                type="url"
-                placeholder="https://example.com/webhook"
-                value={whUrl}
-                onChange={(e) => setWhUrl(e.target.value)}
-                required
-              />
-            )}
-          </Field>
-          <Field label="Trigger event">
-            {(id) => (
-              <Select id={id} value={whTrigger} onChange={(e) => setWhTrigger(e.target.value)}>
-                <option value="STORE_TRANSACTION">When transaction is created</option>
-                <option value="UPDATE_TRANSACTION">When transaction is updated</option>
-                <option value="DESTROY_TRANSACTION">When transaction is deleted</option>
-              </Select>
-            )}
-          </Field>
-          <Field label="Payload">
-            {(id) => (
-              <Select id={id} value={whResponse} onChange={(e) => setWhResponse(e.target.value)}>
-                <option value="TRANSACTIONS">Transaction details</option>
-                <option value="ACCOUNTS">Account details</option>
-                <option value="NONE">Empty ping</option>
-              </Select>
-            )}
-          </Field>
-          <div className="flex items-end">
-            <Button type="submit" loading={createWhMut.isPending} className="w-full">
-              <Plus className="size-4" aria-hidden /> Add webhook
-            </Button>
-          </div>
-        </form>
+        {showAddWebhook && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createWhMut.mutate();
+            }}
+            className="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-surface-2 p-3 sm:grid-cols-5"
+          >
+            <div className="col-span-2 sm:col-span-1">
+              <Field label="Title">
+                {(id) => (
+                  <Input
+                    id={id}
+                    placeholder="Notify Telegram / n8n"
+                    value={whTitle}
+                    onChange={(e) => setWhTitle(e.target.value)}
+                    required
+                  />
+                )}
+              </Field>
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <Field label="Target URL">
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="url"
+                    placeholder="https://example.com/webhook"
+                    value={whUrl}
+                    onChange={(e) => setWhUrl(e.target.value)}
+                    required
+                  />
+                )}
+              </Field>
+            </div>
+            <Field label="Trigger event">
+              {(id) => (
+                <Select id={id} value={whTrigger} onChange={(e) => setWhTrigger(e.target.value)}>
+                  <option value="STORE_TRANSACTION">Created</option>
+                  <option value="UPDATE_TRANSACTION">Updated</option>
+                  <option value="DESTROY_TRANSACTION">Deleted</option>
+                </Select>
+              )}
+            </Field>
+            <Field label="Payload">
+              {(id) => (
+                <Select id={id} value={whResponse} onChange={(e) => setWhResponse(e.target.value)}>
+                  <option value="TRANSACTIONS">Transactions</option>
+                  <option value="ACCOUNTS">Accounts</option>
+                  <option value="NONE">Empty ping</option>
+                </Select>
+              )}
+            </Field>
+            <div className="col-span-2 flex items-end sm:col-span-1">
+              <Button type="submit" loading={createWhMut.isPending} className="w-full">
+                <Plus className="size-4" aria-hidden /> Add webhook
+              </Button>
+            </div>
+          </form>
+        )}
 
-        {(webhooksQ.data?.length ?? 0) > 0 && (
-          <ul className="divide-y divide-border">
+        {(webhooksQ.data?.length ?? 0) === 0 ? (
+          <p className="text-xs text-muted">
+            No outgoing webhooks configured yet. Tap &ldquo;Add&rdquo; above to connect n8n or Home Assistant.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
             {webhooksQ.data!.map((w) => (
-              <li key={w.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{w.attributes.title}</span>
+              <li
+                key={w.id}
+                className="flex items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-surface p-3 text-sm"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate font-medium">{w.attributes.title}</span>
                     <Badge tone={w.attributes.active ? "success" : "neutral"}>{w.attributes.trigger}</Badge>
                   </div>
-                  <p className="truncate text-xs text-muted">{w.attributes.url}</p>
+                  <p className="mt-0.5 truncate text-xs text-muted">{w.attributes.url}</p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
+                <button
+                  type="button"
+                  data-compact-control="true"
                   onClick={() => delWhMut.mutate(w.id)}
                   aria-label={`Delete webhook ${w.attributes.title}`}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
                 >
-                  <Trash2 className="size-4 text-danger" />
-                </Button>
+                  <Trash2 className="size-3.5" aria-hidden />
+                </button>
               </li>
             ))}
           </ul>
@@ -1689,19 +1842,24 @@ export function SettingsClient() {
       </Card>
 
       {/* AI Assistant ("Ramble") Configuration */}
-      <Card id="assistant" className="scroll-mt-6 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-xl bg-primary-soft text-primary">
+      <Card id="assistant" className="scroll-mt-20 flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
               <Wand2 className="size-4" aria-hidden />
             </span>
-            <h2 className="font-semibold">AI Assistant</h2>
+            <div className="min-w-0">
+              <h2 className="font-semibold">AI Assistant</h2>
+              <p className="text-xs text-muted">
+                Natural-language entry &amp; receipt scanning via the Magic Chatbar.
+              </p>
+            </div>
           </div>
 
           {llmConfigQ.data?.enabled && llmConfigQ.data?.verified ? (
-            <Badge tone="success">✓ Active ({llmConfigQ.data.provider})</Badge>
+            <Badge tone="success" className="shrink-0">✓ Active ({llmConfigQ.data.provider})</Badge>
           ) : (
-            <Badge tone="neutral">Hidden</Badge>
+            <Badge tone="neutral" className="shrink-0">Hidden</Badge>
           )}
         </div>
 
@@ -1829,12 +1987,12 @@ function PrivacySettingsCard() {
   const density = useUiDensity();
 
   return (
-    <Card id="privacy" className="scroll-mt-6 flex flex-col gap-3">
+    <Card id="privacy" className="scroll-mt-20 flex flex-col gap-3">
       <div className="flex items-center gap-2.5">
-        <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
           {privacyOn ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
         </span>
-        <div>
+        <div className="min-w-0">
           <h2 className="font-semibold">Privacy &amp; Display</h2>
           <p className="text-xs text-muted">
             Mask balances and amounts in public spaces (quick hotkey: <kbd className="rounded border border-border bg-surface-2 px-1 font-mono">P</kbd>).
@@ -1892,14 +2050,18 @@ function PrivacySettingsCard() {
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-3.5 py-2.5">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <p className="text-sm font-medium">Display density</p>
           <p className="text-xs text-muted">
             Choose comfortable spacing or a tighter compact layout for transaction rows and cards.
           </p>
         </div>
-        <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5" role="group" aria-label="Display density">
+        <div
+          className="grid grid-cols-2 rounded-xl border border-border bg-surface-2 p-0.5 sm:inline-flex sm:shrink-0"
+          role="group"
+          aria-label="Display density"
+        >
           {(
             [
               { value: "comfortable", label: "Comfortable" },

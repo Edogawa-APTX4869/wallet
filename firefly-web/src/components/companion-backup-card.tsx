@@ -132,35 +132,36 @@ export function CompanionBackupCard({ dashboardPrefs }: CompanionBackupCardProps
   });
 
   return (
-    <Card id="backup" className="scroll-mt-6 flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+    <Card id="backup" className="scroll-mt-20 flex flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
             <HardDriveDownload className="size-4" aria-hidden />
           </span>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-semibold">Companion Backup &amp; Restore</h2>
             <p className="text-xs text-muted">
               Transfer dashboard layout, custom icons/colors, saved filter views, split presets, and category→budget links across devices.
             </p>
           </div>
         </div>
-        <Badge tone="success" className="text-[11px]">
+        <Badge tone="success" className="shrink-0 text-[11px]">
           <ShieldCheck className="size-3" aria-hidden />
           <span>No secrets exported</span>
         </Badge>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 pt-1">
+      <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:flex-wrap sm:items-center">
         <Button
           type="button"
           size="sm"
           variant="secondary"
+          className="w-full sm:w-auto"
           loading={exporting}
           onClick={() => void handleExport()}
         >
-          <Download className="size-4" aria-hidden />
-          <span>Export Backup JSON</span>
+          <Download className="size-4 shrink-0" aria-hidden />
+          <span className="truncate">Export JSON</span>
         </Button>
 
         <input
@@ -174,10 +175,11 @@ export function CompanionBackupCard({ dashboardPrefs }: CompanionBackupCardProps
           type="button"
           size="sm"
           variant="secondary"
+          className="w-full sm:w-auto"
           onClick={() => fileRef.current?.click()}
         >
-          <Upload className="size-4" aria-hidden />
-          <span>Restore from JSON</span>
+          <Upload className="size-4 shrink-0" aria-hidden />
+          <span className="truncate">Restore JSON</span>
         </Button>
       </div>
 

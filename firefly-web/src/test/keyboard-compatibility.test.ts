@@ -140,9 +140,7 @@ describe("system-wide keyboard forms & guards", () => {
       "adjustMut.mutate({ p, sign: 1 })",
     );
     expect(readSrc("app/(app)/piggy-banks/piggy-banks-client.tsx")).toContain("<form");
-    expect(readSrc("app/(app)/settings/settings-client.tsx")).toContain(
-      "createLoanCatMut.mutate()",
-    );
+    expect(readSrc("app/(app)/settings/settings-client.tsx")).toContain("<form");
     expect(readSrc("components/providers.tsx")).toContain("shouldSubmitFormOnCtrlEnter");
   });
 });

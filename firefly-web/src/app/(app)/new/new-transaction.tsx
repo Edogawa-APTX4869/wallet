@@ -1493,20 +1493,21 @@ function WalletCalculatorForm({
 
             {/* 1-Tap Recent Merchant / Payee Chips (Mobile) */}
             {/* Quick Date, Time & Budget Strip above keypad (Mobile) */}
-            <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-2/40 px-3 py-1.5 text-xs">
+            <div className="flex items-center justify-between gap-1.5 border-b border-border bg-surface-2/40 px-3 py-1.5">
               <div className="flex shrink-0 items-center gap-1.5">
                 <input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   aria-label="Transaction date"
-                  className="rounded-lg border border-border bg-surface px-2 py-1 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
+                  className="h-9 rounded-lg border border-border bg-surface px-2 py-0 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
                 />
                 <TimeInput24h
                   compact
                   value={time}
                   onChange={setTime}
                   aria-label="Transaction time"
+                  className="h-9 px-2 py-0 text-base md:text-xs"
                 />
               </div>
               {type === "withdrawal" && activeBudgets.length > 0 && (
@@ -1515,7 +1516,7 @@ function WalletCalculatorForm({
                   type="button"
                   onClick={() => setActiveSubView("budget")}
                   aria-label="Select budget"
-                  className="ml-auto inline-flex min-w-0 max-w-[148px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95"
+                  className="ml-auto inline-flex h-9 min-w-0 max-w-[148px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-sm md:text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95"
                 >
                   <span className={cn("truncate", !selectedBudget && "text-muted")}>
                     {selectedBudget ? selectedBudget.attributes.name : "No budget"}
