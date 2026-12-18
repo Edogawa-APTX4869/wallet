@@ -1237,6 +1237,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
                   type="button"
                   variant="secondary"
                   size="sm"
+                  data-compact-control="true"
                   onClick={() => setAdjustOpen(true)}
                 >
                   <PlusCircle className="size-4" aria-hidden /> Adjust limit
@@ -1247,13 +1248,14 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 type="button"
                 variant="secondary"
                 size="sm"
+                data-compact-control="true"
                 onClick={() => setConfigOpen(true)}
               >
                 <Settings2 className="size-4" aria-hidden /> Configure
               </Button>
 
               <Link href={`/new?type=withdrawal&budgetId=${encodeURIComponent(id)}`}>
-                <Button size="sm">
+                <Button size="sm" data-compact-control="true">
                   <Plus className="size-4" aria-hidden /> Add expense
                 </Button>
               </Link>

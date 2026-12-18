@@ -426,6 +426,7 @@ export function TagsClient() {
   const [sortBy, setSortBy] = useState<TagSortOption>("spent_desc");
 
   // Create / quick-add / rename state
+  const [showAddForm, setShowAddForm] = useState(false);
   const [newParent, setNewParent] = useState("");
   const [newSub, setNewSub] = useState("");
   const [newIsTodo, setNewIsTodo] = useState(false);
@@ -582,6 +583,7 @@ export function TagsClient() {
       setNewParent("");
       setNewSub("");
       setNewIsTodo(false);
+      setShowAddForm(false);
       setQuickAddUnderParent(null);
       setQuickSubName("");
       invalidateAll();
@@ -1241,7 +1243,13 @@ export function TagsClient() {
             />
 
             {visibleTree.length > 0 && (
-              <Button type="button" variant="secondary" size="sm" onClick={toggleExpandAll}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                data-compact-control="true"
+                onClick={toggleExpandAll}
+              >
                 {allExpanded ? (
                   <>
                     <ChevronsDownUp className="size-4" aria-hidden /> Collapse all
@@ -1253,6 +1261,24 @@ export function TagsClient() {
                 )}
               </Button>
             )}
+
+            <Button
+              type="button"
+              size="sm"
+              variant={showAddForm ? "secondary" : "primary"}
+              data-compact-control="true"
+              onClick={() => setShowAddForm((v) => !v)}
+            >
+              {showAddForm ? (
+                <>
+                  <X className="size-3.5" aria-hidden /> Close
+                </>
+              ) : (
+                <>
+                  <Plus className="size-3.5" aria-hidden /> Add Tag
+                </>
+              )}
+            </Button>
           </div>
         }
       />
@@ -1264,7 +1290,7 @@ export function TagsClient() {
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Tags
             </span>
-            <span className="flex size-6 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
               <TagsIcon className="size-3.5" aria-hidden />
             </span>
           </div>
@@ -1280,7 +1306,7 @@ export function TagsClient() {
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Tagged Spent
             </span>
-            <span className="flex size-6 items-center justify-center rounded-lg bg-danger-soft text-danger">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger">
               <ArrowUpRight className="size-3.5" aria-hidden />
             </span>
           </div>
@@ -1301,7 +1327,7 @@ export function TagsClient() {
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Tagged Income
             </span>
-            <span className="flex size-6 items-center justify-center rounded-lg bg-success-soft text-success">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
               <ArrowDownLeft className="size-3.5" aria-hidden />
             </span>
           </div>
@@ -1314,7 +1340,7 @@ export function TagsClient() {
               signed={globalOverview.earned.gt(0)}
             />
           </p>
-          <span className="text-[11px] text-muted">Deposits & reimbursements</span>
+          <span className="text-[11px] text-muted">Deposits &amp; reimbursements</span>
         </Card>
 
         <Card className="flex flex-col justify-between gap-1 p-3.5">
@@ -1322,7 +1348,7 @@ export function TagsClient() {
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Net Tagged Sum
             </span>
-            <span className="flex size-6 items-center justify-center rounded-lg bg-surface-2 text-fg">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-fg">
               <TrendingUp className="size-3.5" aria-hidden />
             </span>
           </div>
@@ -1348,70 +1374,73 @@ export function TagsClient() {
         </Card>
       </div>
 
-      {/* Create Tag Form */}
-      <div className="rounded-xl border border-border bg-surface p-3.5 sm:p-4 shadow-2xs">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            createMut.mutate(undefined);
-          }}
-          className="grid gap-3 sm:grid-cols-4"
-        >
-          <Field label="Main Tag">
-            {(id) => (
-              <>
+      {/* Create Tag Form (collapsible) */}
+      {showAddForm && (
+        <div className="rounded-xl border border-border bg-surface p-3.5 shadow-2xs sm:p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createMut.mutate(undefined);
+            }}
+            className="grid gap-3 sm:grid-cols-4"
+          >
+            <Field label="Main Tag">
+              {(id) => (
+                <>
+                  <Input
+                    id={id}
+                    list={`${id}-parents`}
+                    value={newParent}
+                    onChange={(e) => setNewParent(e.target.value)}
+                    placeholder="e.g. Trip, Reimbursable, Project"
+                    required
+                    autoFocus
+                  />
+                  <datalist id={`${id}-parents`}>
+                    {rawTree.map((g) => (
+                      <option key={g.parent} value={g.parent} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </Field>
+            <Field label="Sub-tag (optional)">
+              {(id) => (
                 <Input
                   id={id}
-                  list={`${id}-parents`}
-                  value={newParent}
-                  onChange={(e) => setNewParent(e.target.value)}
-                  placeholder="e.g. Trip, Reimbursable, Project"
-                  required
+                  value={newSub}
+                  onChange={(e) => setNewSub(e.target.value)}
+                  placeholder="e.g. Flights, Hotel, Client-A"
                 />
-                <datalist id={`${id}-parents`}>
-                  {rawTree.map((g) => (
-                    <option key={g.parent} value={g.parent} />
-                  ))}
-                </datalist>
-              </>
-            )}
-          </Field>
-          <Field label="Sub-tag (optional)">
-            {(id) => (
-              <Input
-                id={id}
-                value={newSub}
-                onChange={(e) => setNewSub(e.target.value)}
-                placeholder="e.g. Flights, Hotel, Client-A"
-              />
-            )}
-          </Field>
-          <div className="flex items-end pb-2">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={newIsTodo}
-                onChange={(e) => setNewIsTodo(e.target.checked)}
-                className="size-4 accent-primary"
-              />
-              Mark as To-Do / Action tag
-            </label>
-          </div>
-          <div className="flex items-end">
-            <Button type="submit" loading={createMut.isPending} className="w-full">
-              <Plus className="size-4" aria-hidden /> Add Tag
-            </Button>
-          </div>
-        </form>
-      </div>
+              )}
+            </Field>
+            <div className="flex items-end pb-1 sm:pb-2">
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={newIsTodo}
+                  onChange={(e) => setNewIsTodo(e.target.checked)}
+                  className="size-4 shrink-0 accent-primary"
+                />
+                Mark as To-Do / Action tag
+              </label>
+            </div>
+            <div className="flex items-end">
+              <Button type="submit" loading={createMut.isPending} className="w-full">
+                <Plus className="size-4" aria-hidden /> Add Tag
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Search, Filter & Sort Tags Bar */}
       {rawTree.length > 0 && (
         <search
           aria-label="Filter tags and tagged transactions"
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-col gap-2 sm:flex-row sm:items-center"
         >
-          <div className="relative min-w-52 flex-1">
+          <div className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
               aria-hidden
@@ -1426,28 +1455,30 @@ export function TagsClient() {
             />
           </div>
 
-          <Select
-            aria-label="Filter tags by status"
-            value={tagMode}
-            onChange={(e) => setTagMode(e.target.value as "all" | "active" | "todo")}
-            className="w-44"
-          >
-            <option value="all">All tags</option>
-            <option value="active">With transactions</option>
-            <option value="todo">To-Do tags only</option>
-          </Select>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+            <Select
+              aria-label="Filter tags by status"
+              value={tagMode}
+              onChange={(e) => setTagMode(e.target.value as "all" | "active" | "todo")}
+              className="min-w-0 sm:w-44"
+            >
+              <option value="all">All tags</option>
+              <option value="active">With transactions</option>
+              <option value="todo">To-Do tags only</option>
+            </Select>
 
-          <Select
-            aria-label="Sort tags"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as TagSortOption)}
-            className="w-44"
-          >
-            <option value="spent_desc">Sort: Highest spend</option>
-            <option value="recent_desc">Sort: Most recent</option>
-            <option value="count_desc">Sort: Most transactions</option>
-            <option value="name_asc">Sort: Name (A–Z)</option>
-          </Select>
+            <Select
+              aria-label="Sort tags"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as TagSortOption)}
+              className="min-w-0 sm:w-44"
+            >
+              <option value="spent_desc">Sort: Highest spend</option>
+              <option value="recent_desc">Sort: Most recent</option>
+              <option value="count_desc">Sort: Most transactions</option>
+              <option value="name_asc">Sort: Name (A–Z)</option>
+            </Select>
+          </div>
         </search>
       )}
 
@@ -1479,7 +1510,7 @@ export function TagsClient() {
 
             return (
               <Card key={group.parent} className="flex flex-col gap-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                   {isEditingParent ? (
                     <form
                       onSubmit={(e) => {
@@ -1494,13 +1525,14 @@ export function TagsClient() {
                         aria-label={`Rename tag ${group.parent}`}
                         autoFocus
                       />
-                      <Button type="submit" size="icon" aria-label="Save tag name">
+                      <Button type="submit" size="icon" data-compact-control="true" aria-label="Save tag name">
                         <Check className="size-4" />
                       </Button>
                       <Button
                         type="button"
                         size="icon"
                         variant="ghost"
+                        data-compact-control="true"
                         onClick={() => setEditId(null)}
                         aria-label="Cancel rename"
                       >
@@ -1519,7 +1551,7 @@ export function TagsClient() {
                             ? `Collapse transactions for #${group.parent}`
                             : `Show transactions for #${group.parent}`
                         }
-                        className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg transition cursor-pointer"
+                        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
                       >
                         {isExpanded ? (
                           <ChevronDown className="size-4" aria-hidden />
@@ -1538,12 +1570,13 @@ export function TagsClient() {
                       <h2 className="min-w-0 flex-1">
                         <button
                           type="button"
+                          data-compact-control="true"
                           onClick={() => toggleExpand(parentKey)}
                           aria-expanded={isExpanded}
-                          className="flex w-full min-w-0 flex-col gap-0.5 text-left cursor-pointer group"
+                          className="group flex w-full min-w-0 cursor-pointer flex-col gap-0.5 text-left"
                         >
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className="truncate font-semibold text-sm sm:text-base text-fg group-hover:text-primary transition-colors">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-semibold text-fg transition-colors group-hover:text-primary sm:text-base">
                               #{group.parent}
                             </span>
                             <Badge tone="neutral">
@@ -1551,7 +1584,7 @@ export function TagsClient() {
                               {stats.totalCount === 1 ? "tx" : "txs"}
                             </Badge>
                             {group.subtags.length > 0 && (
-                              <Badge tone="primary">{group.subtags.length} sub-tags</Badge>
+                              <Badge tone="primary">{group.subtags.length} sub</Badge>
                             )}
                             {pMeta?.is_todo && <Badge tone="warning">To-Do</Badge>}
                           </span>
@@ -1607,7 +1640,7 @@ export function TagsClient() {
                               </span>
                             )}
                             {stats.totalCount === 0 && (
-                              <span>Click to inspect · No transactions in range</span>
+                              <span>Tap to inspect · No transactions in range</span>
                             )}
                             {stats.latestDate && (
                               <span>Last: {formatDate(stats.latestDate)}</span>
@@ -1619,91 +1652,98 @@ export function TagsClient() {
                   )}
 
                   {!isEditingParent && (
-                    <div className="flex flex-wrap items-center gap-1 shrink-0">
-                      {!stats.sumExcludingTransfers.isZero() && (
-                        <button
-                          data-compact-control="true"
-                          type="button"
-                          onClick={() => toggleExpand(parentKey)}
-                          className={cn(
-                            "!min-h-0 mr-1 rounded-xl border px-2.5 py-1 font-mono text-xs sm:text-sm font-bold tabular transition cursor-pointer",
-                            stats.sumExcludingTransfers.gt(0)
-                              ? "border-success/30 bg-success-soft/40 text-success hover:bg-success-soft/70"
-                              : "border-danger/30 bg-danger-soft/40 text-danger hover:bg-danger-soft/70",
-                          )}
-                        >
-                          <Money
-                            amount={stats.sumExcludingTransfers.toString()}
-                            code={primaryCode}
-                            decimals={primaryDecimals}
-                            symbol={primarySymbol}
-                            signed
-                          />
-                        </button>
-                      )}
-
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="icon"
-                        onClick={() => {
-                          setQuickAddUnderParent(
-                            quickAddUnderParent === group.parent ? null : group.parent,
-                          );
-                          setQuickSubName("");
-                        }}
-                        aria-label={`Add sub-tag under ${group.parent}`}
-                        className="size-8 min-h-8 min-w-8 rounded-lg p-0"
-                      >
-                        <Plus className="size-4" aria-hidden />
-                      </Button>
-
-                      {pRes && (
-                        <>
-                          <Button
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/50 pt-2 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
+                      <div className="flex items-center gap-1.5">
+                        {!stats.sumExcludingTransfers.isZero() && (
+                          <button
+                            data-compact-control="true"
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              updateMeta.mutate({
-                                entity_type: "tag",
-                                entity_id: pRes.id,
-                                is_todo: !pMeta?.is_todo,
-                              })
-                            }
-                          >
-                            {pMeta?.is_todo ? (
-                              <CheckSquare className="size-4 text-primary" />
-                            ) : (
-                              <Square className="size-4 text-muted" />
+                            onClick={() => toggleExpand(parentKey)}
+                            className={cn(
+                              "!min-h-0 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold tabular transition cursor-pointer sm:text-sm",
+                              stats.sumExcludingTransfers.gt(0)
+                                ? "border-success/30 bg-success-soft/40 text-success hover:bg-success-soft/70"
+                                : "border-danger/30 bg-danger-soft/40 text-danger hover:bg-danger-soft/70",
                             )}
-                            <span className="text-xs">To-Do</span>
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              setEditId(pRes.id);
-                              setEditValue(pRes.attributes.tag);
-                            }}
-                            aria-label={`Rename ${group.parent}`}
-                            className="size-8 min-h-8 min-w-8 rounded-lg p-0"
                           >
-                            <Pencil className="size-4" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setPendingDelete({ id: pRes.id, name: `#${group.parent}` })}
-                            aria-label={`Delete ${group.parent}`}
-                            className="size-8 min-h-8 min-w-8 rounded-lg p-0"
-                          >
-                            <Trash2 className="size-4 text-danger" />
-                          </Button>
-                        </>
-                      )}
+                            <Money
+                              amount={stats.sumExcludingTransfers.toString()}
+                              code={primaryCode}
+                              decimals={primaryDecimals}
+                              symbol={primarySymbol}
+                              signed
+                            />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-compact-control="true"
+                          onClick={() => {
+                            setQuickAddUnderParent(
+                              quickAddUnderParent === group.parent ? null : group.parent,
+                            );
+                            setQuickSubName("");
+                          }}
+                          aria-label={`Add sub-tag under ${group.parent}`}
+                          title="Add sub-tag"
+                          className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface-2/70 text-fg transition-colors hover:bg-surface-2"
+                        >
+                          <Plus className="size-4" aria-hidden />
+                        </button>
+
+                        {pRes && (
+                          <>
+                            <button
+                              type="button"
+                              data-compact-control="true"
+                              onClick={() =>
+                                updateMeta.mutate({
+                                  entity_type: "tag",
+                                  entity_id: pRes.id,
+                                  is_todo: !pMeta?.is_todo,
+                                })
+                              }
+                              className={cn(
+                                "inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors",
+                                pMeta?.is_todo
+                                  ? "border-primary/40 bg-primary-soft/40 text-primary"
+                                  : "border-border/70 bg-surface text-muted hover:bg-surface-2 hover:text-fg",
+                              )}
+                            >
+                              {pMeta?.is_todo ? (
+                                <CheckSquare className="size-3.5 text-primary" aria-hidden />
+                              ) : (
+                                <Square className="size-3.5 text-muted" aria-hidden />
+                              )}
+                              <span>To-Do</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-compact-control="true"
+                              onClick={() => {
+                                setEditId(pRes.id);
+                                setEditValue(pRes.attributes.tag);
+                              }}
+                              aria-label={`Rename ${group.parent}`}
+                              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                            >
+                              <Pencil className="size-3.5" aria-hidden />
+                            </button>
+                            <button
+                              type="button"
+                              data-compact-control="true"
+                              onClick={() => setPendingDelete({ id: pRes.id, name: `#${group.parent}` })}
+                              aria-label={`Delete ${group.parent}`}
+                              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1715,34 +1755,40 @@ export function TagsClient() {
                       e.preventDefault();
                       createMut.mutate({ parent: group.parent, sub: quickSubName });
                     }}
-                    className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 p-2.5"
+                    className="flex flex-col gap-2 rounded-xl bg-surface-2 p-2.5 sm:flex-row sm:items-center"
                   >
-                    <span className="text-xs font-medium text-muted">#{group.parent} :</span>
-                    <Input
-                      value={quickSubName}
-                      onChange={(e) => setQuickSubName(e.target.value)}
-                      placeholder="New sub-tag name (e.g. Flights, Hotel)…"
-                      className="h-9 flex-1"
-                      autoFocus
-                      required
-                    />
-                    <Button type="submit" size="sm" loading={createMut.isPending}>
-                      <Check className="size-3.5" aria-hidden /> Save
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setQuickAddUnderParent(null)}
-                    >
-                      Cancel
-                    </Button>
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="shrink-0 text-xs font-medium text-muted">#{group.parent} :</span>
+                      <Input
+                        value={quickSubName}
+                        onChange={(e) => setQuickSubName(e.target.value)}
+                        placeholder="New sub-tag name (e.g. Flights, Hotel)…"
+                        className="h-9 min-w-0 flex-1"
+                        autoFocus
+                        required
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button type="submit" size="sm" data-compact-control="true" className="flex-1 sm:flex-none" loading={createMut.isPending}>
+                        <Check className="size-3.5" aria-hidden /> Save
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        data-compact-control="true"
+                        className="flex-1 sm:flex-none"
+                        onClick={() => setQuickAddUnderParent(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
                   </form>
                 )}
 
                 {/* Sub-tags List */}
                 {group.subtags.length > 0 && (
-                  <ul className="divide-y divide-border border-t border-border pt-2 pl-4">
+                  <ul className="divide-y divide-border border-t border-border pt-2 pl-2 sm:pl-4">
                     {group.subtags.map(({ sub, full, resource }) => {
                       const sMeta = meta.get("tag", resource.id);
                       const isEditingSub = editId === resource.id;
@@ -1752,7 +1798,7 @@ export function TagsClient() {
 
                       return (
                         <li key={resource.id} className="flex flex-col py-2 text-sm">
-                          <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                             {isEditingSub ? (
                               <form
                                 onSubmit={(e) => {
@@ -1764,20 +1810,21 @@ export function TagsClient() {
                                 }}
                                 className="flex flex-1 items-center gap-2"
                               >
-                                <span className="text-xs text-muted">{group.parent} :</span>
+                                <span className="shrink-0 text-xs text-muted">{group.parent} :</span>
                                 <Input
                                   value={editValue}
                                   onChange={(e) => setEditValue(e.target.value)}
                                   aria-label={`Rename sub-tag ${full}`}
                                   autoFocus
                                 />
-                                <Button type="submit" size="icon" aria-label="Save sub-tag">
+                                <Button type="submit" size="icon" data-compact-control="true" aria-label="Save sub-tag">
                                   <Check className="size-4" />
                                 </Button>
                                 <Button
                                   type="button"
                                   size="icon"
                                   variant="ghost"
+                                  data-compact-control="true"
                                   onClick={() => setEditId(null)}
                                   aria-label="Cancel rename"
                                 >
@@ -1785,95 +1832,101 @@ export function TagsClient() {
                                 </Button>
                               </form>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(subKey)}
-                                aria-expanded={isSubExpanded}
-                                className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer hover:text-primary transition-colors"
-                              >
-                                {isSubExpanded ? (
-                                  <ChevronDown className="size-3.5 shrink-0 text-muted" aria-hidden />
-                                ) : (
-                                  <ChevronRight className="size-3.5 shrink-0 text-muted" aria-hidden />
-                                )}
-                                <ResourceIconBadge
-                                  entityType="tag"
-                                  entityId={resource.id}
-                                  defaultIcon="Tags"
-                                  size="sm"
-                                />
-                                <span className="text-muted">#{group.parent}</span>
-                                <ChevronRight className="size-3.5 text-muted" aria-hidden />
-                                <span className="truncate font-medium text-fg">{sub}</span>
-                                {subStats && (
-                                  <Badge tone="neutral" className="text-[10px]">
-                                    {subStats.totalCount}
-                                  </Badge>
-                                )}
-                                {sMeta?.is_todo && <Badge tone="warning">To-Do</Badge>}
-                              </button>
-                            )}
-
-                            {!isEditingSub && (
-                              <div className="flex items-center gap-1">
-                                {subStats && !subStats.sumExcludingTransfers.isZero() && (
-                                  <span
-                                    className={cn(
-                                      "mr-1 font-mono text-xs font-semibold tabular",
-                                      subStats.sumExcludingTransfers.gt(0)
-                                        ? "text-success"
-                                        : "text-danger",
-                                    )}
-                                  >
-                                    <Money
-                                      amount={subStats.sumExcludingTransfers.toString()}
-                                      code={primaryCode}
-                                      decimals={primaryDecimals}
-                                      symbol={primarySymbol}
-                                      signed
-                                    />
-                                  </span>
-                                )}
-                                <Button
+                              <>
+                                <button
                                   type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() =>
-                                    updateMeta.mutate({
-                                      entity_type: "tag",
-                                      entity_id: resource.id,
-                                      is_todo: !sMeta?.is_todo,
-                                    })
-                                  }
+                                  data-compact-control="true"
+                                  onClick={() => toggleExpand(subKey)}
+                                  aria-expanded={isSubExpanded}
+                                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left transition-colors hover:text-primary"
                                 >
-                                  {sMeta?.is_todo ? (
-                                    <CheckSquare className="size-4 text-primary" />
+                                  {isSubExpanded ? (
+                                    <ChevronDown className="size-3.5 shrink-0 text-muted" aria-hidden />
                                   ) : (
-                                    <Square className="size-4 text-muted" />
+                                    <ChevronRight className="size-3.5 shrink-0 text-muted" aria-hidden />
                                   )}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => {
-                                    setEditId(resource.id);
-                                    setEditValue(sub);
-                                  }}
-                                  aria-label={`Rename ${full}`}
-                                >
-                                  <Pencil className="size-4" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setPendingDelete({ id: resource.id, name: `#${full}` })}
-                                  aria-label={`Delete ${full}`}
-                                >
-                                  <Trash2 className="size-4 text-danger" />
-                                </Button>
-                              </div>
+                                  <ResourceIconBadge
+                                    entityType="tag"
+                                    entityId={resource.id}
+                                    defaultIcon="Tags"
+                                    size="sm"
+                                  />
+                                  <span className="hidden text-muted sm:inline">#{group.parent}</span>
+                                  <ChevronRight className="hidden size-3.5 text-muted sm:inline" aria-hidden />
+                                  <span className="truncate font-medium text-fg">{sub}</span>
+                                  {subStats && (
+                                    <Badge tone="neutral" className="shrink-0 text-[10px]">
+                                      {subStats.totalCount}
+                                    </Badge>
+                                  )}
+                                  {sMeta?.is_todo && <Badge tone="warning" className="shrink-0">To-Do</Badge>}
+                                </button>
+
+                                <div className="flex items-center justify-between gap-1.5 pl-6 sm:shrink-0 sm:justify-end sm:pl-0">
+                                  <div>
+                                    {subStats && !subStats.sumExcludingTransfers.isZero() && (
+                                      <span
+                                        className={cn(
+                                          "font-mono text-xs font-semibold tabular",
+                                          subStats.sumExcludingTransfers.gt(0)
+                                            ? "text-success"
+                                            : "text-danger",
+                                        )}
+                                      >
+                                        <Money
+                                          amount={subStats.sumExcludingTransfers.toString()}
+                                          code={primaryCode}
+                                          decimals={primaryDecimals}
+                                          symbol={primarySymbol}
+                                          signed
+                                        />
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      data-compact-control="true"
+                                      aria-label={`Toggle To-Do for ${full}`}
+                                      onClick={() =>
+                                        updateMeta.mutate({
+                                          entity_type: "tag",
+                                          entity_id: resource.id,
+                                          is_todo: !sMeta?.is_todo,
+                                        })
+                                      }
+                                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface transition-colors hover:bg-surface-2"
+                                    >
+                                      {sMeta?.is_todo ? (
+                                        <CheckSquare className="size-3.5 text-primary" aria-hidden />
+                                      ) : (
+                                        <Square className="size-3.5 text-muted" aria-hidden />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-compact-control="true"
+                                      onClick={() => {
+                                        setEditId(resource.id);
+                                        setEditValue(sub);
+                                      }}
+                                      aria-label={`Rename ${full}`}
+                                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                                    >
+                                      <Pencil className="size-3.5" aria-hidden />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-compact-control="true"
+                                      onClick={() => setPendingDelete({ id: resource.id, name: `#${full}` })}
+                                      aria-label={`Delete ${full}`}
+                                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
+                                    >
+                                      <Trash2 className="size-3.5" aria-hidden />
+                                    </button>
+                                  </div>
+                                </div>
+                              </>
                             )}
                           </div>
 

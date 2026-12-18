@@ -290,11 +290,11 @@ export function AccountsClient() {
         subtitle="Balances across all currencies with automatic conversion to your main currency"
         actions={
           <div className="flex items-center gap-2">
-            <Button size="sm" onClick={() => openCreateWithRole(tab)}>
+            <Button size="sm" data-compact-control="true" onClick={() => openCreateWithRole(tab)}>
               <Plus className="size-4" aria-hidden /> New account
             </Button>
             <Link href="/new?type=transfer">
-              <Button size="sm" variant="secondary">
+              <Button size="sm" variant="secondary" data-compact-control="true">
                 <ArrowLeftRight className="size-4" aria-hidden /> New transfer
               </Button>
             </Link>
@@ -310,95 +310,99 @@ export function AccountsClient() {
           ariaLabel="Account groups"
         />
 
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div
-            role="group"
-            aria-label="Filter accounts by status"
-            className="flex items-center gap-0.5 rounded-xl border border-border bg-surface-2 p-0.5 text-xs"
-          >
-            {(
-              [
-                { key: "active", label: "Active", count: statusCounts.active },
-                { key: "inactive", label: "Inactive", count: statusCounts.inactive },
-                { key: "all", label: "All", count: statusCounts.all },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                data-compact-control="true"
-                aria-pressed={statusFilter === opt.key}
-                onClick={() => setStatusFilter(opt.key)}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer",
-                  statusFilter === opt.key ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
-                )}
-              >
-                <span>{opt.label}</span>
-                <span className="text-[11px] font-mono opacity-75">{opt.count}</span>
-              </button>
-            ))}
-          </div>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Filter accounts by status"
+              className="flex items-center gap-0.5 rounded-xl border border-border bg-surface-2 p-0.5 text-xs"
+            >
+              {(
+                [
+                  { key: "active", label: "Active", count: statusCounts.active },
+                  { key: "inactive", label: "Inactive", count: statusCounts.inactive },
+                  { key: "all", label: "All", count: statusCounts.all },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  data-compact-control="true"
+                  aria-pressed={statusFilter === opt.key}
+                  onClick={() => setStatusFilter(opt.key)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition-colors",
+                    statusFilter === opt.key ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
+                  )}
+                >
+                  <span>{opt.label}</span>
+                  <span className="font-mono text-[11px] opacity-75">{opt.count}</span>
+                </button>
+              ))}
+            </div>
 
-          <Select
-            aria-label="Sort accounts"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as AccountSortMode)}
-            className="h-9 w-auto min-w-[150px] text-base md:text-xs"
-          >
-            <option value="default">Sort: Default</option>
-            <option value="balance-desc">Balance: High → Low</option>
-            <option value="balance-asc">Balance: Low → High</option>
-            <option value="name-asc">Name: A → Z</option>
-          </Select>
-
-          <button
-            type="button"
-            data-compact-control="true"
-            aria-pressed={hideZeroBalance}
-            onClick={() => setHideZeroBalance((v) => !v)}
-            className={cn(
-              "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer",
-              hideZeroBalance
-                ? "border-primary bg-primary-soft text-primary"
-                : "border-border bg-surface text-muted hover:text-fg",
-            )}
-          >
-            Hide 0-bal
-          </button>
-
-          {(tab === "expense" || tab === "revenue") && (
             <button
               type="button"
               data-compact-control="true"
-              onClick={() => setMergeOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-muted transition-colors cursor-pointer hover:text-fg"
+              aria-pressed={hideZeroBalance}
+              onClick={() => setHideZeroBalance((v) => !v)}
+              className={cn(
+                "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                hideZeroBalance
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-border bg-surface text-muted hover:text-fg",
+              )}
             >
-              <GitMerge className="size-3.5" aria-hidden /> Merge payees
+              Hide 0-bal
             </button>
-          )}
 
-          <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-            <Input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search accounts…"
-              aria-label="Search accounts"
-              className={cn("pl-9 text-base md:text-sm", search && "pr-9")}
-            />
-            {search && (
+            {(tab === "expense" || tab === "revenue") && (
               <button
                 type="button"
                 data-compact-control="true"
-                onClick={() => setSearch("")}
-                aria-label="Clear search"
-                className="absolute top-1/2 right-2.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted transition-all hover:bg-surface-2 hover:text-fg active:scale-90"
+                onClick={() => setMergeOpen(true)}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-muted transition-colors hover:text-fg"
               >
-                <X className="size-3.5" aria-hidden />
+                <GitMerge className="size-3.5" aria-hidden /> Merge payees
               </button>
             )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Select
+              aria-label="Sort accounts"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as AccountSortMode)}
+              className="h-9 min-w-0 flex-1 text-base sm:w-auto sm:flex-none sm:min-w-[150px] md:text-xs"
+            >
+              <option value="default">Sort: Default</option>
+              <option value="balance-desc">Balance: High → Low</option>
+              <option value="balance-asc">Balance: Low → High</option>
+              <option value="name-asc">Name: A → Z</option>
+            </Select>
+
+            <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
+              <Input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search accounts…"
+                aria-label="Search accounts"
+                className={cn("h-9 pl-9 text-base md:text-sm", search && "pr-9")}
+              />
+              {search && (
+                <button
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => setSearch("")}
+                  aria-label="Clear search"
+                  className="absolute top-1/2 right-2.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-muted transition-all hover:bg-surface-2 hover:text-fg active:scale-90"
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

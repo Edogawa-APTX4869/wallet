@@ -196,6 +196,7 @@ export function CategoriesClient() {
     setEndDate(next.endDate);
   };
 
+  const [showAddForm, setShowAddForm] = useState(false);
   const [newParent, setNewParent] = useState("");
   const [newSub, setNewSub] = useState("");
   const [quickAddUnderParent, setQuickAddUnderParent] = useState<string | null>(null);
@@ -251,6 +252,7 @@ export function CategoriesClient() {
       toast(`Created "${formatCategoryName(payload.parent, payload.sub)}"`);
       setNewParent("");
       setNewSub("");
+      setShowAddForm(false);
       setQuickAddUnderParent(null);
       setQuickSubName("");
       invalidate();
@@ -336,7 +338,12 @@ export function CategoriesClient() {
               onStep={handleStep}
             />
             {tree.length > 0 && (
-              <Button variant="secondary" size="sm" onClick={toggleCollapseAll}>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-compact-control="true"
+                onClick={toggleCollapseAll}
+              >
                 {allCollapsed ? (
                   <>
                     <ChevronsUpDown className="size-4" aria-hidden /> Expand all
@@ -348,63 +355,83 @@ export function CategoriesClient() {
                 )}
               </Button>
             )}
+            <Button
+              type="button"
+              size="sm"
+              variant={showAddForm ? "secondary" : "primary"}
+              data-compact-control="true"
+              onClick={() => setShowAddForm((v) => !v)}
+            >
+              {showAddForm ? (
+                <>
+                  <X className="size-3.5" aria-hidden /> Close
+                </>
+              ) : (
+                <>
+                  <Plus className="size-3.5" aria-hidden /> Add Category
+                </>
+              )}
+            </Button>
           </div>
         }
       />
 
-      <div className="rounded-xl border border-border bg-surface p-3.5 sm:p-4 shadow-2xs">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            createMut.mutate({ parent: newParent, sub: newSub });
-          }}
-          className="grid items-center gap-3 sm:grid-cols-[1fr_1fr_auto]"
-        >
-          <Field label="Main Category" hint="Pick an existing category or type a new one">
-            {(id) => (
-              <>
+      {showAddForm && (
+        <div className="rounded-xl border border-border bg-surface p-3.5 shadow-2xs sm:p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createMut.mutate({ parent: newParent, sub: newSub });
+            }}
+            className="grid items-center gap-3 sm:grid-cols-[1fr_1fr_auto]"
+          >
+            <Field label="Main Category" hint="Pick an existing category or type a new one">
+              {(id) => (
+                <>
+                  <Input
+                    id={id}
+                    list={`${id}-parents`}
+                    value={newParent}
+                    onChange={(e) => setNewParent(e.target.value)}
+                    placeholder="e.g. Food, Housing, Transport"
+                    required
+                    autoComplete="off"
+                    autoFocus
+                  />
+                  <datalist id={`${id}-parents`}>
+                    {tree.map((g) => (
+                      <option key={g.parent} value={g.parent} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </Field>
+
+            <Field label="Sub-category (optional)" hint="Leave empty to create only the main category">
+              {(id) => (
                 <Input
                   id={id}
-                  list={`${id}-parents`}
-                  value={newParent}
-                  onChange={(e) => setNewParent(e.target.value)}
-                  placeholder="e.g. Food, Housing, Transport"
-                  required
+                  value={newSub}
+                  onChange={(e) => setNewSub(e.target.value)}
+                  placeholder="e.g. Groceries, Restaurants, Rent"
                   autoComplete="off"
                 />
-                <datalist id={`${id}-parents`}>
-                  {tree.map((g) => (
-                    <option key={g.parent} value={g.parent} />
-                  ))}
-                </datalist>
-              </>
-            )}
-          </Field>
+              )}
+            </Field>
 
-          <Field label="Sub-category (optional)" hint="Leave empty to create only the main category">
-            {(id) => (
-              <Input
-                id={id}
-                value={newSub}
-                onChange={(e) => setNewSub(e.target.value)}
-                placeholder="e.g. Groceries, Restaurants, Rent"
-                autoComplete="off"
-              />
-            )}
-          </Field>
-
-          <div className="flex sm:self-center sm:pt-0">
-            <Button
-              type="submit"
-              loading={createMut.isPending}
-              className="h-11 min-h-[44px] w-full px-5 text-sm font-semibold sm:w-auto"
-            >
-              <Plus className="size-4" aria-hidden />{" "}
-              {newSub.trim() ? `Add "${formatCategoryName(newParent || "Category", newSub)}"` : "Add Category"}
-            </Button>
-          </div>
-        </form>
-      </div>
+            <div className="flex sm:self-center sm:pt-0">
+              <Button
+                type="submit"
+                loading={createMut.isPending}
+                className="h-11 min-h-[44px] w-full px-5 text-sm font-semibold sm:w-auto"
+              >
+                <Plus className="size-4" aria-hidden />{" "}
+                {newSub.trim() ? `Add "${formatCategoryName(newParent || "Category", newSub)}"` : "Add Category"}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <ErrorBox error={categoriesQ.error} />
 
@@ -432,12 +459,11 @@ export function CategoriesClient() {
       ) : tree.length === 0 ? (
         <Card>
           <EmptyState title="No categories yet">
-            Create a main category (e.g. <strong>Food</strong>) and sub-categories (e.g. <strong>Groceries</strong>,{" "}
-            <strong>Dining Out</strong>) above.
+            Tap <strong>Add Category</strong> above to create a main category (e.g. <strong>Food</strong>) and sub-categories (e.g. <strong>Groceries</strong>, <strong>Dining Out</strong>).
           </EmptyState>
         </Card>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3.5 sm:gap-4">
           {tree.map((group, groupIndex) => {
             const parentRes = group.parentResource;
             const allSpent = mergeTotals([
@@ -484,7 +510,7 @@ export function CategoriesClient() {
                 {/* Parent Category Header */}
                 <div
                   className={cn(
-                    "flex items-center justify-between gap-2",
+                    "flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between",
                     (!isCollapsed || quickAddUnderParent === group.parent) && "border-b border-border pb-3",
                   )}
                 >
@@ -502,10 +528,17 @@ export function CategoriesClient() {
                         aria-label="Category name"
                         autoFocus
                       />
-                      <Button type="submit" size="icon" variant="primary" aria-label="Save">
+                      <Button type="submit" size="icon" variant="primary" data-compact-control="true" aria-label="Save">
                         <Check className="size-4" />
                       </Button>
-                      <Button type="button" size="icon" variant="ghost" onClick={() => setEditId(null)} aria-label="Cancel">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        data-compact-control="true"
+                        onClick={() => setEditId(null)}
+                        aria-label="Cancel"
+                      >
                         <X className="size-4" />
                       </Button>
                     </form>
@@ -527,14 +560,14 @@ export function CategoriesClient() {
                         }}
                         aria-label={`Drag to reorder ${group.parent}`}
                         title="Drag to reorder category"
-                        className="hidden sm:flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted/70 hover:bg-surface-2 hover:text-fg active:cursor-grabbing"
+                        className="hidden size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted/70 hover:bg-surface-2 hover:text-fg active:cursor-grabbing sm:flex"
                       >
                         <GripVertical className="size-4" />
                       </button>
 
                       {/* Touch-friendly reorder buttons (mobile / coarse pointer) */}
                       {tree.length > 1 && (
-                        <div className="flex sm:hidden flex-col gap-0.5 shrink-0">
+                        <div className="flex shrink-0 flex-col gap-0.5 sm:hidden">
                           <button
                             type="button"
                             data-compact-control="true"
@@ -592,12 +625,13 @@ export function CategoriesClient() {
 
                       <button
                         type="button"
+                        data-compact-control="true"
                         onClick={() => toggleCollapse(group.parent)}
-                        className="min-w-0 flex-1 text-left cursor-pointer"
+                        className="min-w-0 flex-1 cursor-pointer text-left"
                       >
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <h2 className="truncate font-semibold text-sm sm:text-base text-fg">{group.parent}</h2>
-                          <Badge tone="neutral" className="text-[11px] px-1.5 py-0">
+                          <h2 className="truncate text-sm font-semibold text-fg sm:text-base">{group.parent}</h2>
+                          <Badge tone="neutral" className="px-1.5 py-0 text-[11px]">
                             {group.subcategories.length}
                           </Badge>
                         </div>
@@ -614,7 +648,7 @@ export function CategoriesClient() {
                   )}
 
                   {!isEditingParent && (
-                    <div className="flex flex-wrap items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1.5 sm:shrink-0">
                       {activeBudgets.length > 0 && (() => {
                         const directBudgetId = Object.entries(categoryBudgetMap).find(
                           ([k]) => k.toLowerCase() === group.parent.toLowerCase(),
@@ -630,7 +664,7 @@ export function CategoriesClient() {
                                 budgetId: e.target.value,
                               })
                             }
-                            className="h-8 w-auto max-w-[140px] sm:max-w-[165px] py-0 text-base md:text-xs"
+                            className="h-8 min-w-0 flex-1 py-0 text-base sm:w-auto sm:flex-none sm:max-w-[165px] md:text-xs"
                           >
                             <option value="">No budget</option>
                             {activeBudgets.map((b) => (
@@ -641,9 +675,9 @@ export function CategoriesClient() {
                           </Select>
                         );
                       })()}
-                      <Button
-                        variant="secondary"
-                        size="icon"
+                      <button
+                        type="button"
+                        data-compact-control="true"
                         onClick={() => {
                           if (isCollapsed) toggleCollapse(group.parent);
                           setQuickAddUnderParent(
@@ -653,35 +687,35 @@ export function CategoriesClient() {
                         }}
                         aria-label={`Add sub-category under ${group.parent}`}
                         title="Add sub-category"
-                        className="size-8 min-h-8 min-w-8 rounded-lg p-0"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface-2/70 text-fg transition-colors hover:bg-surface-2"
                       >
                         <Plus className="size-4" aria-hidden />
-                      </Button>
+                      </button>
                       {parentRes && (
                         <>
-                          <Button
-                            variant="ghost"
-                            size="icon"
+                          <button
+                            type="button"
+                            data-compact-control="true"
                             onClick={() => {
                               setEditId(parentRes.id);
                               setEditName(parentRes.attributes.name);
                             }}
                             aria-label={`Rename ${group.parent}`}
                             title="Rename category"
-                            className="size-8 min-h-8 min-w-8 rounded-lg p-0"
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                           >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
+                            <Pencil className="size-3.5" aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            data-compact-control="true"
                             onClick={() => setPendingDelete({ id: parentRes.id, name: group.parent })}
                             aria-label={`Delete ${group.parent}`}
                             title="Delete category"
-                            className="size-8 min-h-8 min-w-8 rounded-lg p-0"
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
                           >
-                            <Trash2 className="size-3.5 text-danger" />
-                          </Button>
+                            <Trash2 className="size-3.5" aria-hidden />
+                          </button>
                         </>
                       )}
                     </div>
@@ -695,23 +729,34 @@ export function CategoriesClient() {
                       e.preventDefault();
                       createMut.mutate({ parent: group.parent, sub: quickSubName });
                     }}
-                    className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 p-2.5"
+                    className="flex flex-col gap-2 rounded-xl bg-surface-2 p-2.5 sm:flex-row sm:items-center"
                   >
-                    <span className="text-xs font-medium text-muted">{group.parent} :</span>
-                    <Input
-                      value={quickSubName}
-                      onChange={(e) => setQuickSubName(e.target.value)}
-                      placeholder="New sub-category name…"
-                      className="h-9 flex-1"
-                      autoFocus
-                      required
-                    />
-                    <Button type="submit" size="sm" loading={createMut.isPending}>
-                      <Check className="size-3.5" aria-hidden /> Save
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setQuickAddUnderParent(null)}>
-                      Cancel
-                    </Button>
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="shrink-0 text-xs font-medium text-muted">{group.parent} :</span>
+                      <Input
+                        value={quickSubName}
+                        onChange={(e) => setQuickSubName(e.target.value)}
+                        placeholder="New sub-category name…"
+                        className="h-9 min-w-0 flex-1"
+                        autoFocus
+                        required
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button type="submit" size="sm" data-compact-control="true" className="flex-1 sm:flex-none" loading={createMut.isPending}>
+                        <Check className="size-3.5" aria-hidden /> Save
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        data-compact-control="true"
+                        className="flex-1 sm:flex-none"
+                        onClick={() => setQuickAddUnderParent(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
                   </form>
                 )}
 
@@ -722,7 +767,7 @@ export function CategoriesClient() {
                       No sub-categories under <strong>{group.parent}</strong> yet. Tap <strong>+</strong> to create one.
                     </p>
                   ) : (
-                    <ul className="divide-y divide-border pl-4">
+                    <ul className="divide-y divide-border pl-2 sm:pl-4">
                       {group.subcategories.map(({ sub, full, resource }) => {
                         const isEditingSub = editId === resource.id;
                         const spent = resource.attributes.spent ?? [];
@@ -743,7 +788,10 @@ export function CategoriesClient() {
                           : undefined;
 
                         return (
-                          <li key={resource.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                          <li
+                            key={resource.id}
+                            className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                          >
                             {isEditingSub ? (
                               <form
                                 onSubmit={(e) => {
@@ -752,20 +800,21 @@ export function CategoriesClient() {
                                 }}
                                 className="flex flex-1 items-center gap-2"
                               >
-                                <span className="text-xs font-medium text-muted">{group.parent} :</span>
+                                <span className="shrink-0 text-xs font-medium text-muted">{group.parent} :</span>
                                 <Input
                                   value={editName}
                                   onChange={(e) => setEditName(e.target.value)}
                                   aria-label="Sub-category name"
                                   autoFocus
                                 />
-                                <Button type="submit" size="icon" variant="primary" aria-label="Save">
+                                <Button type="submit" size="icon" variant="primary" data-compact-control="true" aria-label="Save">
                                   <Check className="size-4" />
                                 </Button>
                                 <Button
                                   type="button"
                                   size="icon"
                                   variant="ghost"
+                                  data-compact-control="true"
                                   onClick={() => setEditId(null)}
                                   aria-label="Cancel"
                                 >
@@ -773,78 +822,78 @@ export function CategoriesClient() {
                                 </Button>
                               </form>
                             ) : (
-                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                <ResourceIconBadge
-                                  entityType="category"
-                                  entityId={resource.id}
-                                  defaultIcon={inferCategoryDefaultStyle(full).icon}
-                                  defaultColor={inferCategoryDefaultStyle(full).color}
-                                  size="sm"
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 text-sm">
-                                    <span className="hidden sm:inline text-muted">{group.parent}</span>
-                                    <ChevronRight className="hidden sm:inline size-3.5 text-muted" aria-hidden />
-                                    <span className="truncate font-medium">{sub}</span>
-                                  </div>
-                                  <TotalsInline
-                                    spent={spent}
-                                    earned={earned}
-                                    primaryCode={primaryCode}
-                                    primaryDecimals={primaryDecimals}
-                                    ratesToPrimary={ratesToPrimaryQ.data}
+                              <>
+                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                  <ResourceIconBadge
+                                    entityType="category"
+                                    entityId={resource.id}
+                                    defaultIcon={inferCategoryDefaultStyle(full).icon}
+                                    defaultColor={inferCategoryDefaultStyle(full).color}
+                                    size="sm"
                                   />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 text-sm">
+                                      <span className="hidden text-muted sm:inline">{group.parent}</span>
+                                      <ChevronRight className="hidden size-3.5 text-muted sm:inline" aria-hidden />
+                                      <span className="truncate font-medium text-fg">{sub}</span>
+                                    </div>
+                                    <TotalsInline
+                                      spent={spent}
+                                      earned={earned}
+                                      primaryCode={primaryCode}
+                                      primaryDecimals={primaryDecimals}
+                                      ratesToPrimary={ratesToPrimaryQ.data}
+                                    />
+                                  </div>
                                 </div>
-                              </div>
-                            )}
 
-                            {!isEditingSub && (
-                              <div className="flex items-center gap-1 shrink-0">
-                                {activeBudgets.length > 0 && (
-                                  <Select
-                                    aria-label={`Default budget for ${full}`}
-                                    title="Override default budget for this sub-category"
-                                    value={directSubBudgetId}
-                                    onChange={(e) =>
-                                      linkCategoryBudgetMut.mutate({
-                                        categoryName: full,
-                                        budgetId: e.target.value,
-                                      })
-                                    }
-                                    className="h-8 w-auto max-w-[130px] sm:max-w-[155px] py-0 text-base md:text-xs"
-                                  >
-                                    <option value="">
-                                      {inheritedBudgetName ? `Inherit (${inheritedBudgetName})` : "No budget"}
-                                    </option>
-                                    {activeBudgets.map((b) => (
-                                      <option key={b.id} value={String(b.id)}>
-                                        {b.attributes.name}
+                                <div className="flex items-center gap-1.5 pl-9 sm:shrink-0 sm:pl-0">
+                                  {activeBudgets.length > 0 && (
+                                    <Select
+                                      aria-label={`Default budget for ${full}`}
+                                      title="Override default budget for this sub-category"
+                                      value={directSubBudgetId}
+                                      onChange={(e) =>
+                                        linkCategoryBudgetMut.mutate({
+                                          categoryName: full,
+                                          budgetId: e.target.value,
+                                        })
+                                      }
+                                      className="h-8 min-w-0 flex-1 py-0 text-base sm:w-auto sm:flex-none sm:max-w-[160px] md:text-xs"
+                                    >
+                                      <option value="">
+                                        {inheritedBudgetName ? `Inherit (${inheritedBudgetName})` : "No budget"}
                                       </option>
-                                    ))}
-                                  </Select>
-                                )}
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => {
-                                    setEditId(resource.id);
-                                    setEditName(sub);
-                                  }}
-                                  aria-label={`Rename ${full}`}
-                                  className="size-8 min-h-8 min-w-8 rounded-lg p-0"
-                                >
-                                  <Pencil className="size-3.5" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => setPendingDelete({ id: resource.id, name: full })}
-                                  aria-label={`Delete ${full}`}
-                                  className="size-8 min-h-8 min-w-8 rounded-lg p-0"
-                                >
-                                  <Trash2 className="size-3.5 text-danger" />
-                                </Button>
-                              </div>
+                                      {activeBudgets.map((b) => (
+                                        <option key={b.id} value={String(b.id)}>
+                                          {b.attributes.name}
+                                        </option>
+                                      ))}
+                                    </Select>
+                                  )}
+                                  <button
+                                    type="button"
+                                    data-compact-control="true"
+                                    onClick={() => {
+                                      setEditId(resource.id);
+                                      setEditName(sub);
+                                    }}
+                                    aria-label={`Rename ${full}`}
+                                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                                  >
+                                    <Pencil className="size-3.5" aria-hidden />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-compact-control="true"
+                                    onClick={() => setPendingDelete({ id: resource.id, name: full })}
+                                    aria-label={`Delete ${full}`}
+                                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
+                                  >
+                                    <Trash2 className="size-3.5" aria-hidden />
+                                  </button>
+                                </div>
+                              </>
                             )}
                           </li>
                         );

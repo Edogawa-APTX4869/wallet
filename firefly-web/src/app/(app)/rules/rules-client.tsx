@@ -379,28 +379,42 @@ function RulesSection() {
   return (
     <div className="flex flex-col gap-4">
       {/* Sleek Compact Toolbar */}
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-surface p-3 text-xs shadow-2xs">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Test / Run From">
-            {(id) => <Input id={id} type="date" value={execStart} onChange={(e) => setExecStart(e.target.value)} className="h-9 text-base md:text-xs" />}
-          </Field>
-          <Field label="To">
-            {(id) => <Input id={id} type="date" value={execEnd} onChange={(e) => setExecEnd(e.target.value)} className="h-9 text-base md:text-xs" />}
-          </Field>
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3 text-xs shadow-2xs sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
+          <div className="min-w-0">
+            <Field label="Test / Run From">
+              {(id) => <Input id={id} type="date" value={execStart} onChange={(e) => setExecStart(e.target.value)} className="h-9 text-base md:text-xs" />}
+            </Field>
+          </div>
+          <div className="min-w-0">
+            <Field label="To">
+              {(id) => <Input id={id} type="date" value={execEnd} onChange={(e) => setExecEnd(e.target.value)} className="h-9 text-base md:text-xs" />}
+            </Field>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setShowNewGroup((s) => !s)}>
-            <FolderPlus className="size-4" aria-hidden /> New Rule Group
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <Button
+            variant="secondary"
+            size="sm"
+            data-compact-control="true"
+            className="w-full sm:w-auto"
+            onClick={() => setShowNewGroup((s) => !s)}
+          >
+            <FolderPlus className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">New Group</span>
           </Button>
           <Button
             size="sm"
+            data-compact-control="true"
+            className="w-full sm:w-auto"
             onClick={() => {
               setEditingRule(null);
               setTemplateSeed(null);
               setShowBuilder(true);
             }}
           >
-            <Plus className="size-4" aria-hidden /> New Rule
+            <Plus className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">New Rule</span>
           </Button>
         </div>
       </div>
@@ -436,9 +450,9 @@ function RulesSection() {
               e.preventDefault();
               createGroupMut.mutate();
             }}
-            className="flex flex-wrap items-end gap-3"
+            className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
           >
-            <Field label="New rule group title" className="min-w-56 flex-1">
+            <Field label="New rule group title" className="min-w-0 flex-1 sm:min-w-56">
               {(id) => (
                 <Input
                   id={id}
@@ -450,12 +464,14 @@ function RulesSection() {
                 />
               )}
             </Field>
-            <Button type="submit" size="sm" loading={createGroupMut.isPending}>
-              Create group
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setShowNewGroup(false)}>
-              Cancel
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button type="submit" size="sm" className="flex-1 sm:flex-none" loading={createGroupMut.isPending}>
+                Create group
+              </Button>
+              <Button type="button" variant="secondary" size="sm" className="flex-1 sm:flex-none" onClick={() => setShowNewGroup(false)}>
+                Cancel
+              </Button>
+            </div>
           </form>
         </Card>
       )}
@@ -481,14 +497,14 @@ function RulesSection() {
 
       {previewResult && (
         <Card className="border-primary">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h3 className="font-semibold">Test Matches for &ldquo;{previewResult.title}&rdquo;</h3>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="truncate font-semibold">Test Matches for &ldquo;{previewResult.title}&rdquo;</h3>
               <p className="text-xs text-muted">
                 {previewResult.matches.length} transaction(s) matched between {execStart} and {execEnd}
               </p>
             </div>
-            <Button variant="ghost" size="icon" onClick={() => setPreviewResult(null)} aria-label="Close test results">
+            <Button variant="ghost" size="icon" data-compact-control="true" onClick={() => setPreviewResult(null)} aria-label="Close test results">
               <X className="size-4" />
             </Button>
           </div>
@@ -537,18 +553,20 @@ function RulesSection() {
         rulesByGroup.map(({ group, title, items }) => (
           <Card key={group?.id ?? title} className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <h2 className="font-semibold">{title}</h2>
-                <Badge tone="neutral">{items.length} rules</Badge>
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="truncate font-semibold">{title}</h2>
+                <Badge tone="neutral" className="shrink-0">{items.length} rules</Badge>
               </div>
               {group && items.length > 0 && (
                 <Button
                   variant="secondary"
                   size="sm"
+                  data-compact-control="true"
                   loading={triggerGroupMut.isPending}
                   onClick={() => triggerGroupMut.mutate(String(group.id))}
                 >
-                  <Play className="size-3.5" aria-hidden /> Run group ({execStart} → {execEnd})
+                  <Play className="size-3.5 shrink-0" aria-hidden />
+                  <span>Run group</span>
                 </Button>
               )}
             </div>
@@ -560,9 +578,9 @@ function RulesSection() {
                 {items.map((r) => {
                   const a = r.attributes;
                   return (
-                    <li key={r.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
+                    <li key={r.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className={cn("font-semibold", !a.active && "line-through text-muted")}>{a.title}</span>
                           <Badge tone={a.active ? "success" : "neutral"}>{a.active ? "Active" : "Paused"}</Badge>
                           <Badge tone="primary">
@@ -572,14 +590,14 @@ function RulesSection() {
                                 ? "On update"
                                 : "Manual"}
                           </Badge>
-                          <Badge tone="neutral">{a.strict ? "ALL triggers (AND)" : "ANY trigger (OR)"}</Badge>
-                          {a.stop_processing && <Badge tone="warning">Stop group after match</Badge>}
+                          <Badge tone="neutral">{a.strict ? "ALL (AND)" : "ANY (OR)"}</Badge>
+                          {a.stop_processing && <Badge tone="warning">Stop after match</Badge>}
                         </div>
                         {a.description && <p className="mt-0.5 text-xs text-muted">{a.description}</p>}
 
                         <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
                           <div className="rounded-xl bg-surface-2 p-2.5">
-                            <p className="mb-1 font-semibold text-muted uppercase">If ({a.strict ? "ALL" : "ANY"})</p>
+                            <p className="mb-1 font-semibold uppercase text-muted">If ({a.strict ? "ALL" : "ANY"})</p>
                             <ul className="flex flex-col gap-1">
                               {a.triggers.map((t, idx) => (
                                 <li key={t.id ?? idx} className="truncate">
@@ -599,7 +617,7 @@ function RulesSection() {
                           </div>
 
                           <div className="rounded-xl bg-surface-2 p-2.5">
-                            <p className="mb-1 font-semibold text-muted uppercase">Then</p>
+                            <p className="mb-1 font-semibold uppercase text-muted">Then</p>
                             <ul className="flex flex-col gap-1">
                               {a.actions.map((act, idx) => (
                                 <li key={act.id ?? idx} className="truncate">
@@ -619,52 +637,60 @@ function RulesSection() {
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          loading={testRuleMut.isPending && testRuleMut.variables?.id === r.id}
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/50 pt-2 sm:border-t-0 sm:pt-0">
+                        <button
+                          type="button"
+                          data-compact-control="true"
+                          disabled={testRuleMut.isPending && testRuleMut.variables?.id === r.id}
                           onClick={() => testRuleMut.mutate(r)}
                           title="Preview transactions that match this rule"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-surface px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-50"
                         >
-                          <Eye className="size-4" aria-hidden /> Test
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          loading={triggerRuleMut.isPending && triggerRuleMut.variables === r.id}
+                          <Eye className="size-3.5" aria-hidden />
+                          <span>Test</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-compact-control="true"
+                          disabled={triggerRuleMut.isPending && triggerRuleMut.variables === r.id}
                           onClick={() => triggerRuleMut.mutate(r.id)}
                           title="Execute rule on transactions in the selected date range"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/70 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-50"
                         >
-                          <Play className="size-3.5" aria-hidden /> Run
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
+                          <Play className="size-3.5" aria-hidden />
+                          <span>Run</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-compact-control="true"
                           onClick={() => toggleRuleMut.mutate(r)}
                           title={a.active ? "Pause rule" : "Activate rule"}
+                          aria-label={a.active ? `Pause ${a.title}` : `Activate ${a.title}`}
+                          className="ml-auto inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface transition-colors hover:bg-surface-2 sm:ml-0"
                         >
-                          <CheckCircle2 className={cn("size-4", a.active ? "text-success" : "text-muted")} />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
+                          <CheckCircle2 className={cn("size-4", a.active ? "text-success" : "text-muted")} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          data-compact-control="true"
                           onClick={() => {
                             setEditingRule(r);
                             setShowBuilder(true);
                           }}
                           aria-label={`Edit ${a.title}`}
+                          className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                         >
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
+                          <Pencil className="size-3.5" aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          data-compact-control="true"
                           onClick={() => setPendingDeleteRule(r)}
                           aria-label={`Delete ${a.title}`}
+                          className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
                         >
-                          <Trash2 className="size-4 text-danger" />
-                        </Button>
+                          <Trash2 className="size-3.5" aria-hidden />
+                        </button>
                       </div>
                     </li>
                   );
@@ -895,12 +921,13 @@ function RuleBuilderCard({
 
         {/* Triggers */}
         <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <CardTitle>Triggers (IF)</CardTitle>
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              data-compact-control="true"
               onClick={() => setTriggers((t) => [...t, { type: "description_contains", value: "", prohibited: false }])}
             >
               <Plus className="size-3.5" aria-hidden /> Add condition
@@ -910,42 +937,60 @@ function RuleBuilderCard({
             const meta = TRIGGER_OPTIONS.find((o) => o.value === t.type);
             const needsValue = meta ? meta.needsValue : true;
             return (
-              <div key={i} className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    checked={t.prohibited}
+              <div
+                key={i}
+                className="flex flex-col gap-2 rounded-xl border border-border/60 bg-surface p-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:border-0 sm:bg-transparent sm:p-0"
+              >
+                <div className="flex items-center gap-2 sm:contents">
+                  <label className="flex shrink-0 items-center gap-1 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={t.prohibited}
+                      onChange={(e) =>
+                        setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, prohibited: e.target.checked } : x)))
+                      }
+                      className="size-3.5"
+                    />
+                    NOT
+                  </label>
+                  <Select
+                    value={t.type}
                     onChange={(e) =>
-                      setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, prohibited: e.target.checked } : x)))
+                      setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, type: e.target.value } : x)))
                     }
-                    className="size-3.5"
-                  />
-                  NOT
-                </label>
-                <Select
-                  value={t.type}
-                  onChange={(e) =>
-                    setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, type: e.target.value } : x)))
-                  }
-                  className="w-60"
-                  aria-label="Trigger type"
-                >
-                  {TRIGGER_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
+                    className="min-w-0 flex-1 sm:w-60 sm:flex-none"
+                    aria-label="Trigger type"
+                  >
+                    {TRIGGER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                  {triggers.length > 1 && (
+                    <button
+                      type="button"
+                      data-compact-control="true"
+                      onClick={() => setTriggers((list) => list.filter((_, idx) => idx !== i))}
+                      aria-label="Remove trigger"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30 sm:order-last"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
+                  )}
+                </div>
                 {needsValue &&
                   (t.type === "category_is" ? (
-                    <CategoryCascadeSelect
-                      compact
-                      categories={categories}
-                      value={t.value}
-                      onChange={(val) =>
-                        setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, value: val } : x)))
-                      }
-                    />
+                    <div className="min-w-0 flex-1">
+                      <CategoryCascadeSelect
+                        compact
+                        categories={categories}
+                        value={t.value}
+                        onChange={(val) =>
+                          setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, value: val } : x)))
+                        }
+                      />
+                    </div>
                   ) : (
                     <Input
                       value={t.value}
@@ -953,21 +998,10 @@ function RuleBuilderCard({
                         setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, value: e.target.value } : x)))
                       }
                       placeholder={meta?.hint ?? "Match value…"}
-                      className="min-w-48 flex-1"
+                      className="min-w-0 flex-1 sm:min-w-48"
                       required
                     />
                   ))}
-                {triggers.length > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setTriggers((list) => list.filter((_, idx) => idx !== i))}
-                    aria-label="Remove trigger"
-                  >
-                    <Trash2 className="size-4 text-danger" />
-                  </Button>
-                )}
               </div>
             );
           })}
@@ -975,12 +1009,13 @@ function RuleBuilderCard({
 
         {/* Actions */}
         <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <CardTitle>Actions (THEN)</CardTitle>
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              data-compact-control="true"
               onClick={() => setActions((a) => [...a, { type: "set_category", value: "" }])}
             >
               <Plus className="size-3.5" aria-hidden /> Add action
@@ -990,31 +1025,49 @@ function RuleBuilderCard({
             const meta = ACTION_OPTIONS.find((o) => o.value === a.type);
             const needsValue = meta ? meta.needsValue : true;
             return (
-              <div key={i} className="flex flex-wrap items-center gap-2">
-                <Select
-                  value={a.type}
-                  onChange={(e) =>
-                    setActions((list) => list.map((x, idx) => (idx === i ? { ...x, type: e.target.value } : x)))
-                  }
-                  className="w-64"
-                  aria-label="Action type"
-                >
-                  {ACTION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
+              <div
+                key={i}
+                className="flex flex-col gap-2 rounded-xl border border-border/60 bg-surface p-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:border-0 sm:bg-transparent sm:p-0"
+              >
+                <div className="flex items-center gap-2 sm:contents">
+                  <Select
+                    value={a.type}
+                    onChange={(e) =>
+                      setActions((list) => list.map((x, idx) => (idx === i ? { ...x, type: e.target.value } : x)))
+                    }
+                    className="min-w-0 flex-1 sm:w-64 sm:flex-none"
+                    aria-label="Action type"
+                  >
+                    {ACTION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                  {actions.length > 1 && (
+                    <button
+                      type="button"
+                      data-compact-control="true"
+                      onClick={() => setActions((list) => list.filter((_, idx) => idx !== i))}
+                      aria-label="Remove action"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30 sm:order-last"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
+                  )}
+                </div>
                 {needsValue &&
                   (a.type === "set_category" ? (
-                    <CategoryCascadeSelect
-                      compact
-                      categories={categories}
-                      value={a.value}
-                      onChange={(val) =>
-                        setActions((list) => list.map((x, idx) => (idx === i ? { ...x, value: val } : x)))
-                      }
-                    />
+                    <div className="min-w-0 flex-1">
+                      <CategoryCascadeSelect
+                        compact
+                        categories={categories}
+                        value={a.value}
+                        onChange={(val) =>
+                          setActions((list) => list.map((x, idx) => (idx === i ? { ...x, value: val } : x)))
+                        }
+                      />
+                    </div>
                   ) : (
                     <Input
                       value={a.value}
@@ -1023,21 +1076,10 @@ function RuleBuilderCard({
                         setActions((list) => list.map((x, idx) => (idx === i ? { ...x, value: e.target.value } : x)))
                       }
                       placeholder={meta?.hint ?? "Action value…"}
-                      className="min-w-48 flex-1"
+                      className="min-w-0 flex-1 sm:min-w-48"
                       required
                     />
                   ))}
-                {actions.length > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setActions((list) => list.filter((_, idx) => idx !== i))}
-                    aria-label="Remove action"
-                  >
-                    <Trash2 className="size-4 text-danger" />
-                  </Button>
-                )}
               </div>
             );
           })}
@@ -1176,7 +1218,7 @@ function RecurrencesSection() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Button size="sm" onClick={() => setShowNew((s) => !s)}>
+        <Button size="sm" data-compact-control="true" onClick={() => setShowNew((s) => !s)}>
           <Plus className="size-4" aria-hidden /> New Recurring Transaction
         </Button>
       </div>
@@ -1301,22 +1343,22 @@ function RecurrencesSection() {
               const tx = a.transactions?.[0];
               const rep = a.repetitions?.[0];
               return (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{a.title}</span>
+                <li key={r.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate font-semibold">{a.title}</span>
                       <Badge tone={a.active ? "success" : "neutral"}>{a.active ? "Active" : "Inactive"}</Badge>
                       <Badge tone="primary">{a.type}</Badge>
                     </div>
-                    <p className="text-xs text-muted">
+                    <p className="mt-0.5 text-xs text-muted">
                       {rep?.description || `${rep?.type ?? ""} (${rep?.moment ?? ""})`}
                       {tx && ` · ${tx.source_name ?? ""} → ${tx.destination_name ?? ""}`}
                       {a.first_date && ` · Starts ${formatDate(a.first_date)}`}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
                     {tx && (
-                      <span className="font-semibold">
+                      <span className="font-mono text-sm font-semibold tabular">
                         <Money
                           amount={tx.amount}
                           code={tx.currency_code}
@@ -1325,23 +1367,28 @@ function RecurrencesSection() {
                         />
                       </span>
                     )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={triggerMut.isPending && triggerMut.variables === r.id}
-                      onClick={() => triggerMut.mutate(r.id)}
-                      title="Create transaction now"
-                    >
-                      <Play className="size-3.5" aria-hidden /> Trigger now
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setPendingDelete({ id: r.id, name: a.title })}
-                      aria-label={`Delete ${a.title}`}
-                    >
-                      <Trash2 className="size-4 text-danger" />
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        disabled={triggerMut.isPending && triggerMut.variables === r.id}
+                        onClick={() => triggerMut.mutate(r.id)}
+                        title="Create transaction now"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/70 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-50"
+                      >
+                        <Play className="size-3.5" aria-hidden />
+                        <span>Trigger now</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() => setPendingDelete({ id: r.id, name: a.title })}
+                        aria-label={`Delete ${a.title}`}
+                        className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden />
+                      </button>
+                    </div>
                   </div>
                 </li>
               );
@@ -2258,32 +2305,32 @@ function BillsSection() {
                 <li
                   key={b.id}
                   className={cn(
-                    "flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between transition-colors hover:bg-surface-2/40 -mx-4 px-4 rounded-xl",
+                    "flex flex-col gap-3 rounded-xl px-4 py-4 -mx-4 transition-colors hover:bg-surface-2/40 sm:flex-row sm:items-center sm:justify-between",
                     isPaused && "opacity-70",
                   )}
                 >
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex min-w-0 items-start gap-3">
                     <ResourceIconBadge entityType="bill" entityId={b.id} defaultIcon="Sparkles" />
-                    <div className="flex flex-col gap-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-base truncate">{a.name}</span>
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold sm:text-base">{a.name}</span>
                         {isPaused ? (
                           <Badge tone="neutral">Paused</Badge>
                         ) : (
                           <Badge tone={paidThisPeriod ? "success" : "warning"}>
-                            {paidThisPeriod ? "Paid this period" : "Unpaid / Upcoming"}
+                            {paidThisPeriod ? "Paid" : "Upcoming"}
                           </Badge>
                         )}
                         <Badge tone="neutral">{a.repeat_freq}</Badge>
                         {matchingRule ? (
                           <span
-                            className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400"
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
                             title={`Linked rule: "${matchingRule.attributes.title}"`}
                           >
-                            <CheckCircle2 className="size-3" /> Auto-rule active
+                            <CheckCircle2 className="size-3" aria-hidden /> Auto-rule
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
                             No auto-rule
                           </span>
                         )}
@@ -2294,9 +2341,9 @@ function BillsSection() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/50">
-                    <div className="text-left sm:text-right">
-                      <span className="text-sm font-semibold block">
+                  <div className="flex flex-col gap-2 border-t border-border/50 pt-2.5 sm:shrink-0 sm:flex-row sm:items-center sm:justify-end sm:gap-3 sm:border-t-0 sm:pt-0">
+                    <div className="flex items-center justify-between gap-2 sm:justify-end">
+                      <span className="font-mono text-sm font-semibold tabular">
                         <Money amount={a.amount_min} code={a.currency_code} decimals={a.currency_decimal_places} />
                         {a.amount_max !== a.amount_min && (
                           <>
@@ -2305,9 +2352,6 @@ function BillsSection() {
                           </>
                         )}
                       </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
                       {activeBudgets.length > 0 && (
                         <Select
                           aria-label={`Linked budget for ${a.name}`}
@@ -2320,7 +2364,7 @@ function BillsSection() {
                               budgetId: e.target.value,
                             })
                           }
-                          className="h-8 w-auto max-w-[145px] py-0 text-base md:text-xs"
+                          className="h-8 w-auto max-w-[150px] py-0 text-base md:text-xs"
                         >
                           <option value="">No budget</option>
                           {activeBudgets.map((bg) => (
@@ -2330,8 +2374,12 @@ function BillsSection() {
                           ))}
                         </Select>
                       )}
-                      <Button
-                        size="sm"
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-compact-control="true"
                         onClick={() => {
                           const ruleCategory = matchingRule?.attributes.actions?.find(
                             (act) => act.type === "set_category",
@@ -2345,40 +2393,46 @@ function BillsSection() {
                           });
                           router.push(url);
                         }}
-                        className="min-h-[38px] gap-1.5 font-medium shadow-xs"
+                        className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-fg shadow-xs transition-colors hover:bg-primary/90 sm:flex-none"
                       >
-                        <CreditCard className="size-4" /> Quick Pay
-                      </Button>
+                        <CreditCard className="size-3.5 shrink-0" aria-hidden />
+                        <span>Quick Pay</span>
+                      </button>
 
-                      <Button
-                        size="sm"
-                        variant={matchingRule ? "ghost" : "secondary"}
+                      <button
+                        type="button"
+                        data-compact-control="true"
                         onClick={() => setRulingBill(b)}
-                        className="min-h-[38px] gap-1.5 font-medium"
+                        className={cn(
+                          "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:flex-none",
+                          matchingRule
+                            ? "border-border/70 bg-surface text-fg hover:bg-surface-2"
+                            : "border-border/80 bg-surface-2/70 text-fg hover:bg-surface-2",
+                        )}
                       >
-                        <Wand2 className="size-4 text-primary" />
-                        {matchingRule ? "Edit Rule" : "Auto-Rule"}
-                      </Button>
+                        <Wand2 className="size-3.5 shrink-0 text-primary" aria-hidden />
+                        <span>{matchingRule ? "Edit Rule" : "Auto-Rule"}</span>
+                      </button>
 
-                      <Button
-                        variant="ghost"
-                        size="icon"
+                      <button
+                        type="button"
+                        data-compact-control="true"
                         onClick={() => setEditingBill(b)}
                         aria-label={`Edit ${a.name}`}
-                        className="min-h-[38px] min-w-[38px]"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                       >
-                        <Pencil className="size-4" />
-                      </Button>
+                        <Pencil className="size-3.5" aria-hidden />
+                      </button>
 
-                      <Button
-                        variant="ghost"
-                        size="icon"
+                      <button
+                        type="button"
+                        data-compact-control="true"
                         onClick={() => setPendingDelete({ id: b.id, name: a.name })}
                         aria-label={`Delete ${a.name}`}
-                        className="min-h-[38px] min-w-[38px]"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
                       >
-                        <Trash2 className="size-4 text-danger" />
-                      </Button>
+                        <Trash2 className="size-3.5" aria-hidden />
+                      </button>
                     </div>
                   </div>
                 </li>
@@ -2506,46 +2560,58 @@ function EditBillModal({
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Min amount">
-            {(id) => <Input id={id} inputMode="decimal" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} required />}
-          </Field>
-          <Field label="Max amount">
-            {(id) => <Input id={id} inputMode="decimal" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} />}
-          </Field>
+          <div className="min-w-0">
+            <Field label="Min amount">
+              {(id) => <Input id={id} inputMode="decimal" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} required />}
+            </Field>
+          </div>
+          <div className="min-w-0">
+            <Field label="Max amount">
+              {(id) => <Input id={id} inputMode="decimal" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} />}
+            </Field>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Currency">
-            {(id) => (
-              <Select id={id} value={code} onChange={(e) => setCode(e.target.value)}>
-                {currencies.map((c) => (
-                  <option key={c.id} value={c.attributes.code}>
-                    {c.attributes.code} · {c.attributes.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Repeat frequency">
-            {(id) => (
-              <Select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Bill["repeat_freq"])}>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-                <option value="quarterly">Quarterly</option>
-                <option value="half-year">Every 6 months</option>
-                <option value="yearly">Yearly</option>
-              </Select>
-            )}
-          </Field>
+          <div className="min-w-0">
+            <Field label="Currency">
+              {(id) => (
+                <Select id={id} value={code} onChange={(e) => setCode(e.target.value)}>
+                  {currencies.map((c) => (
+                    <option key={c.id} value={c.attributes.code}>
+                      {c.attributes.code} · {c.attributes.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </div>
+          <div className="min-w-0">
+            <Field label="Repeat frequency">
+              {(id) => (
+                <Select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Bill["repeat_freq"])}>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                  <option value="half-year">Every 6 months</option>
+                  <option value="yearly">Yearly</option>
+                </Select>
+              )}
+            </Field>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Bill date">
-            {(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />}
-          </Field>
-          <Field label="Skip periods" hint="0 = every period">
-            {(id) => <Input id={id} type="number" min={0} max={12} value={skip} onChange={(e) => setSkip(e.target.value)} />}
-          </Field>
+          <div className="min-w-0">
+            <Field label="Bill date">
+              {(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />}
+            </Field>
+          </div>
+          <div className="min-w-0">
+            <Field label="Skip periods" hint="0 = every period">
+              {(id) => <Input id={id} type="number" min={0} max={12} value={skip} onChange={(e) => setSkip(e.target.value)} />}
+            </Field>
+          </div>
         </div>
 
         <Field label="Notes (optional)">

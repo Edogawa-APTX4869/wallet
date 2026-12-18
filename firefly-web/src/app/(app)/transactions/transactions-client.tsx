@@ -1255,8 +1255,8 @@ export function TransactionsClient() {
 
       {/* Search + Quick Type + Quick Account Filter Bar */}
       <div className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap gap-2">
-          <div className="relative min-w-56 flex-1">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
             <Input
               ref={searchInputRef}
@@ -1272,7 +1272,7 @@ export function TransactionsClient() {
             aria-label="Filter by transaction type"
             value={filters.type}
             onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value as Filters["type"] }))}
-            className="w-40"
+            className="w-full sm:w-40"
           >
             <option value="">All types</option>
             <option value="withdrawal">Expenses</option>

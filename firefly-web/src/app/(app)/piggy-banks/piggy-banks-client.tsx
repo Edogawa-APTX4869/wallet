@@ -408,12 +408,17 @@ export function PiggyBanksClient() {
               <Button
                 size="sm"
                 variant="secondary"
+                data-compact-control="true"
                 onClick={() => setDistributeOpen(true)}
               >
                 <Wand2 className="size-4" aria-hidden /> Auto-Distribute
               </Button>
             )}
-            <Button size="sm" onClick={() => (isNewOpen ? handleCloseNew() : setShowNew(true))}>
+            <Button
+              size="sm"
+              data-compact-control="true"
+              onClick={() => (isNewOpen ? handleCloseNew() : setShowNew(true))}
+            >
               <Plus className="size-4" aria-hidden /> New Piggy Bank
             </Button>
           </div>
@@ -423,17 +428,17 @@ export function PiggyBanksClient() {
       {/* Portfolio Summary KPI Strip */}
       {items.length > 0 && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <Card className="flex flex-col gap-1 p-3 sm:p-4 border-l-4 border-l-primary">
+          <Card className="flex flex-col gap-1 border-l-4 border-l-primary p-3 sm:p-4">
             <span className="text-[11px] font-medium text-muted">Total Saved</span>
-            <span className="font-mono text-base sm:text-xl font-bold text-fg truncate">
+            <span className="truncate font-mono text-base font-bold text-fg sm:text-xl">
               {formatMoney(portfolio.totalSavedPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
             </span>
             <span className="text-[11px] text-muted">{portfolio.activeGoalCount} active goal{portfolio.activeGoalCount === 1 ? "" : "s"}</span>
           </Card>
 
-          <Card className="flex flex-col gap-1 p-3 sm:p-4 border-l-4 border-l-success">
+          <Card className="flex flex-col gap-1 border-l-4 border-l-success p-3 sm:p-4">
             <span className="text-[11px] font-medium text-muted">Overall Progress</span>
-            <span className="font-mono text-base sm:text-xl font-bold text-success">
+            <span className="font-mono text-base font-bold text-success sm:text-xl">
               {portfolio.overallPct}%
             </span>
             <span className="text-[11px] text-muted">
@@ -441,9 +446,9 @@ export function PiggyBanksClient() {
             </span>
           </Card>
 
-          <Card className="flex flex-col gap-1 p-3 sm:p-4 border-l-4 border-l-amber-500">
+          <Card className="flex flex-col gap-1 border-l-4 border-l-amber-500 p-3 sm:p-4">
             <span className="text-[11px] font-medium text-muted">Remaining to Target</span>
-            <span className="font-mono text-base sm:text-xl font-bold text-fg truncate">
+            <span className="truncate font-mono text-base font-bold text-fg sm:text-xl">
               {formatMoney(portfolio.totalRemainingPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
             </span>
             <span className="text-[11px] text-muted">
@@ -451,11 +456,11 @@ export function PiggyBanksClient() {
             </span>
           </Card>
 
-          <Card className="flex flex-col gap-1 p-3 sm:p-4 border-l-4 border-l-emerald-500">
+          <Card className="flex flex-col gap-1 border-l-4 border-l-emerald-500 p-3 sm:p-4">
             <span className="text-[11px] font-medium text-muted">Account Coverage</span>
             <span
               className={cn(
-                "font-mono text-base sm:text-xl font-bold",
+                "font-mono text-base font-bold sm:text-xl",
                 portfolio.overAllocatedAccounts.length > 0 ? "text-danger" : "text-success",
               )}
             >
@@ -463,7 +468,7 @@ export function PiggyBanksClient() {
                 ? `${portfolio.overAllocatedAccounts.length} over`
                 : "Healthy"}
             </span>
-            <span className="text-[11px] text-muted truncate">
+            <span className="truncate text-[11px] text-muted">
               {portfolio.overAllocatedAccounts.length > 0
                 ? "Goals exceed account cash"
                 : "All goals backed by cash"}
@@ -494,7 +499,7 @@ export function PiggyBanksClient() {
       )}
 
       {isNewOpen && (
-        <div className="rounded-xl border border-border bg-surface p-3.5 sm:p-4 shadow-2xs">
+        <div className="rounded-xl border border-border bg-surface p-3.5 shadow-2xs sm:p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -564,7 +569,7 @@ export function PiggyBanksClient() {
               );
               if (peers.length === 0) return null;
               return (
-                <div className="flex flex-wrap items-center gap-1.5 sm:col-span-4 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs sm:col-span-4">
                   <span className="text-muted">Also link ({cur || "same currency"}):</span>
                   {peers.map((acc) => {
                     const checked = extraAccountIds.includes(acc.id);
@@ -594,10 +599,10 @@ export function PiggyBanksClient() {
               );
             })()}
             <div className="flex items-end gap-2 sm:col-span-3 sm:justify-end">
-              <Button type="button" variant="ghost" onClick={handleCloseNew}>
+              <Button type="button" variant="secondary" className="flex-1 sm:flex-none" onClick={handleCloseNew}>
                 Cancel
               </Button>
-              <Button type="submit" loading={createMut.isPending}>
+              <Button type="submit" className="flex-1 sm:flex-none" loading={createMut.isPending}>
                 Create goal
               </Button>
             </div>
@@ -628,7 +633,7 @@ export function PiggyBanksClient() {
                     setTargetAmount(goal.target);
                     setShowNew(true);
                   }}
-                  className="rounded-xl border border-border bg-surface-2 px-3 py-1.5 text-xs font-medium text-fg hover:border-primary/40 hover:bg-primary-soft hover:text-primary transition"
+                  className="rounded-xl border border-border bg-surface-2 px-3 py-1.5 text-xs font-medium text-fg transition hover:border-primary/40 hover:bg-primary-soft hover:text-primary"
                 >
                   + {goal.name}
                 </button>
@@ -654,9 +659,9 @@ export function PiggyBanksClient() {
             return (
               <Card key={p.id} className="flex flex-col gap-3">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <ResourceIconBadge entityType="piggy" entityId={p.id} defaultIcon="PiggyBank" />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h2 className="truncate font-semibold">{a.name}</h2>
                         <Badge tone={summary.isComplete || pct >= 100 ? "success" : "primary"}>
@@ -689,24 +694,26 @@ export function PiggyBanksClient() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <Button
-                      variant="ghost"
-                      size="icon"
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      data-compact-control="true"
                       onClick={() => openEditGoal(p)}
                       aria-label={`Edit ${a.name}`}
                       title={`Edit ${a.name}`}
+                      className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                     >
-                      <Pencil className="size-4 text-muted" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
+                      <Pencil className="size-3.5" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      data-compact-control="true"
                       onClick={() => setPendingDelete({ id: p.id, name: a.name })}
                       aria-label={`Delete ${a.name}`}
+                      className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
                     >
-                      <Trash2 className="size-4 text-danger" />
-                    </Button>
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
                   </div>
                 </div>
 
@@ -742,7 +749,7 @@ export function PiggyBanksClient() {
                         <span
                           key={m.threshold}
                           className={cn(
-                            "inline-flex items-center justify-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-medium",
+                            "inline-flex items-center justify-center gap-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium",
                             m.reached
                               ? "border-success/30 bg-success-soft text-success"
                               : "border-border bg-surface-2/60 text-muted",
@@ -792,7 +799,7 @@ export function PiggyBanksClient() {
                         adjustMut.mutate({ p, sign: 1, explicitAmount: preset.amount })
                       }
                       className={cn(
-                        "rounded-lg border px-2 py-1 text-[11px] font-mono font-semibold transition active:scale-95 disabled:opacity-50",
+                        "rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold transition active:scale-95 disabled:opacity-50",
                         preset.isFillGoal
                           ? "border-success/40 bg-success-soft text-success hover:opacity-90"
                           : "border-border bg-surface-2 text-fg hover:border-primary/40 hover:bg-primary-soft hover:text-primary",
@@ -809,32 +816,35 @@ export function PiggyBanksClient() {
                     e.preventDefault();
                     if (!adjustMut.isPending) adjustMut.mutate({ p, sign: 1 });
                   }}
-                  className="flex flex-wrap items-center gap-2 pt-1"
+                  className="flex items-center gap-1.5 pt-1"
                 >
                   <Input
                     inputMode="decimal"
                     value={adjustDelta[p.id] ?? ""}
                     onChange={(e) => setAdjustDelta((d) => ({ ...d, [p.id]: e.target.value }))}
                     placeholder={`Amount (${a.currency_code})`}
-                    className="h-9 min-w-[120px] flex-1 text-base md:text-xs"
+                    className="h-9 min-w-0 flex-1 text-base md:text-xs"
                   />
-                  <Button
+                  <button
                     type="submit"
-                    size="sm"
-                    variant="secondary"
+                    data-compact-control="true"
                     disabled={adjustMut.isPending}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-surface-2 px-2.5 text-xs font-semibold text-fg transition-colors hover:bg-surface-3 disabled:opacity-50"
                   >
-                    <Plus className="size-3.5" aria-hidden /> Add
-                  </Button>
-                  <Button
+                    <Plus className="size-3.5" aria-hidden />
+                    <span>Add</span>
+                  </button>
+                  <button
                     type="button"
-                    size="sm"
-                    variant="ghost"
+                    data-compact-control="true"
                     onClick={() => adjustMut.mutate({ p, sign: -1 })}
                     disabled={adjustMut.isPending}
+                    aria-label={`Remove from ${a.name}`}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-border/70 bg-surface px-2.5 text-xs font-medium text-muted transition-colors hover:border-danger/40 hover:text-danger disabled:opacity-50"
                   >
-                    <Minus className="size-3.5" aria-hidden /> Remove
-                  </Button>
+                    <Minus className="size-3.5" aria-hidden />
+                    <span className="hidden sm:inline">Remove</span>
+                  </button>
                 </form>
               </Card>
             );

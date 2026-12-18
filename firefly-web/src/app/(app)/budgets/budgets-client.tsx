@@ -636,6 +636,7 @@ export function BudgetsClient() {
               <Button
                 size="sm"
                 variant="secondary"
+                data-compact-control="true"
                 onClick={() => setRebalanceOpen(true)}
                 title="Automatically rebalance overspent budgets from under-spent ones"
               >
@@ -645,23 +646,24 @@ export function BudgetsClient() {
             <Button
               size="sm"
               variant="secondary"
+              data-compact-control="true"
               disabled={rows.length < 2}
               onClick={() => setTransferState({ open: true, sourceId: null, destId: null })}
               title="Move budget limit between two budgets"
             >
               <ArrowLeftRight className="size-4" aria-hidden /> Transfer
             </Button>
-            <Button size="sm" onClick={() => openCreateModal(newName.trim())}>
+            <Button size="sm" data-compact-control="true" onClick={() => openCreateModal(newName.trim())}>
               <Plus className="size-4" aria-hidden /> New budget
             </Button>
             <div className="flex items-center gap-1">
-              <Button variant="secondary" size="icon" onClick={() => setMonthOffset((m) => m - 1)} aria-label="Previous month">
+              <Button variant="secondary" size="icon" data-compact-control="true" onClick={() => setMonthOffset((m) => m - 1)} aria-label="Previous month">
                 <ChevronLeft className="size-4" />
               </Button>
-              <Button variant="secondary" size="sm" onClick={() => setMonthOffset(0)}>
+              <Button variant="secondary" size="sm" data-compact-control="true" onClick={() => setMonthOffset(0)}>
                 {range.label}
               </Button>
-              <Button variant="secondary" size="icon" onClick={() => setMonthOffset((m) => m + 1)} aria-label="Next month">
+              <Button variant="secondary" size="icon" data-compact-control="true" onClick={() => setMonthOffset((m) => m + 1)} aria-label="Next month">
                 <ChevronRight className="size-4" />
               </Button>
             </div>
@@ -1057,7 +1059,8 @@ export function BudgetsClient() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="size-7 min-h-0 min-w-0 rounded-lg p-0"
+                        data-compact-control="true"
+                        className="size-8 min-h-0 min-w-0 rounded-lg p-0"
                         onClick={() =>
                           setTransferState({
                             open: true,
@@ -1074,7 +1077,8 @@ export function BudgetsClient() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="size-7 min-h-0 min-w-0 rounded-lg p-0"
+                      data-compact-control="true"
+                      className="size-8 min-h-0 min-w-0 rounded-lg p-0"
                       onClick={() => setAdjustRow(r)}
                       title="Manual adjust (+/-) or clear limit"
                       aria-label={`Adjust limit for ${r.name}`}
@@ -1084,7 +1088,8 @@ export function BudgetsClient() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="size-7 min-h-0 min-w-0 rounded-lg p-0"
+                      data-compact-control="true"
+                      className="size-8 min-h-0 min-w-0 rounded-lg p-0"
                       onClick={() => openEditModal(r.raw)}
                       title="Configure budget"
                       aria-label={`Configure ${r.name}`}
@@ -1094,7 +1099,8 @@ export function BudgetsClient() {
                     <Button
                       variant={isEditing ? "secondary" : "ghost"}
                       size="icon"
-                      className="size-7 min-h-0 min-w-0 rounded-lg p-0"
+                      data-compact-control="true"
+                      className="size-8 min-h-0 min-w-0 rounded-lg p-0"
                       onClick={() => {
                         if (isEditing) {
                           closeLimitEditor();
