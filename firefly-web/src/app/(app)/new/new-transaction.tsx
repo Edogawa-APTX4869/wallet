@@ -1492,31 +1492,9 @@ function WalletCalculatorForm({
             )}
 
             {/* 1-Tap Recent Merchant / Payee Chips (Mobile) */}
-            {recentPayeeChips.length > 0 && (
-              <div
-                className="flex items-center gap-1.5 overflow-x-auto border-b border-border/70 bg-surface-2/25 px-3 py-1.5 no-scrollbar"
-                aria-label="Recent payees"
-              >
-                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted">
-                  Recent
-                </span>
-                {recentPayeeChips.map((chip) => (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    data-compact-control="true"
-                    onClick={() => applyRecentPayeeChip(chip)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg transition hover:border-primary/40 hover:bg-primary-soft/20 active:scale-95"
-                  >
-                    <span className="max-w-28 truncate">{chip.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
             {/* Quick Date, Time & Budget Strip above keypad (Mobile) */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-2/40 px-3 py-1.5 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-2/40 px-3 py-1.5 text-xs">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <input
                   type="date"
                   value={date}
@@ -1524,32 +1502,6 @@ function WalletCalculatorForm({
                   aria-label="Transaction date"
                   className="rounded-lg border border-border bg-surface px-2 py-1 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
                 />
-                <button
-                  type="button"
-                  data-compact-control="true"
-                  onClick={() => setDate(todayIso)}
-                  className={cn(
-                    "rounded-lg border px-2 py-1 text-[11px] font-medium transition active:scale-95",
-                    date === todayIso
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-border bg-surface text-muted hover:text-fg",
-                  )}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  data-compact-control="true"
-                  onClick={() => setDate(yesterdayIso)}
-                  className={cn(
-                    "rounded-lg border px-2 py-1 text-[11px] font-medium transition active:scale-95",
-                    date === yesterdayIso
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-border bg-surface text-muted hover:text-fg",
-                  )}
-                >
-                  Yesterday
-                </button>
                 <TimeInput24h
                   compact
                   value={time}
@@ -1563,7 +1515,7 @@ function WalletCalculatorForm({
                   type="button"
                   onClick={() => setActiveSubView("budget")}
                   aria-label="Select budget"
-                  className="inline-flex max-w-44 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95"
+                  className="ml-auto inline-flex min-w-0 max-w-[148px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95"
                 >
                   <span className={cn("truncate", !selectedBudget && "text-muted")}>
                     {selectedBudget ? selectedBudget.attributes.name : "No budget"}
