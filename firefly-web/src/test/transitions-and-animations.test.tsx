@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SpeedDialFab } from "@/components/speed-dial-fab";
 import { ModalSheet } from "@/components/ui";
 import { PageTransition, resolveRouteTransitionClass } from "@/components/page-transition";
+import { normalizePathname } from "@/lib/utils";
 import fs from "fs";
 import path from "path";
 
@@ -92,6 +93,19 @@ describe("PageTransition Architecture", () => {
     expect(resolveRouteTransitionClass("/accounts/5", "/accounts")).toBe("page-enter-pop");
     expect(resolveRouteTransitionClass("/", "/new")).toBe("page-enter-modal");
     expect(resolveRouteTransitionClass(null, "/")).toBe("");
+  });
+  it("handles Capacitor static-export trailing slashes across transitions and shell navigation", () => {
+    expect(normalizePathname("/accounts/")).toBe("/accounts");
+    expect(normalizePathname("/transactions/?type=expense")).toBe("/transactions");
+    expect(normalizePathname("/")).toBe("/");
+    expect(resolveRouteTransitionClass("/accounts/", "/transactions/")).toBe("page-enter-slide-left");
+    expect(resolveRouteTransitionClass("/reports/", "/accounts/")).toBe("page-enter-slide-right");
+    expect(resolveRouteTransitionClass("/accounts/", "/new/")).toBe("page-enter-modal");
+    expect(resolveRouteTransitionClass("/accounts/", "/accounts/")).toBe("");
+
+    const shellSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/app-shell.tsx"), "utf-8");
+    expect(shellSrc).toContain("const pathname = normalizePathname(usePathname());");
+    expect(shellSrc).not.toContain("const pathname = usePathname();");
   });
 });
 

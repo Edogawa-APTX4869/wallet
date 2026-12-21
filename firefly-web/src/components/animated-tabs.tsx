@@ -66,7 +66,13 @@ export function AnimatedTabs<T extends string = string>({
 
   useIsomorphicLayoutEffect(() => {
     updateIndicator();
-  }, [updateIndicator, tabs]);
+    const container = containerRef.current;
+    if (!container || container.scrollWidth <= container.clientWidth) return;
+    const activeButton = container.querySelector<HTMLElement>(`[data-tab-key="${activeTab}"]`);
+    if (activeButton && typeof activeButton.scrollIntoView === "function") {
+      activeButton.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    }
+  }, [updateIndicator, tabs, activeTab]);
 
   useEffect(() => {
     const container = containerRef.current;

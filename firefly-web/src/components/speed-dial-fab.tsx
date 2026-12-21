@@ -8,7 +8,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Landmark, Plus, Wand
 import type { TransactionTemplateRow } from "@/lib/server/db";
 import { ICON_CATALOG } from "@/components/resource-icon";
 import { useAiAssistantConfig } from "@/components/magic-chatbar";
-import { cn } from "@/lib/utils";
+import { cn, normalizePathname } from "@/lib/utils";
 import { buildContextualNewTxHref, extractCurrentRouteAccountId } from "@/lib/recent-selections";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 import { companionFetch } from "@/lib/offline-sync";
@@ -58,7 +58,7 @@ export function SpeedDialFab({
   isOpen?: boolean;
   onToggle?: () => void;
 } = {}) {
-  const pathname = usePathname();
+  const pathname = normalizePathname(usePathname());
   const [internalOpen, setInternalOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const fabButtonRef = useRef<HTMLButtonElement>(null);

@@ -468,7 +468,7 @@ export function BudgetsReportTab({
               total limit
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {reportData.pacingOverCount > 0 && (
               <Badge tone="warning" className="text-[11px]">
                 <Clock className="size-3" aria-hidden />
@@ -501,7 +501,7 @@ export function BudgetsReportTab({
       {/* Budgeted vs Actual Chart */}
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-          <div>
+          <div className="min-w-0">
             <CardTitle>Budgeted vs Actual Spend</CardTitle>
             <p className="text-xs text-muted">
               Period adherence comparison ({startDate} – {endDate}) in {primaryCode}.
@@ -523,74 +523,81 @@ export function BudgetsReportTab({
           </div>
         </div>
 
-        <div data-no-swipe="true" className="h-72 w-full">
-          {isLoading ? (
-            <Skeleton className="h-full w-full" />
-          ) : reportData.chartItems.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-sm text-muted">
-              No budgeted limits or spending recorded in this period.
-            </div>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={reportData.chartItems} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis
-                  dataKey="name"
-                  minTickGap={12}
-                  tick={{ fontSize: 11, fill: "var(--muted)" }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  width={48}
-                  tick={{ fontSize: 11, fill: "var(--muted)" }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(val) => {
-                    const n = Number(val);
-                    if (!Number.isFinite(n)) return "";
-                    const abs = Math.abs(n);
-                    if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-                    if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
-                    return String(Math.round(n));
-                  }}
-                />
-                <Tooltip
-                  cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
-                  content={
-                    <BudgetComparisonTooltip
-                      primaryCode={primaryCode}
-                      primaryDecimals={primaryDecimals}
-                    />
-                  }
-                />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 12, paddingBottom: 8 }} />
-                <Bar
-                  dataKey="Budgeted"
-                  fill="var(--chart-budgeted)"
-                  radius={[6, 6, 0, 0]}
-                  isAnimationActive
-                  animationDuration={600}
-                  animationEasing="ease-out"
-                />
-                <Bar
-                  dataKey="Actual"
-                  fill="var(--primary)"
-                  radius={[6, 6, 0, 0]}
-                  isAnimationActive
-                  animationDuration={600}
-                  animationEasing="ease-out"
-                >
-                  {reportData.chartItems.map((entry) => (
-                    <Cell
-                      key={entry.fullName}
-                      fill={entry.isOver ? "var(--danger)" : "var(--primary)"}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          )}
+        <div data-no-swipe="true" className="w-full overflow-x-auto pb-1">
+          <div
+            className={cn(
+              "h-64 sm:h-72",
+              reportData.chartItems.length > 6 ? "min-w-[520px] sm:min-w-0 w-full" : "w-full",
+            )}
+          >
+            {isLoading ? (
+              <Skeleton className="h-full w-full" />
+            ) : reportData.chartItems.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-sm text-muted">
+                No budgeted limits or spending recorded in this period.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={reportData.chartItems} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    minTickGap={12}
+                    tick={{ fontSize: 11, fill: "var(--muted)" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    width={42}
+                    tick={{ fontSize: 10, fill: "var(--muted)" }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(val) => {
+                      const n = Number(val);
+                      if (!Number.isFinite(n)) return "";
+                      const abs = Math.abs(n);
+                      if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+                      if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+                      return String(Math.round(n));
+                    }}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "var(--surface-2)", opacity: 0.7 }}
+                    content={
+                      <BudgetComparisonTooltip
+                        primaryCode={primaryCode}
+                        primaryDecimals={primaryDecimals}
+                      />
+                    }
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 11, paddingBottom: 8 }} />
+                  <Bar
+                    dataKey="Budgeted"
+                    fill="var(--chart-budgeted)"
+                    radius={[6, 6, 0, 0]}
+                    isAnimationActive
+                    animationDuration={600}
+                    animationEasing="ease-out"
+                  />
+                  <Bar
+                    dataKey="Actual"
+                    fill="var(--primary)"
+                    radius={[6, 6, 0, 0]}
+                    isAnimationActive
+                    animationDuration={600}
+                    animationEasing="ease-out"
+                  >
+                    {reportData.chartItems.map((entry) => (
+                      <Cell
+                        key={entry.fullName}
+                        fill={entry.isOver ? "var(--danger)" : "var(--primary)"}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
         </div>
       </Card>
 

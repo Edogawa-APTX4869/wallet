@@ -311,7 +311,7 @@ export function PageHeader({
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-0.5 text-xs sm:text-sm text-muted">{subtitle}</p>}
       </div>
-      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">{actions}</div>}
     </div>
   );
 }

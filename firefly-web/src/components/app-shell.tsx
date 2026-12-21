@@ -25,7 +25,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, normalizePathname } from "@/lib/utils";
 import { UniversalFilterProvider } from "@/lib/filter-context";
 import { buildContextualNewTxHref, extractCurrentRouteAccountId } from "@/lib/recent-selections";
 import { SpeedDialFab } from "@/components/speed-dial-fab";
@@ -157,11 +157,12 @@ const MOBILE_NAV = [
 ];
 
 function isGroupActive(pathname: string, group: NavGroup) {
-  return group.matchPrefixes.some((prefix) => (prefix === "/" ? pathname === "/" : pathname.startsWith(prefix)));
+  const clean = normalizePathname(pathname);
+  return group.matchPrefixes.some((prefix) => (prefix === "/" ? clean === "/" : clean.startsWith(prefix)));
 }
 
 function SidebarNav({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
-  const pathname = usePathname();
+  const pathname = normalizePathname(usePathname());
   const router = useRouter();
   const searchParams = useSearchParams();
   const prefetch = (href: string) => {
@@ -474,21 +475,13 @@ export function MobileNavDrawer({
           isClosing ? "drawer-slide-out pointer-events-none" : "drawer-slide-in",
         )}
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex min-h-10 items-center">
           <Link href="/" onClick={onClose} className="flex items-center gap-2 text-lg font-bold">
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-fg shadow-xs">
               <Wallet className="size-4" aria-hidden />
             </span>
             Wallet
           </Link>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close navigation menu"
-            className="flex min-h-[48px] min-w-[48px] size-12 items-center justify-center rounded-xl text-muted hover:bg-surface-2 active:scale-95 transition-all"
-          >
-            <X className="size-5" />
-          </button>
         </div>
         {children ?? (
           <Suspense fallback={<div className="flex-1" />}>
@@ -664,7 +657,7 @@ function NotificationsSheet({
 }
 
 export function AppShellInner({ children, serverUrl }: { children: React.ReactNode; serverUrl: string }) {
-  const pathname = usePathname();
+  const pathname = normalizePathname(usePathname());
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);

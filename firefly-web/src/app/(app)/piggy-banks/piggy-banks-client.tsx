@@ -403,23 +403,30 @@ export function PiggyBanksClient() {
         title="Piggy Banks & Savings Goals"
         subtitle="Track savings goals attached to your asset accounts · Click any icon to customize"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={cn(
+              "grid w-full gap-2 sm:flex sm:w-auto sm:items-center",
+              hasIncompleteGoals ? "grid-cols-2" : "grid-cols-1",
+            )}
+          >
             {hasIncompleteGoals && (
               <Button
                 size="sm"
                 variant="secondary"
                 data-compact-control="true"
+                className="h-9 min-h-0 w-full sm:w-auto"
                 onClick={() => setDistributeOpen(true)}
               >
-                <Wand2 className="size-4" aria-hidden /> Auto-Distribute
+                <Wand2 className="size-4 shrink-0" aria-hidden /> <span className="truncate">Auto-Distribute</span>
               </Button>
             )}
             <Button
               size="sm"
               data-compact-control="true"
+              className="h-9 min-h-0 w-full sm:w-auto"
               onClick={() => (isNewOpen ? handleCloseNew() : setShowNew(true))}
             >
-              <Plus className="size-4" aria-hidden /> New Piggy Bank
+              <Plus className="size-4 shrink-0" aria-hidden /> <span className="truncate">New Piggy Bank</span>
             </Button>
           </div>
         }
@@ -428,39 +435,39 @@ export function PiggyBanksClient() {
       {/* Portfolio Summary KPI Strip */}
       {items.length > 0 && (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <Card className="flex flex-col gap-1 border-l-4 border-l-primary p-3 sm:p-4">
-            <span className="text-[11px] font-medium text-muted">Total Saved</span>
+          <Card className="flex min-w-0 flex-col gap-1 border-l-4 border-l-primary p-3 sm:p-4">
+            <span className="truncate text-[11px] font-medium text-muted">Total Saved</span>
             <span className="truncate font-mono text-base font-bold text-fg sm:text-xl">
               {formatMoney(portfolio.totalSavedPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
             </span>
-            <span className="text-[11px] text-muted">{portfolio.activeGoalCount} active goal{portfolio.activeGoalCount === 1 ? "" : "s"}</span>
+            <span className="truncate text-[11px] text-muted">{portfolio.activeGoalCount} active goal{portfolio.activeGoalCount === 1 ? "" : "s"}</span>
           </Card>
 
-          <Card className="flex flex-col gap-1 border-l-4 border-l-success p-3 sm:p-4">
-            <span className="text-[11px] font-medium text-muted">Overall Progress</span>
-            <span className="font-mono text-base font-bold text-success sm:text-xl">
+          <Card className="flex min-w-0 flex-col gap-1 border-l-4 border-l-success p-3 sm:p-4">
+            <span className="truncate text-[11px] font-medium text-muted">Overall Progress</span>
+            <span className="truncate font-mono text-base font-bold text-success sm:text-xl">
               {portfolio.overallPct}%
             </span>
-            <span className="text-[11px] text-muted">
+            <span className="truncate text-[11px] text-muted">
               {portfolio.completedCount}/{portfolio.activeGoalCount} completed
             </span>
           </Card>
 
-          <Card className="flex flex-col gap-1 border-l-4 border-l-amber-500 p-3 sm:p-4">
-            <span className="text-[11px] font-medium text-muted">Remaining to Target</span>
+          <Card className="flex min-w-0 flex-col gap-1 border-l-4 border-l-amber-500 p-3 sm:p-4">
+            <span className="truncate text-[11px] font-medium text-muted">Remaining to Target</span>
             <span className="truncate font-mono text-base font-bold text-fg sm:text-xl">
               {formatMoney(portfolio.totalRemainingPrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
             </span>
-            <span className="text-[11px] text-muted">
+            <span className="truncate text-[11px] text-muted">
               of {formatMoney(portfolio.totalTargetPrimary.toFixed(0), primaryCode, 0)} goal total
             </span>
           </Card>
 
-          <Card className="flex flex-col gap-1 border-l-4 border-l-emerald-500 p-3 sm:p-4">
-            <span className="text-[11px] font-medium text-muted">Account Coverage</span>
+          <Card className="flex min-w-0 flex-col gap-1 border-l-4 border-l-emerald-500 p-3 sm:p-4">
+            <span className="truncate text-[11px] font-medium text-muted">Account Coverage</span>
             <span
               className={cn(
-                "font-mono text-base font-bold sm:text-xl",
+                "truncate font-mono text-base font-bold sm:text-xl",
                 portfolio.overAllocatedAccounts.length > 0 ? "text-danger" : "text-success",
               )}
             >
@@ -902,7 +909,7 @@ export function PiggyBanksClient() {
                     <div
                       key={acc.id}
                       className={cn(
-                        "flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm transition",
+                        "flex flex-col items-stretch gap-2 px-3 py-2 text-sm transition sm:flex-row sm:items-center sm:justify-between",
                         isLinked && "bg-primary-soft/30",
                       )}
                     >
@@ -922,7 +929,7 @@ export function PiggyBanksClient() {
                               return next;
                             });
                           }}
-                          className="size-4 accent-primary"
+                          className="size-4 shrink-0 accent-primary"
                         />
                         <span className="min-w-0">
                           <span className="block truncate font-medium">{acc.attributes.name}</span>
@@ -938,8 +945,8 @@ export function PiggyBanksClient() {
                         </span>
                       </label>
                       {isLinked && (
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] text-muted">Saved:</span>
+                        <div className="flex items-center gap-1.5 pl-6 sm:pl-0">
+                          <span className="shrink-0 text-[11px] text-muted">Saved:</span>
                           <Input
                             inputMode="decimal"
                             value={savedVal}
@@ -947,7 +954,7 @@ export function PiggyBanksClient() {
                               setEditAccounts((prev) => ({ ...prev, [acc.id]: e.target.value }))
                             }
                             aria-label={`Saved amount in ${acc.attributes.name}`}
-                            className="h-8 w-28 px-2 text-right font-mono text-base sm:text-xs"
+                            className="h-8 w-full px-2 text-right font-mono text-base sm:w-28 sm:text-xs"
                           />
                         </div>
                       )}

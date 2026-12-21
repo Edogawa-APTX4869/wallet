@@ -326,7 +326,7 @@ export function DirectPeriodControl({
       <div
         ref={rootRef}
         className={cn(
-          "relative flex items-center justify-between gap-2",
+          "relative flex items-center justify-between gap-1.5 sm:gap-2",
           className,
         )}
       >
@@ -336,7 +336,7 @@ export function DirectPeriodControl({
           onClick={() => onStep(-1)}
           disabled={isAllTime}
           aria-label="Previous period"
-          className="inline-flex size-10 sm:size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
         </button>
@@ -347,7 +347,7 @@ export function DirectPeriodControl({
           onClick={togglePopover}
           aria-expanded={open}
           aria-label={`Selected period: ${activeLabel}. Click to choose period`}
-          className="!min-h-0 inline-flex h-10 sm:h-9 min-w-0 flex-1 sm:flex-none sm:min-w-[220px] items-center justify-center gap-2 rounded-xl border border-border bg-surface-2 px-3 sm:px-4 text-xs sm:text-sm font-bold text-fg hover:bg-surface-3 transition active:scale-98 cursor-pointer"
+          className="!min-h-0 inline-flex h-9 min-w-0 flex-1 sm:flex-none sm:min-w-[220px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-border bg-surface-2 px-2.5 sm:px-4 text-xs sm:text-sm font-bold text-fg hover:bg-surface-3 transition active:scale-98 cursor-pointer"
         >
           <Calendar className="size-3.5 text-primary shrink-0" aria-hidden />
           <span className="truncate">{activeLabel}</span>
@@ -366,7 +366,7 @@ export function DirectPeriodControl({
           onClick={() => onStep(1)}
           disabled={isAllTime}
           aria-label="Next period"
-          className="inline-flex size-10 sm:size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-fg hover:bg-surface-3 transition active:scale-95 disabled:opacity-40 cursor-pointer"
         >
           <ChevronRight className="size-4" aria-hidden="true" />
         </button>

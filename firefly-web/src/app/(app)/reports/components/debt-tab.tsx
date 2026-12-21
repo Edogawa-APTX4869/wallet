@@ -323,7 +323,7 @@ export function DebtTab({
 
         {/* Visual Gauge Bar with Risk Tiers */}
         <div className="flex flex-col gap-2 py-2">
-          <div className="flex items-baseline justify-between">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             <span className="text-2xl font-mono font-bold text-fg">
               {metrics.utilizationPercent}%
             </span>
@@ -358,11 +358,19 @@ export function DebtTab({
             />
           </div>
 
-          <div className="flex items-center justify-between text-[11px] font-medium text-muted pt-1">
-            <span className="text-success">0% (Ideal)</span>
-            <span className="text-success text-center">30% (Healthy limit)</span>
-            <span className="text-warning text-center">50% (Moderate limit)</span>
-            <span className="text-danger text-right">100% (Max)</span>
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted pt-1">
+            <span className="text-success">
+              0%<span className="hidden sm:inline"> (Ideal)</span>
+            </span>
+            <span className="text-success text-center">
+              30%<span className="hidden sm:inline"> (Healthy limit)</span>
+            </span>
+            <span className="text-warning text-center">
+              50%<span className="hidden sm:inline"> (Moderate limit)</span>
+            </span>
+            <span className="text-danger text-right">
+              100%<span className="hidden sm:inline"> (Max)</span>
+            </span>
           </div>
         </div>
       </Card>
@@ -371,7 +379,7 @@ export function DebtTab({
       {payoffSim && activeResult && owedDebts.length > 0 && (
         <Card className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-            <div>
+            <div className="min-w-0">
               <CardTitle>Debt Payoff Simulator (Avalanche vs. Snowball)</CardTitle>
               <p className="text-xs text-muted">
                 Compare highest-interest-first (Avalanche) vs. smallest-balance-first (Snowball) with payment rollover.
@@ -457,37 +465,37 @@ export function DebtTab({
 
           {/* Payoff Comparison KPIs */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
-              <div className="flex items-center justify-between text-[11px] text-muted">
-                <span>Debt-Free Date</span>
-                <CalendarCheck className="size-3.5 text-primary" aria-hidden />
+            <div className="min-w-0 rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="flex items-center justify-between gap-1 text-[11px] text-muted">
+                <span className="truncate">Debt-Free Date</span>
+                <CalendarCheck className="size-3.5 shrink-0 text-primary" aria-hidden />
               </div>
-              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-fg">
+              <div className="mt-1 truncate font-mono text-sm sm:text-base font-bold text-fg">
                 {activeResult.payoffDateIso ?? "30+ yrs"}
               </div>
-              <span className="text-[11px] text-muted">
+              <span className="block truncate text-[11px] text-muted">
                 {activeResult.monthsToPayoff} mo ({strategy})
               </span>
             </div>
 
-            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
-              <div className="text-[11px] text-muted">Total Interest</div>
-              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-danger">
+            <div className="min-w-0 rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="truncate text-[11px] text-muted">Total Interest</div>
+              <div className="mt-1 truncate font-mono text-sm sm:text-base font-bold text-danger">
                 {formatMoney(
                   activeResult.totalInterestPaid.toFixed(primaryDecimals),
                   primaryCode,
                   primaryDecimals,
                 )}
               </div>
-              <span className="text-[11px] text-muted">
+              <span className="block truncate text-[11px] text-muted">
                 Total paid:{" "}
                 {formatMoney(activeResult.totalPaid.toFixed(0), primaryCode, 0)}
               </span>
             </div>
 
-            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
-              <div className="text-[11px] text-muted">Saved vs Minimums</div>
-              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-success">
+            <div className="min-w-0 rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="truncate text-[11px] text-muted">Saved vs Minimums</div>
+              <div className="mt-1 truncate font-mono text-sm sm:text-base font-bold text-success">
                 {formatMoney(
                   Decimal.max(
                     0,
@@ -497,19 +505,19 @@ export function DebtTab({
                   primaryDecimals,
                 )}
               </div>
-              <span className="text-[11px] text-muted">
+              <span className="block truncate text-[11px] text-muted">
                 {Math.max(0, payoffSim.baseline.monthsToPayoff - activeResult.monthsToPayoff)} mo faster
               </span>
             </div>
 
-            <div className="rounded-xl border border-border bg-surface-2/40 p-3">
-              <div className="text-[11px] text-muted">Avalanche vs Snowball</div>
-              <div className="mt-1 font-mono text-sm sm:text-base font-bold text-primary">
+            <div className="min-w-0 rounded-xl border border-border bg-surface-2/40 p-3">
+              <div className="truncate text-[11px] text-muted">Avalanche vs Snowball</div>
+              <div className="mt-1 truncate font-mono text-sm sm:text-base font-bold text-primary">
                 {payoffSim.interestSavedVsSnowball.gt(0)
                   ? `Saves ${formatMoney(payoffSim.interestSavedVsSnowball.toFixed(primaryDecimals), primaryCode, primaryDecimals)}`
                   : "Identical interest"}
               </div>
-              <span className="text-[11px] text-muted">
+              <span className="block truncate text-[11px] text-muted">
                 {payoffSim.avalanche.monthsToPayoff === payoffSim.snowball.monthsToPayoff
                   ? "Same payoff month"
                   : `Avalanche ${payoffSim.avalanche.monthsToPayoff}m vs ${payoffSim.snowball.monthsToPayoff}m`}
@@ -602,8 +610,10 @@ export function DebtTab({
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="font-semibold text-muted mr-1">Payoff order:</span>
               {activeResult.payoffOrder.map((p, idx) => (
-                <Badge key={p.id} tone="neutral" className="font-mono text-[11px]">
-                  #{idx + 1} {p.name} · {p.payoffDateIso.slice(0, 7)}
+                <Badge key={p.id} tone="neutral" className="max-w-full font-mono text-[11px]">
+                  <span className="truncate">
+                    #{idx + 1} {p.name} · {p.payoffDateIso.slice(0, 7)}
+                  </span>
                 </Badge>
               ))}
             </div>
@@ -615,14 +625,14 @@ export function DebtTab({
               type="button"
               data-compact-control="true"
               onClick={() => setShowAssumptions((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-left text-xs font-semibold text-primary hover:underline cursor-pointer"
             >
-              <SlidersHorizontal className="size-3.5" aria-hidden />
+              <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden />
               <span>Customize APR &amp; minimum payment assumptions (local only)</span>
               {showAssumptions ? (
-                <ChevronUp className="size-3.5" aria-hidden />
+                <ChevronUp className="size-3.5 shrink-0" aria-hidden />
               ) : (
-                <ChevronDown className="size-3.5" aria-hidden />
+                <ChevronDown className="size-3.5 shrink-0" aria-hidden />
               )}
             </button>
 
@@ -633,11 +643,11 @@ export function DebtTab({
                   return (
                     <div
                       key={d.id}
-                      className="grid grid-cols-12 items-center gap-2 rounded-xl border border-border/60 bg-surface-2/40 px-3 py-2 text-xs"
+                      className="grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-surface-2/40 px-3 py-2 text-xs sm:grid-cols-12"
                     >
-                      <span className="col-span-5 truncate font-semibold text-fg">{d.name}</span>
-                      <label className="col-span-3 flex items-center gap-1 text-[11px] text-muted">
-                        <span>APR%</span>
+                      <span className="col-span-2 truncate font-semibold text-fg sm:col-span-5">{d.name}</span>
+                      <label className="col-span-1 flex min-w-0 items-center gap-1.5 text-[11px] text-muted sm:col-span-3">
+                        <span className="shrink-0">APR%</span>
                         <input
                           type="number"
                           min="0"
@@ -650,11 +660,11 @@ export function DebtTab({
                               [d.id]: { ...prev[d.id], apr: e.target.value },
                             }))
                           }
-                          className="w-full rounded-md border border-border bg-surface px-1.5 py-1 font-mono text-base sm:text-xs text-fg"
+                          className="min-w-0 w-full rounded-md border border-border bg-surface px-1.5 py-1 font-mono text-base sm:text-xs text-fg"
                         />
                       </label>
-                      <label className="col-span-4 flex items-center gap-1 text-[11px] text-muted">
-                        <span>Min</span>
+                      <label className="col-span-1 flex min-w-0 items-center gap-1.5 text-[11px] text-muted sm:col-span-4">
+                        <span className="shrink-0">Min</span>
                         <input
                           type="number"
                           min="1"
@@ -666,7 +676,7 @@ export function DebtTab({
                               [d.id]: { ...prev[d.id], min: e.target.value },
                             }))
                           }
-                          className="w-full rounded-md border border-border bg-surface px-1.5 py-1 font-mono text-base sm:text-xs text-fg"
+                          className="min-w-0 w-full rounded-md border border-border bg-surface px-1.5 py-1 font-mono text-base sm:text-xs text-fg"
                         />
                       </label>
                     </div>
@@ -680,8 +690,8 @@ export function DebtTab({
 
       {/* Liabilities & Credit Cards List */}
       <Card className="flex flex-col gap-4">
-        <div className="flex items-center justify-between border-b border-border pb-3">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+          <div className="min-w-0">
             <CardTitle>Liabilities &amp; Debt Accounts</CardTitle>
             <p className="text-xs text-muted">
               Breakdown of {liabilityAccounts.length} credit card and liability account
@@ -690,7 +700,7 @@ export function DebtTab({
           </div>
           <Link
             href="/accounts?tab=liabilities"
-            className="interactive-tap text-xs font-semibold text-primary hover:underline flex items-center gap-1 active:scale-95 transition-transform"
+            className="interactive-tap shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline flex items-center gap-1 active:scale-95 transition-transform"
           >
             <span>Manage accounts</span>
             <ExternalLink className="size-3" />
@@ -706,9 +716,9 @@ export function DebtTab({
             {rawList.map((item) => (
               <div
                 key={item.id}
-                className="flex items-center justify-between py-3 px-2 rounded-xl transition-colors hover:bg-surface-2"
+                className="flex items-start justify-between gap-2 py-3 px-2 rounded-xl transition-colors hover:bg-surface-2 sm:items-center"
               >
-                <div className="flex items-center gap-3 min-w-0 pr-3">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center sm:gap-3">
                   <ResourceIconBadge
                     entityType="account"
                     entityId={item.id}
@@ -716,25 +726,25 @@ export function DebtTab({
                     defaultColor={item.isCc ? "#f97316" : "#eab308"}
                     size="sm"
                   />
-                  <div className="truncate">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-fg truncate">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span className="truncate text-sm font-semibold text-fg">
                         {item.name}
                       </span>
                       <Badge
                         tone={item.isCc ? "primary" : item.isCredit ? "success" : "neutral"}
-                        className="text-[10px]"
+                        className="shrink-0 text-[10px]"
                       >
                         {item.isCc ? "Credit Card" : item.isCredit ? "Owed to me" : item.liability_type || "Loan"}
                       </Badge>
                       {item.defaultApr.gt(0) && !item.isCredit && (
-                        <Badge tone="warning" className="font-mono text-[10px]">
+                        <Badge tone="warning" className="shrink-0 font-mono text-[10px]">
                           {item.defaultApr.toFixed(1)}% APR
                         </Badge>
                       )}
                     </div>
                     {item.isCc && Number(item.credit_limit) > 0 && (
-                      <span className="text-[11px] text-muted">
+                      <span className="mt-0.5 block truncate text-[11px] text-muted">
                         Credit limit: {formatMoney(item.credit_limit, item.currencyCode)}
                       </span>
                     )}

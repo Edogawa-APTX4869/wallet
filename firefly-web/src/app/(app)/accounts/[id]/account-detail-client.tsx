@@ -1203,8 +1203,8 @@ export function AccountDetailClient({ id }: { id: string }) {
             </span>
           }
           actions={
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="text-right">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+              <div className="hidden text-right sm:block">
                 <p className="text-xs text-muted">Current balance</p>
                 <p className="text-2xl font-bold">
                   <Money
@@ -1216,39 +1216,52 @@ export function AccountDetailClient({ id }: { id: string }) {
                   />
                 </p>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setEditing(true)}
-                title="Edit account details (Shortcut: E)"
-              >
-                <Pencil className="size-4" aria-hidden /> Edit
-              </Button>
-              {(a.type === "expense" || a.type === "revenue") && (
-                <Button variant="secondary" size="sm" onClick={() => setMergeOpen(true)} title="Merge into another payee">
-                  <GitMerge className="size-4" aria-hidden /> Merge into…
-                </Button>
-              )}
-              {accQ.data && !isLiabilityAccount(accQ.data) && a.active !== false && (
+              <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2">
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setReconcileOpen(true)}
-                  title="Reconcile balance with bank statement"
+                  data-compact-control="true"
+                  className="h-9 min-h-0 w-full sm:w-auto"
+                  onClick={() => setEditing(true)}
+                  title="Edit account details (Shortcut: E)"
                 >
-                  <Scale className="size-4" aria-hidden /> Reconcile
+                  <Pencil className="size-4" aria-hidden /> Edit
                 </Button>
-              )}
-              <Link href={buildContextualNewTxHref("transfer", id)}>
-                <Button variant="secondary" size="sm">
-                  <ArrowLeftRight className="size-4" aria-hidden /> Transfer
-                </Button>
-              </Link>
-              <Link href={buildContextualNewTxHref("withdrawal", id)}>
-                <Button size="sm">
-                  <Plus className="size-4" aria-hidden /> New
-                </Button>
-              </Link>
+                {(a.type === "expense" || a.type === "revenue") && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-compact-control="true"
+                    className="h-9 min-h-0 w-full sm:w-auto"
+                    onClick={() => setMergeOpen(true)}
+                    title="Merge into another payee"
+                  >
+                    <GitMerge className="size-4" aria-hidden /> Merge into…
+                  </Button>
+                )}
+                {accQ.data && !isLiabilityAccount(accQ.data) && a.active !== false && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-compact-control="true"
+                    className="h-9 min-h-0 w-full sm:w-auto"
+                    onClick={() => setReconcileOpen(true)}
+                    title="Reconcile balance with bank statement"
+                  >
+                    <Scale className="size-4" aria-hidden /> Reconcile
+                  </Button>
+                )}
+                <Link href={buildContextualNewTxHref("transfer", id)} className="w-full sm:w-auto">
+                  <Button variant="secondary" size="sm" data-compact-control="true" className="h-9 min-h-0 w-full sm:w-auto">
+                    <ArrowLeftRight className="size-4" aria-hidden /> Transfer
+                  </Button>
+                </Link>
+                <Link href={buildContextualNewTxHref("withdrawal", id)} className="w-full sm:w-auto">
+                  <Button size="sm" data-compact-control="true" className="h-9 min-h-0 w-full sm:w-auto">
+                    <Plus className="size-4" aria-hidden /> New
+                  </Button>
+                </Link>
+              </div>
             </div>
           }
         />
@@ -1268,12 +1281,12 @@ export function AccountDetailClient({ id }: { id: string }) {
 
       {/* BudgetBakers Wallet-Style Hero Balance & 30-Day Trend Chart Card */}
       {a && (
-        <Card className="flex flex-col gap-4 p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
+        <Card className="flex flex-col gap-4 p-3.5 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
+            <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold uppercase tracking-wider text-muted">TODAY</p>
               <div className="mt-0.5 flex items-center gap-2">
-                <p className="tabular font-mono text-2xl sm:text-3xl font-bold tracking-tight text-fg">
+                <p className="tabular min-w-0 truncate font-mono text-2xl sm:text-3xl font-bold tracking-tight text-fg">
                   <Money
                     animated
                     amount={a.current_balance}
@@ -1400,7 +1413,7 @@ export function AccountDetailClient({ id }: { id: string }) {
 
           <div className="h-44 sm:h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartPoints30d} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+              <AreaChart data={chartPoints30d} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id={`accGrad-${id}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor={inferred.color || "var(--primary)"} stopOpacity={0.32} />
@@ -1416,9 +1429,18 @@ export function AccountDetailClient({ id }: { id: string }) {
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  width={44}
+                  tick={{ fontSize: 10, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
+                  tickFormatter={(val) => {
+                    const n = Number(val);
+                    if (!Number.isFinite(n)) return "";
+                    const abs = Math.abs(n);
+                    if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+                    if (abs >= 1_000) return `${(n / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}k`;
+                    return String(Math.round(n));
+                  }}
                 />
                 <Tooltip
                   cursor={{ stroke: inferred.color || "var(--primary)", strokeWidth: 1.5, strokeDasharray: "3 3" }}
@@ -1458,10 +1480,10 @@ export function AccountDetailClient({ id }: { id: string }) {
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {/* Inflow / Lent / Paid Back / Spent Card */}
-          <Card className="flex flex-col justify-between gap-2 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">{labels.kpiInflowTitle}</span>
-              <span className={cn("flex size-7 items-center justify-center rounded-lg", toneIconBg(labels.kpiInflowTone))}>
+          <Card className="flex min-w-0 flex-col justify-between gap-2 p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="min-w-0 truncate text-xs font-medium text-muted">{labels.kpiInflowTitle}</span>
+              <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", toneIconBg(labels.kpiInflowTone))}>
                 {labels.kpiInflowIcon === "down-left" ? (
                   <ArrowDownLeft className="size-4" aria-hidden />
                 ) : (
@@ -1469,8 +1491,8 @@ export function AccountDetailClient({ id }: { id: string }) {
                 )}
               </span>
             </div>
-            <div>
-              <p className="text-lg font-bold sm:text-xl">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold sm:text-xl">
                 <Money
                   amount={stats.inflow.toString()}
                   code={a?.currency_code}
@@ -1478,15 +1500,15 @@ export function AccountDetailClient({ id }: { id: string }) {
                   symbol={a?.currency_symbol}
                 />
               </p>
-              <p className="text-[11px] text-muted">{labels.kpiInflowSubtitle}</p>
+              <p className="truncate text-[11px] text-muted">{labels.kpiInflowSubtitle}</p>
             </div>
           </Card>
 
           {/* Outflow / Collected / Borrowed / Refunds Card */}
-          <Card className="flex flex-col justify-between gap-2 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">{labels.kpiOutflowTitle}</span>
-              <span className={cn("flex size-7 items-center justify-center rounded-lg", toneIconBg(labels.kpiOutflowTone))}>
+          <Card className="flex min-w-0 flex-col justify-between gap-2 p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="min-w-0 truncate text-xs font-medium text-muted">{labels.kpiOutflowTitle}</span>
+              <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", toneIconBg(labels.kpiOutflowTone))}>
                 {labels.kpiOutflowIcon === "down-left" ? (
                   <ArrowDownLeft className="size-4" aria-hidden />
                 ) : (
@@ -1494,8 +1516,8 @@ export function AccountDetailClient({ id }: { id: string }) {
                 )}
               </span>
             </div>
-            <div>
-              <p className="text-lg font-bold sm:text-xl">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold sm:text-xl">
                 <Money
                   amount={stats.outflow.toString()}
                   code={a?.currency_code}
@@ -1503,17 +1525,17 @@ export function AccountDetailClient({ id }: { id: string }) {
                   symbol={a?.currency_symbol}
                 />
               </p>
-              <p className="text-[11px] text-muted">{labels.kpiOutflowSubtitle}</p>
+              <p className="truncate text-[11px] text-muted">{labels.kpiOutflowSubtitle}</p>
             </div>
           </Card>
 
           {/* Net 30D Change Card */}
-          <Card className="flex flex-col justify-between gap-2 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">{labels.kpiNetTitle}</span>
+          <Card className="flex min-w-0 flex-col justify-between gap-2 p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="min-w-0 truncate text-xs font-medium text-muted">{labels.kpiNetTitle}</span>
               <span
                 className={cn(
-                  "flex size-7 items-center justify-center rounded-lg",
+                  "flex size-7 shrink-0 items-center justify-center rounded-lg",
                   isDeltaFavorable(stats.netChange) !== false
                     ? "bg-success-soft text-success"
                     : labels.mode === "liability-credit"
@@ -1528,10 +1550,10 @@ export function AccountDetailClient({ id }: { id: string }) {
                 )}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <p
                 className={cn(
-                  "text-lg font-bold sm:text-xl",
+                  "truncate text-sm font-bold sm:text-xl",
                   isDeltaFavorable(stats.netChange) === true
                     ? "text-success"
                     : isDeltaFavorable(stats.netChange) === false
@@ -1549,21 +1571,21 @@ export function AccountDetailClient({ id }: { id: string }) {
                   signed
                 />
               </p>
-              <p className="text-[11px] text-muted">{labels.kpiNetSubtitle}</p>
+              <p className="truncate text-[11px] text-muted">{labels.kpiNetSubtitle}</p>
             </div>
           </Card>
 
           {/* 30D Transactions Count Card */}
-          <Card className="flex flex-col justify-between gap-2 p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted">{labels.kpiCountTitle}</span>
-              <span className="flex size-7 items-center justify-center rounded-lg bg-primary-soft text-primary">
+          <Card className="flex min-w-0 flex-col justify-between gap-2 p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="min-w-0 truncate text-xs font-medium text-muted">{labels.kpiCountTitle}</span>
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
                 <Receipt className="size-4" aria-hidden />
               </span>
             </div>
-            <div>
-              <p className="text-lg font-bold sm:text-xl">{stats.count}</p>
-              <p className="text-[11px] text-muted">{labels.kpiCountSubtitle}</p>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold sm:text-xl">{stats.count}</p>
+              <p className="truncate text-[11px] text-muted">{labels.kpiCountSubtitle}</p>
             </div>
           </Card>
         </div>
@@ -1572,9 +1594,9 @@ export function AccountDetailClient({ id }: { id: string }) {
       {/* Account Metadata Card */}
       {a && (
         <Card className="flex flex-col gap-4">
-          <div className="flex items-center justify-between border-b border-border pb-3">
+          <div className="flex flex-col items-start gap-2 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-sm font-semibold text-fg">Account Metadata</h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(a.liability_type || (a.type === "loan" || a.type === "debt" || a.type === "mortgage" ? a.type : null)) && (
                 <Badge tone="warning">Liability: {a.liability_type || a.type}</Badge>
               )}
@@ -1585,22 +1607,22 @@ export function AccountDetailClient({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted">IBAN</p>
-              <p className="mt-1 font-mono text-sm font-medium">{a.iban || "—"}</p>
+              <p className="mt-1 break-all font-mono text-sm font-medium">{a.iban || "—"}</p>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted">Role</p>
-              <p className="mt-1 text-sm font-medium">{formatAccountRole(a.account_role || a.liability_type || a.type)}</p>
+              <p className="mt-1 truncate text-sm font-medium">{formatAccountRole(a.account_role || a.liability_type || a.type)}</p>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted">Opening balance date</p>
-              <p className="mt-1 text-sm font-medium">{openingDate}</p>
+              <p className="mt-1 truncate text-sm font-medium">{openingDate}</p>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-medium text-muted">Currency</p>
-              <p className="mt-1 text-sm font-medium">
+              <p className="mt-1 truncate text-sm font-medium">
                 {a.currency_code ? `${a.currency_code}${a.currency_symbol ? ` (${a.currency_symbol})` : ""}` : "—"}
               </p>
             </div>
@@ -1608,7 +1630,7 @@ export function AccountDetailClient({ id }: { id: string }) {
           {a.notes ? (
             <div className="border-t border-border pt-3">
               <p className="text-xs font-medium text-muted">Notes</p>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-fg/90">{a.notes}</p>
+              <p className="mt-1 break-words whitespace-pre-wrap text-sm text-fg/90">{a.notes}</p>
             </div>
           ) : (
             <div className="border-t border-border pt-3">
@@ -1620,8 +1642,8 @@ export function AccountDetailClient({ id }: { id: string }) {
       )}
 
       <Card className="flex flex-col gap-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/60 pb-3">
-          <div>
+        <div className="flex flex-col gap-2.5 border-b border-border/60 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <h2 className="text-base font-bold text-fg">Account transactions</h2>
             <p className="text-xs text-muted">
               {txFilters.period === "all"
@@ -1634,7 +1656,7 @@ export function AccountDetailClient({ id }: { id: string }) {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-1.5">
             <DirectPeriodControl
               allowAllTime
               allTimeLabel="All time"
@@ -1645,51 +1667,61 @@ export function AccountDetailClient({ id }: { id: string }) {
               onSelectRange={applyAccountDateRange}
               onSelectPreset={(preset) => applyAccountPeriod(preset)}
               onStep={stepAccountPeriod}
+              className="w-full sm:w-auto"
             />
 
-            <Button
-              type="button"
-              variant={showAdvancedFilters || advancedFilterCount > 0 ? "primary" : "secondary"}
-              size="sm"
-              onClick={() => setShowAdvancedFilters((s) => !s)}
-            >
-              <Filter className="size-4" aria-hidden />
-              <span>Filters{advancedFilterCount > 0 ? ` (${advancedFilterCount})` : ""}</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={accountSummary.totalCount === 0}
-              onClick={() => {
-                const groups = accountSummary.dailySections.flatMap((s) => s.items);
-                if (groups.length === 0) return;
-                const slug = (a?.name || id || "account")
-                  .toLowerCase()
-                  .replace(/[^a-z0-9]+/g, "-")
-                  .replace(/(^-|-$)/g, "");
-                downloadTextFile(
-                  `wallet-account-${slug || "ledger"}-${todayIso}.csv`,
-                  buildTransactionsCsv(groups),
-                );
-                toast(`Exported ${groups.length} transactions`, "success");
-              }}
-            >
-              <Download className="size-4" aria-hidden />
-              <span className="hidden sm:inline">Export CSV</span>
-            </Button>
-
-            {hasActiveFilters && (
+            <div className="flex items-center gap-1.5">
               <Button
                 type="button"
-                variant="ghost"
+                variant={showAdvancedFilters || advancedFilterCount > 0 ? "primary" : "secondary"}
                 size="sm"
-                onClick={() => updateTxFilters(EMPTY_ACCOUNT_TX_FILTERS)}
+                data-compact-control="true"
+                className="h-9 min-h-0 flex-1 sm:flex-none"
+                onClick={() => setShowAdvancedFilters((s) => !s)}
               >
-                <RotateCcw className="size-4" aria-hidden /> Reset
+                <Filter className="size-4" aria-hidden />
+                <span>Filters{advancedFilterCount > 0 ? ` (${advancedFilterCount})` : ""}</span>
               </Button>
-            )}
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                data-compact-control="true"
+                className="h-9 min-h-0 shrink-0 px-3"
+                aria-label="Export CSV"
+                disabled={accountSummary.totalCount === 0}
+                onClick={() => {
+                  const groups = accountSummary.dailySections.flatMap((s) => s.items);
+                  if (groups.length === 0) return;
+                  const slug = (a?.name || id || "account")
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/(^-|-$)/g, "");
+                  downloadTextFile(
+                    `wallet-account-${slug || "ledger"}-${todayIso}.csv`,
+                    buildTransactionsCsv(groups),
+                  );
+                  toast(`Exported ${groups.length} transactions`, "success");
+                }}
+              >
+                <Download className="size-4" aria-hidden />
+                <span className="hidden sm:inline">Export CSV</span>
+              </Button>
+
+              {hasActiveFilters && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-compact-control="true"
+                  className="h-9 min-h-0 shrink-0 px-2.5"
+                  onClick={() => updateTxFilters(EMPTY_ACCOUNT_TX_FILTERS)}
+                >
+                  <RotateCcw className="size-4" aria-hidden /> Reset
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 

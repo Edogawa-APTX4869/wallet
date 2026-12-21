@@ -895,40 +895,41 @@ export function TransactionsClient() {
         title="Transactions"
         subtitle={`${effectivePeriodLabel} · ${groups.length}${txQ.hasNextPage ? "+" : ""} record${groups.length === 1 ? "" : "s"}`}
         actions={
-          <>
+          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-2">
             <Button
               variant={showFilters || activeFilterCount > 0 ? "primary" : "secondary"}
               size="sm"
+              data-compact-control="true"
+              className="h-9 min-h-0 flex-1 sm:flex-none"
               aria-expanded={showFilters}
               onClick={() => setShowFilters((s) => !s)}
             >
-              <Filter className="size-4" aria-hidden />
+              <Filter className="size-3.5 shrink-0" aria-hidden />
               <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
             </Button>
-            {hasActiveFilters && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setFilters(EMPTY_FILTERS);
-                  setSortBy("date_desc");
-                  universalFilter.resetFilters();
-                }}
-              >
-                <RotateCcw className="size-4" aria-hidden /> Reset
-              </Button>
-            )}
             <Button
               variant={selectMode ? "primary" : "secondary"}
               size="sm"
+              data-compact-control="true"
+              className="h-9 min-h-0 flex-1 sm:flex-none"
               aria-pressed={selectMode}
               onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
             >
-              <CheckSquare className="size-4" aria-hidden /> <span>Select</span>
+              <CheckSquare className="size-3.5 shrink-0" aria-hidden /> <span>Select</span>
             </Button>
+            <Link
+              href={perspectiveAccountId ? `/new?type=withdrawal&sourceId=${perspectiveAccountId}` : "/new?type=withdrawal"}
+              className="flex-1 sm:flex-none"
+            >
+              <Button size="sm" data-compact-control="true" className="h-9 min-h-0 w-full sm:w-auto">
+                <Plus className="size-3.5 shrink-0" aria-hidden /> New
+              </Button>
+            </Link>
             <Button
               variant="secondary"
               size="sm"
+              data-compact-control="true"
+              className="h-9 min-h-0 shrink-0 px-2.5 sm:px-3"
               loading={exportingCsv}
               disabled={sortedGroups.length === 0 || exportingCsv}
               onClick={async () => {
@@ -968,36 +969,50 @@ export function TransactionsClient() {
               }}
               title="Export all matching filtered transactions to CSV"
             >
-              <Download className="size-4" aria-hidden /> <span>CSV</span>
+              <Download className="size-3.5 shrink-0" aria-hidden /> <span>CSV</span>
             </Button>
             <Button
               variant="secondary"
               size="sm"
+              data-compact-control="true"
+              className="h-9 min-h-0 shrink-0 px-2.5 sm:px-3"
               onClick={() => setImportCsvOpen(true)}
               title="Import transactions from a bank statement CSV"
             >
-              <Upload className="size-4" aria-hidden /> <span>Import</span>
+              <Upload className="size-3.5 shrink-0" aria-hidden /> <span>Import</span>
             </Button>
             {hasActiveFilters && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setSaveViewOpen(true)}
-              >
-                <Bookmark className="size-4" aria-hidden /> Save view
-              </Button>
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-compact-control="true"
+                  className="h-9 min-h-0 shrink-0 px-2.5"
+                  onClick={() => setSaveViewOpen(true)}
+                >
+                  <Bookmark className="size-3.5 shrink-0" aria-hidden /> Save view
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-compact-control="true"
+                  className="h-9 min-h-0 shrink-0 px-2.5"
+                  onClick={() => {
+                    setFilters(EMPTY_FILTERS);
+                    setSortBy("date_desc");
+                    universalFilter.resetFilters();
+                  }}
+                >
+                  <RotateCcw className="size-3.5 shrink-0" aria-hidden /> Reset
+                </Button>
+              </>
             )}
-            <Link href={perspectiveAccountId ? `/new?type=withdrawal&sourceId=${perspectiveAccountId}` : "/new?type=withdrawal"}>
-              <Button size="sm">
-                <Plus className="size-4" aria-hidden /> New
-              </Button>
-            </Link>
-          </>
+          </div>
         }
       />
 
       {savedViews.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Saved filter views">
+        <div className="-mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-0.5 no-scrollbar sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0" aria-label="Saved filter views">
           {savedViews.map((v) => (
             <span key={v.name} className="inline-flex items-center rounded-full border border-border bg-surface text-xs">
               <button
@@ -1718,18 +1733,20 @@ export function TransactionsClient() {
 
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium">Date range</span>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   <Input
                     type="date"
                     aria-label="Date from"
                     value={filters.dateAfter}
                     onChange={(e) => setFilters((f) => ({ ...f, dateAfter: e.target.value }))}
+                    className="min-w-0"
                   />
                   <Input
                     type="date"
                     aria-label="Date to"
                     value={filters.dateBefore}
                     onChange={(e) => setFilters((f) => ({ ...f, dateBefore: e.target.value }))}
+                    className="min-w-0"
                   />
                 </div>
               </div>
@@ -1743,6 +1760,7 @@ export function TransactionsClient() {
                     aria-label="Min amount"
                     value={filters.amountMore}
                     onChange={(e) => setFilters((f) => ({ ...f, amountMore: e.target.value }))}
+                    className="min-w-0"
                   />
                   <Input
                     inputMode="decimal"
@@ -1750,6 +1768,7 @@ export function TransactionsClient() {
                     aria-label="Max amount"
                     value={filters.amountLess}
                     onChange={(e) => setFilters((f) => ({ ...f, amountLess: e.target.value }))}
+                    className="min-w-0"
                   />
                 </div>
               </div>
@@ -1762,12 +1781,12 @@ export function TransactionsClient() {
 
       {/* Active Account Quick Link Banner */}
       {activeAccountObj && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary-soft/15 px-3.5 py-2 text-xs">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col items-start gap-1.5 rounded-xl border border-primary/30 bg-primary-soft/15 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span className="font-medium text-muted">Viewing account:</span>
             <Link
               href={accountHref(activeAccountObj.id)}
-              className="font-bold text-primary hover:underline"
+              className="truncate font-bold text-primary hover:underline"
             >
               {activeAccountObj.attributes.name}
             </Link>
@@ -1783,7 +1802,7 @@ export function TransactionsClient() {
           </div>
           <Link
             href={accountHref(activeAccountObj.id)}
-            className="text-xs font-semibold text-primary hover:underline"
+            className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline"
           >
             Open account details →
           </Link>

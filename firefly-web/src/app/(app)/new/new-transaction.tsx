@@ -1058,6 +1058,7 @@ function WalletCalculatorForm({
           selectedCategory={category}
           frequentCategories={frequentCategories}
           categoryOrder={dashboardPrefsQ.data?.categoryOrder}
+          inactiveCategoryIds={dashboardPrefsQ.data?.inactiveCategoryIds}
           onSelect={(catName) => {
             if (catName) recordCategoryUsage(catName);
             applyCategorySelection(catName);
@@ -1145,39 +1146,46 @@ function WalletCalculatorForm({
     >
       {/* Top Bar + Mode Tabs + Saved Templates */}
       <div className="flex flex-col gap-3 border-b border-border p-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <Button
             type="button"
             variant="ghost"
             size="icon"
+            data-compact-control="true"
+            className="size-10 min-h-0 min-w-0 shrink-0"
             onClick={handleCancelOrBack}
             aria-label={detailsOpen ? "Back to calculator" : "Back"}
           >
             <ArrowLeft className="size-5" />
           </Button>
-          <span className="text-sm font-semibold">
+          <span className="min-w-0 flex-1 truncate px-1 text-center text-sm font-semibold">
             {detailsOpen ? "Transaction details" : "New transaction"}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Button
               type="button"
               size="sm"
               variant="secondary"
+              data-compact-control="true"
+              className="h-9 min-h-0 px-2.5 sm:px-3"
               onClick={() => triggerSave(true)}
               disabled={mutation.isPending}
               aria-label="Save and add another"
               title="Save and stay here to add another (Ctrl+Shift+Enter)"
             >
-              <Plus className="size-4" /> Another
+              <Plus className="size-4 shrink-0" />
+              <span className="hidden min-[390px]:inline">Another</span>
             </Button>
             <Button
               type="submit"
               size="sm"
+              data-compact-control="true"
+              className="h-9 min-h-0 px-3"
               loading={mutation.isPending}
               aria-label="Save transaction"
               title="Save transaction (Enter or Ctrl+Enter)"
             >
-              <Check className="size-4" /> Save
+              <Check className="size-4 shrink-0" /> Save
             </Button>
           </div>
         </div>
@@ -1192,6 +1200,7 @@ function WalletCalculatorForm({
           activeTab={type}
           onChange={(newType) => router.replace(`/new?type=${newType}`, { scroll: false })}
           className="grid grid-cols-3"
+          tabClassName="h-10 min-h-0 min-w-0 gap-1 px-1.5 text-xs sm:h-12 sm:gap-2 sm:px-4 sm:text-sm"
           ariaLabel="Transaction types"
         />
       </div>
@@ -1493,21 +1502,21 @@ function WalletCalculatorForm({
 
             {/* 1-Tap Recent Merchant / Payee Chips (Mobile) */}
             {/* Quick Date, Time & Budget Strip above keypad (Mobile) */}
-            <div className="flex items-center justify-between gap-1.5 border-b border-border bg-surface-2/40 px-3 py-1.5">
-              <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex items-center justify-between gap-1 border-b border-border bg-surface-2/40 px-2.5 py-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   aria-label="Transaction date"
-                  className="h-9 rounded-lg border border-border bg-surface px-2 py-0 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
+                  className="h-9 rounded-lg border border-border bg-surface px-1.5 py-0 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
                 />
                 <TimeInput24h
                   compact
                   value={time}
                   onChange={setTime}
                   aria-label="Transaction time"
-                  className="h-9 px-2 py-0 text-base md:text-xs"
+                  className="h-9 px-1.5 py-0 text-base md:text-xs"
                 />
               </div>
               {type === "withdrawal" && activeBudgets.length > 0 && (
@@ -1516,16 +1525,11 @@ function WalletCalculatorForm({
                   type="button"
                   onClick={() => setActiveSubView("budget")}
                   aria-label="Select budget"
-                  className="ml-auto inline-flex h-9 min-w-0 max-w-[148px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-sm md:text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95"
+                  className="ml-auto inline-flex h-9 min-w-0 max-w-[148px] items-center gap-0.5 rounded-lg border border-border bg-surface px-2 text-sm md:text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95"
                 >
                   <span className={cn("truncate", !selectedBudget && "text-muted")}>
                     {selectedBudget ? selectedBudget.attributes.name : "No budget"}
                   </span>
-                  {budgetAutoFilled && selectedBudget && (
-                    <span className="shrink-0 rounded bg-primary-soft px-1 py-0.5 text-[10px] font-semibold text-primary">
-                      Auto
-                    </span>
-                  )}
                   <ChevronRight className="size-3.5 shrink-0 text-muted" aria-hidden />
                 </button>
               )}
@@ -2266,14 +2270,7 @@ function WalletCalculatorForm({
 
             {type === "withdrawal" && (
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium">Budget</span>
-                  {budgetAutoFilled && selectedBudget && (
-                    <Badge tone="primary" className="text-[10px]">
-                      Auto
-                    </Badge>
-                  )}
-                </div>
+                <span className="text-sm font-medium">Budget</span>
                 <button
                   type="button"
                   onClick={() => setActiveSubView("budget")}

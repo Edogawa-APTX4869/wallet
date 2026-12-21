@@ -45,7 +45,7 @@ import {
   resolveDefaultAccountForList,
 } from "@/lib/recent-selections";
 import { paddedBudgetLimitRange } from "@/lib/budget-periods";
-import { cn, formatTime, isoDate, isoDateTimeWithOffset, isoTime, monthRange, sumDecimal } from "@/lib/utils";
+import { cn, formatTime, isoDate, isoDateTimeWithOffset, isoTime, monthRange, normalizePathname, sumDecimal } from "@/lib/utils";
 import {
   FullScreenAccountSelectView,
   FullScreenCategorySelectView,
@@ -1764,7 +1764,7 @@ export function MagicChatbar({
 }: {
   onOpenSheet?: () => void;
 } = {}) {
-  const pathname = usePathname();
+  const pathname = normalizePathname(usePathname());
   const aiConfigQ = useAiAssistantConfig();
   const [minimized, setMinimized] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);

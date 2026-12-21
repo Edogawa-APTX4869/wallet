@@ -484,7 +484,7 @@ export function ReportsClient() {
   ]);
 
   return (
-    <div className="flex flex-col gap-5 pb-24 lg:pb-8">
+    <div className="flex flex-col gap-3 sm:gap-5 pb-4 lg:pb-8">
       {/* Page Header */}
       <PageHeader
         title="Statistics & Reports"
@@ -494,6 +494,8 @@ export function ReportsClient() {
             type="button"
             size="sm"
             variant="secondary"
+            data-compact-control="true"
+            className="h-9 w-full min-h-0 sm:w-auto"
             loading={exportingCsv}
             onClick={handleExportCsv}
           >
@@ -505,6 +507,9 @@ export function ReportsClient() {
 
       {/* Desktop Sticky Universal Filter Command Bar */}
       <DesktopStickyFilterBar />
+
+      {/* Mobile Filter Controls (immediately reachable above charts) */}
+      <MobileFilterDock />
 
       {/* Navigation Animated Tabs */}
       <div className="overflow-x-auto no-scrollbar py-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
@@ -605,9 +610,6 @@ export function ReportsClient() {
           )}
         </div>
       </SwipeableWidget>
-
-      {/* Mobile Floating Filter Dock */}
-      <MobileFilterDock />
     </div>
   );
 }

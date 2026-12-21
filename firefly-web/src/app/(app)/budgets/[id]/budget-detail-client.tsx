@@ -1219,7 +1219,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
             </span>
           }
           actions={
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
               <DirectPeriodControl
                 allowAllTime
                 allTimeLabel="All time"
@@ -1230,35 +1230,46 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 onSelectRange={applyRange}
                 onSelectPreset={(p) => applyPreset(p)}
                 onStep={handleStep}
+                className="w-full sm:w-auto"
               />
 
-              {period !== "all" && selectedPeriodRow && (
+              <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:items-center sm:gap-2">
+                {period !== "all" && selectedPeriodRow && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    data-compact-control="true"
+                    className="h-9 min-h-0 w-full sm:w-auto"
+                    onClick={() => setAdjustOpen(true)}
+                  >
+                    <PlusCircle className="size-4" aria-hidden /> Adjust limit
+                  </Button>
+                )}
+
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   data-compact-control="true"
-                  onClick={() => setAdjustOpen(true)}
+                  className="h-9 min-h-0 w-full sm:w-auto"
+                  onClick={() => setConfigOpen(true)}
                 >
-                  <PlusCircle className="size-4" aria-hidden /> Adjust limit
+                  <Settings2 className="size-4" aria-hidden /> Configure
                 </Button>
-              )}
 
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                data-compact-control="true"
-                onClick={() => setConfigOpen(true)}
-              >
-                <Settings2 className="size-4" aria-hidden /> Configure
-              </Button>
-
-              <Link href={`/new?type=withdrawal&budgetId=${encodeURIComponent(id)}`}>
-                <Button size="sm" data-compact-control="true">
-                  <Plus className="size-4" aria-hidden /> Add expense
-                </Button>
-              </Link>
+                <Link
+                  href={`/new?type=withdrawal&budgetId=${encodeURIComponent(id)}`}
+                  className={cn(
+                    "sm:w-auto",
+                    period !== "all" && selectedPeriodRow ? "col-span-2 w-full" : "w-full",
+                  )}
+                >
+                  <Button size="sm" data-compact-control="true" className="h-9 min-h-0 w-full sm:w-auto">
+                    <Plus className="size-4" aria-hidden /> Add expense
+                  </Button>
+                </Link>
+              </div>
             </div>
           }
         />
@@ -2184,8 +2195,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
 
       {/* 4. Advanced Transaction Filter + Filtered Sum Strip + Ledger */}
       <Card className="flex flex-col gap-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/60 pb-3">
-          <div>
+        <div className="flex flex-col gap-2.5 border-b border-border/60 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <h2 className="text-base font-bold text-fg">Budget transactions</h2>
             <p className="text-xs text-muted">
               {period === "all" ? "All time" : formatDirectPeriodLabel(startDate, endDate)}
@@ -2201,6 +2212,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
               type="button"
               variant={showAdvancedFilters || advancedFilterCount > 0 ? "primary" : "secondary"}
               size="sm"
+              data-compact-control="true"
+              className="h-9 min-h-0 flex-1 sm:flex-none"
               onClick={() => setShowAdvancedFilters((s) => !s)}
             >
               <Filter className="size-4" aria-hidden />
@@ -2211,6 +2224,9 @@ export function BudgetDetailClient({ id }: { id: string }) {
               type="button"
               variant="secondary"
               size="sm"
+              data-compact-control="true"
+              aria-label="Export CSV"
+              className="h-9 min-h-0 shrink-0 px-3"
               disabled={filteredAnalysis.txCount === 0}
               onClick={() => {
                 const groups = filteredAnalysis.dailySections.flatMap((s) => s.items);
@@ -2235,6 +2251,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
                 type="button"
                 variant="ghost"
                 size="sm"
+                data-compact-control="true"
+                className="h-9 min-h-0 shrink-0 px-2.5"
                 onClick={() => updateTxFilters(EMPTY_BUDGET_TX_FILTERS)}
               >
                 <RotateCcw className="size-4" aria-hidden /> Reset filters
@@ -2245,9 +2263,9 @@ export function BudgetDetailClient({ id }: { id: string }) {
 
         {/* Live Filtered Sum Strip */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 rounded-xl border border-border/80 bg-surface-2/35 p-3 text-xs">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-muted font-medium">Sum of amounts (Σ)</span>
-            <span className="font-mono text-sm sm:text-base font-bold text-danger tabular">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate text-muted font-medium">Sum of amounts (Σ)</span>
+            <span className="truncate font-mono text-sm sm:text-base font-bold text-danger tabular">
               <Money
                 amount={filteredAnalysis.totalSpent.neg().toString()}
                 code={budgetCode}
@@ -2256,15 +2274,15 @@ export function BudgetDetailClient({ id }: { id: string }) {
               />
             </span>
           </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-muted font-medium">Matching records</span>
-            <span className="font-mono text-sm sm:text-base font-bold text-fg tabular">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate text-muted font-medium">Matching records</span>
+            <span className="truncate font-mono text-sm sm:text-base font-bold text-fg tabular">
               {filteredAnalysis.txCount}
             </span>
           </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-muted font-medium">Average expense</span>
-            <span className="font-mono text-sm sm:text-base font-bold text-fg tabular">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate text-muted font-medium">Average expense</span>
+            <span className="truncate font-mono text-sm sm:text-base font-bold text-fg tabular">
               <Money
                 amount={filteredAnalysis.avgExpense.toString()}
                 code={budgetCode}
@@ -2272,8 +2290,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
               />
             </span>
           </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-muted font-medium">Largest expense</span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate text-muted font-medium">Largest expense</span>
             <span className="truncate font-mono text-sm sm:text-base font-bold text-fg tabular">
               {filteredAnalysis.maxExpense ? (
                 <Money
@@ -2290,8 +2308,8 @@ export function BudgetDetailClient({ id }: { id: string }) {
 
         {/* Search & Advanced Filters Landmark */}
         <search aria-label="Filter budget transactions" className="flex flex-col gap-2.5">
-          <div className="flex flex-wrap gap-2">
-            <div className="relative min-w-52 flex-1">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="relative min-w-0 flex-1">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
                 aria-hidden
@@ -2310,7 +2328,7 @@ export function BudgetDetailClient({ id }: { id: string }) {
               aria-label="Filter by source account"
               value={txFilters.accountId}
               onChange={(e) => updateTxFilters((f) => ({ ...f, accountId: e.target.value }))}
-              className="w-48"
+              className="w-full sm:w-48"
             >
               <option value="">All accounts</option>
               {accountsQ.data?.map((acc) => (

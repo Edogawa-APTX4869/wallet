@@ -651,6 +651,7 @@ export function EditTransactionModal({
         selectedCategory={draft.category}
         frequentCategories={frequentCategories}
         categoryOrder={dashboardPrefsQ.data?.categoryOrder}
+        inactiveCategoryIds={dashboardPrefsQ.data?.inactiveCategoryIds}
         onSelect={(catName) => {
           if (catName) recordCategoryUsage(catName);
           applyCategorySelection(catName);
@@ -1269,14 +1270,7 @@ export function EditTransactionModal({
 
                     {txType === "withdrawal" && (
                       <div className="flex flex-col gap-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-medium">Budget</span>
-                          {budgetAutoFilled && selectedBudget && (
-                            <Badge tone="primary" className="text-[10px]">
-                              Auto
-                            </Badge>
-                          )}
-                        </div>
+                        <span className="text-sm font-medium">Budget</span>
                         <button
                           type="button"
                           onClick={() => setActiveSubView("budget")}

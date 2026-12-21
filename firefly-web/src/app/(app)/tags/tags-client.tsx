@@ -1090,8 +1090,8 @@ export function TagsClient() {
         )}
 
         {/* Inline Filter & Grouping Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="relative min-w-48 flex-1">
+        <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted"
               aria-hidden
@@ -1104,7 +1104,7 @@ export function TagsClient() {
               }
               placeholder={`Search inside #${targetTag}…`}
               aria-label={`Search transactions in tag ${targetTag}`}
-              className="h-9 pl-8 text-base md:text-xs sm:text-sm"
+              className="h-9 pl-8 text-base sm:text-sm md:text-xs"
             />
           </div>
 
@@ -1134,8 +1134,9 @@ export function TagsClient() {
                 type="button"
                 variant="ghost"
                 size="sm"
+                data-compact-control="true"
                 onClick={() => updateInnerFilters(panelKey, () => EMPTY_TAG_INNER_FILTERS)}
-                className="h-9"
+                className="h-9 min-h-0"
               >
                 <RotateCcw className="size-3.5" aria-hidden /> Reset
               </Button>
@@ -1143,7 +1144,7 @@ export function TagsClient() {
 
             <Link
               href={`/transactions?tag=${encodeURIComponent(targetTag)}`}
-              className="inline-flex h-9 items-center gap-1 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-primary hover:bg-primary-soft/40 transition"
+              className="inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-primary hover:bg-primary-soft/40 transition"
             >
               <span>Open in Transactions →</span>
             </Link>
@@ -1229,7 +1230,7 @@ export function TagsClient() {
             : `${formatDirectPeriodLabel(dateAfter, dateBefore)} · ${globalOverview.txCount} tagged ${globalOverview.txCount === 1 ? "transaction" : "transactions"}`
         }
         actions={
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-1.5">
             <DirectPeriodControl
               allowAllTime
               allTimeLabel="All time"
@@ -1240,52 +1241,62 @@ export function TagsClient() {
               onSelectRange={applyRangeDirectly}
               onSelectPreset={(p) => applyPeriod(p)}
               onStep={handleStepPeriod}
+              className="w-full sm:w-auto"
             />
 
-            {visibleTree.length > 0 && (
+            <div
+              className={cn(
+                "grid w-full gap-1.5 sm:flex sm:w-auto sm:items-center",
+                visibleTree.length > 0 ? "grid-cols-2" : "grid-cols-1",
+              )}
+            >
+              {visibleTree.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-compact-control="true"
+                  className="h-9 min-h-0 w-full sm:w-auto"
+                  onClick={toggleExpandAll}
+                >
+                  {allExpanded ? (
+                    <>
+                      <ChevronsDownUp className="size-4 shrink-0" aria-hidden /> <span className="truncate">Collapse all</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronsUpDown className="size-4 shrink-0" aria-hidden /> <span className="truncate">Expand all</span>
+                    </>
+                  )}
+                </Button>
+              )}
+
               <Button
                 type="button"
-                variant="secondary"
                 size="sm"
+                variant={showAddForm ? "secondary" : "primary"}
                 data-compact-control="true"
-                onClick={toggleExpandAll}
+                className="h-9 min-h-0 w-full sm:w-auto"
+                onClick={() => setShowAddForm((v) => !v)}
               >
-                {allExpanded ? (
+                {showAddForm ? (
                   <>
-                    <ChevronsDownUp className="size-4" aria-hidden /> Collapse all
+                    <X className="size-3.5 shrink-0" aria-hidden /> <span>Close</span>
                   </>
                 ) : (
                   <>
-                    <ChevronsUpDown className="size-4" aria-hidden /> Expand all
+                    <Plus className="size-3.5 shrink-0" aria-hidden /> <span>Add Tag</span>
                   </>
                 )}
               </Button>
-            )}
-
-            <Button
-              type="button"
-              size="sm"
-              variant={showAddForm ? "secondary" : "primary"}
-              data-compact-control="true"
-              onClick={() => setShowAddForm((v) => !v)}
-            >
-              {showAddForm ? (
-                <>
-                  <X className="size-3.5" aria-hidden /> Close
-                </>
-              ) : (
-                <>
-                  <Plus className="size-3.5" aria-hidden /> Add Tag
-                </>
-              )}
-            </Button>
+            </div>
           </div>
         }
       />
 
       {/* Global Tagged Summary Strip */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Card className="flex flex-col justify-between gap-1 p-3.5">
+        <Card className="flex min-w-0 flex-col justify-between gap-1 p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Tags

@@ -2,22 +2,29 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Decimal from "decimal.js";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
-import { api } from "@/lib/firefly/api";
-import type { Category, SpentEntry } from "@/lib/firefly/types";
-import { sumSpentEntriesInCurrency, type CurrencyRateMap } from "@/lib/budget-periods";
+import { ImpactStyle } from "@capacitor/haptics";
 import {
-  formatDirectPeriodLabel,
-  getPresetDateRange,
-  resolvePresetForDateRange,
-  stepPeriod,
-  type PeriodPreset,
-} from "@/lib/filter-presets";
-import { useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Eye,
+  EyeOff,
+  GitMerge,
+  GripVertical,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
+import { api } from "@/lib/firefly/api";
+import { getPresetDateRange } from "@/lib/filter-presets";
 import { buildCategoryTree, formatCategoryName } from "@/components/category-cascade";
-import { DirectPeriodControl } from "@/components/direct-period-picker";
+import { MergeCategoriesModal } from "@/components/merge-categories-modal";
 import { inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
+import { triggerNativeHaptic } from "@/components/capacitor-bridge";
 import { cn } from "@/lib/utils";
 import { companionFetch } from "@/lib/offline-sync";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
@@ -26,12 +33,22 @@ import {
   resolveLinkedBudgetId,
   saveLocalCategoryBudgetMap,
 } from "@/lib/category-budget-links";
-import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Money, PageHeader, Select, Skeleton } from "@/components/ui";
+import {
+  isCategoryUsed,
+  resolveEffectiveInactiveCategoryIds,
+  saveLocalInactiveCategoryIds,
+  toggleInactiveCategoryId,
+} from "@/lib/category-status";
+import { Button, Card, EmptyState, ErrorBox, Field, Input, ModalSheet, PageHeader, Skeleton } from "@/components/ui";
 import { ConfirmSheet } from "@/components/action-sheets";
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
 const CATEGORY_ORDER_STORAGE_KEY = "wallet_categories_order";
+const ALL_TIME_START = "1970-01-02";
+const ALL_TIME_END = "2099-12-31";
+
+type StatusFilter = "all" | "active" | "inactive";
 
 function getStoredCategoryOrder(): string[] {
   if (typeof window === "undefined") return [];
@@ -52,48 +69,20 @@ function saveStoredCategoryOrder(order: string[]) {
   }
 }
 
-function mergeTotals(list: Array<SpentEntry[]>): SpentEntry[] {
-  const byCur = new Map<string, { code: string; symbol?: string; decimals?: number; sum: Decimal }>();
-  for (const arr of list) {
-    for (const item of arr) {
-      const code = item.currency_code;
-      const prev = byCur.get(code) ?? {
-        code,
-        symbol: item.currency_symbol,
-        decimals: item.currency_decimal_places,
-        sum: new Decimal(0),
-      };
-      prev.sum = prev.sum.plus(new Decimal(item.sum || 0).abs());
-      byCur.set(code, prev);
-    }
-  }
-  return [...byCur.values()].map((x) => ({
-    currency_code: x.code,
-    currency_symbol: x.symbol,
-    currency_decimal_places: x.decimals,
-    sum: x.sum.toString(),
-  }));
-}
-
 export function CategoriesClient() {
   const qc = useQueryClient();
   const toast = useToast();
-  const initialRange = useMemo(() => getPresetDateRange("this_month"), []);
-  const [period, setPeriod] = useState<PeriodPreset>("this_month");
-  const [startDate, setStartDate] = useState(initialRange.start);
-  const [endDate, setEndDate] = useState(initialRange.end);
+  const budgetRange = useMemo(() => getPresetDateRange("this_month"), []);
 
-  const primaryQ = usePrimaryCurrency();
-  const currenciesQ = useCurrencies();
-
+  // Fetch categories across all time purely to detect used vs unused status (no monthly totals clutter)
   const categoriesQ = useQuery({
-    queryKey: ["categories", startDate, endDate],
-    queryFn: () => api.categories(startDate, endDate),
+    queryKey: ["categories", "all-time"],
+    queryFn: () => api.categories(ALL_TIME_START, ALL_TIME_END),
   });
 
   const budgetsQ = useQuery({
     queryKey: ["budgets-list"],
-    queryFn: () => api.budgets(startDate, endDate),
+    queryFn: () => api.budgets(budgetRange.start, budgetRange.end),
     staleTime: 5 * 60_000,
   });
 
@@ -117,6 +106,21 @@ export function CategoriesClient() {
   const categoryBudgetMap = resolveEffectiveCategoryBudgetMap(
     dashboardPrefsQ.data?.categoryBudgetMap,
   );
+  const inactiveCategoryIds = useMemo(
+    () => resolveEffectiveInactiveCategoryIds(dashboardPrefsQ.data?.inactiveCategoryIds),
+    [dashboardPrefsQ.data?.inactiveCategoryIds],
+  );
+  const inactiveIdSet = useMemo(
+    () => new Set(inactiveCategoryIds.map((id) => String(id).trim())),
+    [inactiveCategoryIds],
+  );
+
+  // Tracks categories confirmed used via live transaction check (e.g. transfer-only categories)
+  const [confirmedUsedIds, setConfirmedUsedIds] = useState<Set<string>>(() => new Set());
+  const [checkingDeleteId, setCheckingDeleteId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeSourceId, setMergeSourceId] = useState<string>("");
 
   const linkCategoryBudgetMut = useMutation({
     mutationFn: async ({ categoryName, budgetId }: { categoryName: string; budgetId: string }) => {
@@ -152,49 +156,31 @@ export function CategoriesClient() {
     },
   });
 
-  const primaryCode = primaryQ.data?.code || "USD";
-  const primaryDecimals = primaryQ.data?.decimal_places ?? 2;
-
-  const categoryCurrencyCodes = useMemo(() => {
-    const set = new Set<string>();
-    set.add(primaryCode);
-    for (const c of currenciesQ.data ?? []) {
-      if (c.attributes.enabled !== false && c.attributes.code) {
-        set.add(c.attributes.code.toUpperCase());
+  const toggleActiveMut = useMutation({
+    mutationFn: async ({ id, name, nextActive }: { id: string; name: string; nextActive: boolean }) => {
+      const nextIds = toggleInactiveCategoryId(inactiveCategoryIds, id, nextActive);
+      saveLocalInactiveCategoryIds(nextIds);
+      try {
+        await companionFetch("/api/companion/dashboard", {
+          method: "PUT",
+          label: nextActive ? "Activate category" : "Deactivate category",
+          body: { inactiveCategoryIds: nextIds },
+        });
+      } catch {
+        // LocalStorage fallback already saved
       }
-    }
-    for (const cat of categoriesQ.data ?? []) {
-      for (const s of cat.attributes.spent ?? []) {
-        if (s.currency_code) set.add(s.currency_code.toUpperCase());
-      }
-      for (const e of cat.attributes.earned ?? []) {
-        if (e.currency_code) set.add(e.currency_code.toUpperCase());
-      }
-    }
-    return [...set];
-  }, [primaryCode, currenciesQ.data, categoriesQ.data]);
-
-  const ratesToPrimaryQ = useRatesToPrimary(categoryCurrencyCodes, endDate);
-
-  const applyRange = (start: string, end: string) => {
-    setPeriod(resolvePresetForDateRange(start, end));
-    setStartDate(start);
-    setEndDate(end);
-  };
-
-  const applyPreset = (next: PeriodPreset) => {
-    const r = getPresetDateRange(next);
-    setPeriod(next);
-    setStartDate(r.start);
-    setEndDate(r.end);
-  };
-
-  const handleStep = (dir: -1 | 1) => {
-    const next = stepPeriod(period, startDate, endDate, dir);
-    setPeriod(resolvePresetForDateRange(next.startDate, next.endDate));
-    setStartDate(next.startDate);
-    setEndDate(next.endDate);
-  };
+      return { name, nextActive };
+    },
+    onSuccess: ({ name, nextActive }) => {
+      qc.invalidateQueries({ queryKey: ["dashboard-prefs"] });
+      void triggerNativeHaptic(ImpactStyle.Light);
+      toast(
+        nextActive
+          ? `"${name}" is now active and visible in pickers`
+          : `"${name}" marked inactive (hidden from new entries, history kept)`,
+      );
+    },
+  });
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [newParent, setNewParent] = useState("");
@@ -208,25 +194,23 @@ export function CategoriesClient() {
   useEscapeDismiss(quickAddUnderParent !== null, () => setQuickAddUnderParent(null), "categories-quick-add");
   useEscapeDismiss(editId !== null, () => setEditId(null), "categories-edit");
   const [parentOrder, setParentOrder] = useState<string[]>(() => getStoredCategoryOrder());
-  const prefsOrderQ = useQuery({
-    queryKey: ["dashboard-prefs"],
-    queryFn: async () => {
-      try {
-        const res = await companionFetch<{ data?: { categoryOrder?: string[] } }>("/api/companion/dashboard");
-        return res.data ?? null;
-      } catch {
-        return null;
-      }
-    },
-    staleTime: 60_000,
-  });
   const effectiveParentOrder = useMemo(
-    () => (parentOrder.length > 0 ? parentOrder : (prefsOrderQ.data?.categoryOrder ?? [])),
-    [parentOrder, prefsOrderQ.data?.categoryOrder],
+    () => (parentOrder.length > 0 ? parentOrder : (dashboardPrefsQ.data?.categoryOrder ?? [])),
+    [parentOrder, dashboardPrefsQ.data?.categoryOrder],
   );
   const [draggingParent, setDraggingParent] = useState<string | null>(null);
-  const [dragOverParent, setDragOverParent] = useState<string | null>(null);
-  const [collapsedParents, setCollapsedParents] = useState<Set<string>>(() => new Set());
+  const [dragOverInfo, setDragOverInfo] = useState<{ parent: string; pos: "before" | "after" } | null>(null);
+  // null = default initial state (only the first category expanded)
+  const [expandedParents, setExpandedParents] = useState<Set<string> | null>(null);
+  const [budgetPickerTarget, setBudgetPickerTarget] = useState<{
+    categoryName: string;
+    displayLabel: string;
+    isSub: boolean;
+    parentName: string;
+    directBudgetId: string;
+    inheritedBudgetName?: string;
+  } | null>(null);
+  useEscapeDismiss(budgetPickerTarget !== null, () => setBudgetPickerTarget(null), "categories-budget-picker");
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["categories"] });
@@ -237,7 +221,6 @@ export function CategoriesClient() {
     mutationFn: async (payload: { parent: string; sub?: string }) => {
       const fullName = formatCategoryName(payload.parent, payload.sub);
       if (!fullName) throw new Error("Enter a category name.");
-      // Also ensure the parent category exists as a top-level item if creating a sub-category
       const existingNames = new Set((categoriesQ.data ?? []).map((c) => c.attributes.name.toLowerCase()));
       if (payload.sub?.trim() && !existingNames.has(payload.parent.trim().toLowerCase())) {
         try {
@@ -272,28 +255,135 @@ export function CategoriesClient() {
 
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
   const delMut = useMutation({
-    mutationFn: (id: string) => api.deleteCategory(id),
+    mutationFn: async ({ id, name }: { id: string; name: string }) => {
+      await api.deleteCategory(id);
+      // Clean up any stale companion metadata for the deleted unused category
+      const nextInactive = inactiveCategoryIds.filter((x) => x !== id);
+      const inactiveChanged = nextInactive.length !== inactiveCategoryIds.length;
+      const nextBudgetMap: Record<string, string> = {};
+      let budgetChanged = false;
+      for (const [k, v] of Object.entries(categoryBudgetMap)) {
+        if (k.trim().toLowerCase() === name.trim().toLowerCase()) {
+          budgetChanged = true;
+          continue;
+        }
+        nextBudgetMap[k] = v;
+      }
+      if (inactiveChanged || budgetChanged) {
+        if (inactiveChanged) saveLocalInactiveCategoryIds(nextInactive);
+        if (budgetChanged) saveLocalCategoryBudgetMap(nextBudgetMap);
+        try {
+          await companionFetch("/api/companion/dashboard", {
+            method: "PUT",
+            label: "Clean deleted category settings",
+            body: {
+              ...(inactiveChanged ? { inactiveCategoryIds: nextInactive } : {}),
+              ...(budgetChanged ? { categoryBudgetMap: nextBudgetMap } : {}),
+            },
+          });
+        } catch {
+          // LocalStorage fallback already saved
+        }
+      }
+    },
     onSuccess: () => {
-      toast("Category deleted", "info");
+      toast("Unused category deleted", "info");
+      qc.invalidateQueries({ queryKey: ["dashboard-prefs"] });
       invalidate();
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
 
-  const tree = useMemo(
-    () => buildCategoryTree(categoriesQ.data ?? [], effectiveParentOrder),
-    [categoriesQ.data, effectiveParentOrder],
+  const requestDelete = async (id: string, name: string) => {
+    setCheckingDeleteId(id);
+    try {
+      const check = await api.categoryTransactions(id, 1, { limit: 1 });
+      if ((check.data?.length ?? 0) > 0) {
+        setConfirmedUsedIds((prev) => {
+          const next = new Set(prev);
+          next.add(id);
+          return next;
+        });
+        toast(
+          `"${name}" is used by transactions and cannot be deleted. Set it Inactive or Merge it instead.`,
+          "error",
+        );
+        return;
+      }
+      setPendingDelete({ id, name });
+    } catch {
+      // If live check fails (e.g. offline), let confirmation sheet warn the user before proceeding
+      setPendingDelete({ id, name });
+    } finally {
+      setCheckingDeleteId(null);
+    }
+  };
+
+  const allCategories = useMemo(() => categoriesQ.data ?? [], [categoriesQ.data]);
+
+  const counts = useMemo(() => {
+    let inactive = 0;
+    for (const c of allCategories) {
+      if (inactiveIdSet.has(String(c.id))) inactive++;
+    }
+    return {
+      total: allCategories.length,
+      inactive,
+      active: allCategories.length - inactive,
+    };
+  }, [allCategories, inactiveIdSet]);
+
+  const effectiveStatusFilter: StatusFilter = counts.inactive === 0 ? "all" : statusFilter;
+
+  const fullTree = useMemo(
+    () => buildCategoryTree(allCategories, effectiveParentOrder),
+    [allCategories, effectiveParentOrder],
   );
 
-  const moveCategory = (fromParent: string, toParent: string) => {
+  const visibleTree = useMemo(() => {
+    if (effectiveStatusFilter === "all") return fullTree;
+    const wantInactive = effectiveStatusFilter === "inactive";
+    return fullTree
+      .map((group) => {
+        const parentMatches =
+          group.parentResource !== null &&
+          inactiveIdSet.has(String(group.parentResource.id)) === wantInactive;
+        const matchingSubs = group.subcategories.filter(
+          (s) => inactiveIdSet.has(String(s.resource.id)) === wantInactive,
+        );
+        if (!parentMatches && matchingSubs.length === 0) return null;
+        return {
+          ...group,
+          subcategories: matchingSubs,
+        };
+      })
+      .filter((g): g is NonNullable<typeof g> => g !== null);
+  }, [fullTree, effectiveStatusFilter, inactiveIdSet]);
+
+  const activeExpanded = useMemo(
+    () => expandedParents ?? new Set(visibleTree[0] ? [visibleTree[0].parent] : []),
+    [expandedParents, visibleTree],
+  );
+
+  const canReorder = effectiveStatusFilter === "all" && fullTree.length > 1;
+
+  const moveCategory = (fromParent: string, toParent: string, pos: "before" | "after" = "before") => {
     if (fromParent === toParent) return;
-    const allParents = tree.map((g) => g.parent);
+    const allParents = fullTree.map((g) => g.parent);
     const fromIdx = allParents.indexOf(fromParent);
-    const toIdx = allParents.indexOf(toParent);
-    if (fromIdx === -1 || toIdx === -1) return;
-    const newOrder = [...allParents];
-    const [moved] = newOrder.splice(fromIdx, 1);
-    newOrder.splice(toIdx, 0, moved);
+    if (fromIdx === -1 || !allParents.includes(toParent)) return;
+
+    const remaining = allParents.filter((p) => p !== fromParent);
+    const targetIdx = remaining.indexOf(toParent);
+    const insertIdx = pos === "after" ? targetIdx + 1 : targetIdx;
+    const newOrder = [...remaining.slice(0, insertIdx), fromParent, ...remaining.slice(insertIdx)];
+
+    if (newOrder.every((p, i) => p === allParents[i])) return;
+
+    if (expandedParents === null && visibleTree[0]) {
+      setExpandedParents(new Set([visibleTree[0].parent]));
+    }
+
     setParentOrder(newOrder);
     saveStoredCategoryOrder(newOrder);
     void companionFetch("/api/companion/dashboard", {
@@ -301,56 +391,185 @@ export function CategoriesClient() {
       body: { categoryOrder: newOrder },
       label: "Reorder categories",
     }).then(() => qc.invalidateQueries({ queryKey: ["dashboard-prefs"] })).catch(() => {});
-    toast(`Reordered "${fromParent}"`);
+    void triggerNativeHaptic(ImpactStyle.Light);
+    toast(`Moved "${fromParent}"`);
   };
 
-  const allCollapsed = tree.length > 0 && tree.every((g) => collapsedParents.has(g.parent));
+  const handleDragPointerDown = (e: React.PointerEvent<HTMLElement>, fromParent: string) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const handle = e.currentTarget;
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+
+    setDraggingParent(fromParent);
+    void triggerNativeHaptic(ImpactStyle.Light);
+
+    let currentOver: { parent: string; pos: "before" | "after" } | null = null;
+    let lastClientY = e.clientY;
+    let autoScrollRaf: number | null = null;
+
+    const updateTargetFromPoint = (clientX: number, clientY: number) => {
+      const el = document.elementFromPoint(clientX, clientY);
+      const cardEl = el?.closest("[data-cat-parent]") as HTMLElement | null;
+      const targetParent = cardEl?.getAttribute("data-cat-parent");
+      if (!cardEl || !targetParent || targetParent === fromParent) {
+        if (currentOver !== null) {
+          currentOver = null;
+          setDragOverInfo(null);
+        }
+        return;
+      }
+      const rect = cardEl.getBoundingClientRect();
+      const pos: "before" | "after" = clientY > rect.top + rect.height / 2 ? "after" : "before";
+      if (!currentOver || currentOver.parent !== targetParent || currentOver.pos !== pos) {
+        const changedParent = currentOver?.parent !== targetParent;
+        currentOver = { parent: targetParent, pos };
+        setDragOverInfo(currentOver);
+        if (changedParent) {
+          void triggerNativeHaptic(ImpactStyle.Light);
+        }
+      }
+    };
+
+    const tickAutoScroll = () => {
+      const edge = 72;
+      const vh = window.innerHeight;
+      if (lastClientY < edge) {
+        const strength = Math.max(2, Math.round(((edge - lastClientY) / edge) * 14));
+        window.scrollBy(0, -strength);
+      } else if (lastClientY > vh - edge) {
+        const strength = Math.max(2, Math.round(((lastClientY - (vh - edge)) / edge) * 14));
+        window.scrollBy(0, strength);
+      }
+      autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
+    };
+    autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.cancelable) ev.preventDefault();
+      lastClientY = ev.clientY;
+      updateTargetFromPoint(ev.clientX, ev.clientY);
+    };
+
+    const cleanup = () => {
+      if (autoScrollRaf !== null) {
+        window.cancelAnimationFrame(autoScrollRaf);
+        autoScrollRaf = null;
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      try {
+        if (handle.hasPointerCapture?.(e.pointerId)) {
+          handle.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
+    const onUp = () => {
+      cleanup();
+      if (currentOver && currentOver.parent !== fromParent) {
+        moveCategory(fromParent, currentOver.parent, currentOver.pos);
+      }
+      setDraggingParent(null);
+      setDragOverInfo(null);
+    };
+
+    const onCancel = () => {
+      cleanup();
+      setDraggingParent(null);
+      setDragOverInfo(null);
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  };
+
+  const allCollapsed = visibleTree.length > 0 && visibleTree.every((g) => !activeExpanded.has(g.parent));
 
   const toggleCollapse = (parent: string) => {
-    setCollapsedParents((prev) => {
-      const next = new Set(prev);
-      if (next.has(parent)) next.delete(parent);
-      else next.add(parent);
-      return next;
-    });
+    const next = new Set(activeExpanded);
+    if (next.has(parent)) next.delete(parent);
+    else next.add(parent);
+    setExpandedParents(next);
+  };
+
+  const ensureExpanded = (parent: string) => {
+    if (activeExpanded.has(parent)) return;
+    const next = new Set(activeExpanded);
+    next.add(parent);
+    setExpandedParents(next);
   };
 
   const toggleCollapseAll = () => {
     if (allCollapsed) {
-      setCollapsedParents(new Set());
+      setExpandedParents(new Set(visibleTree.map((g) => g.parent)));
     } else {
-      setCollapsedParents(new Set(tree.map((g) => g.parent)));
+      setExpandedParents(new Set());
     }
   };
 
+  const openMergeFor = (id = "") => {
+    setMergeSourceId(id);
+    setMergeOpen(true);
+  };
+
+  const subtitleParts = [
+    counts.total > 0 ? `${counts.total} categor${counts.total === 1 ? "y" : "ies"}` : "Configure categories",
+  ];
+  if (counts.inactive > 0) subtitleParts.push(`${counts.inactive} inactive`);
+  if (canReorder) subtitleParts.push("Drag ⋮⋮ to reorder");
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3 sm:gap-4">
       <PageHeader
         title="Categories & Sub-categories"
-        subtitle={`Hierarchical categories · Totals for ${formatDirectPeriodLabel(startDate, endDate)}`}
+        subtitle={subtitleParts.join(" · ")}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <DirectPeriodControl
-              startDate={startDate}
-              endDate={endDate}
-              onSelectRange={applyRange}
-              onSelectPreset={applyPreset}
-              onStep={handleStep}
-            />
-            {tree.length > 0 && (
+          <div className="flex w-full items-center justify-end gap-1.5 sm:w-auto">
+            {allCategories.length > 1 && (
               <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                data-compact-control="true"
+                onClick={() => openMergeFor("")}
+                aria-label="Merge categories"
+                className="h-9 shrink-0 px-2.5 sm:px-3"
+              >
+                <GitMerge className="size-3.5" aria-hidden />
+                <span>Merge</span>
+              </Button>
+            )}
+            {visibleTree.length > 0 && (
+              <Button
+                type="button"
                 variant="secondary"
                 size="sm"
                 data-compact-control="true"
                 onClick={toggleCollapseAll}
+                aria-label={allCollapsed ? "Expand all categories" : "Collapse all categories"}
+                title={allCollapsed ? "Expand all" : "Collapse all"}
+                className="size-9 shrink-0 p-0 sm:w-auto sm:px-3"
               >
                 {allCollapsed ? (
                   <>
-                    <ChevronsUpDown className="size-4" aria-hidden /> Expand all
+                    <ChevronsUpDown className="size-4" aria-hidden />
+                    <span className="hidden sm:inline">Expand all</span>
                   </>
                 ) : (
                   <>
-                    <ChevronsDownUp className="size-4" aria-hidden /> Collapse all
+                    <ChevronsDownUp className="size-4" aria-hidden />
+                    <span className="hidden sm:inline">Collapse all</span>
                   </>
                 )}
               </Button>
@@ -361,14 +580,18 @@ export function CategoriesClient() {
               variant={showAddForm ? "secondary" : "primary"}
               data-compact-control="true"
               onClick={() => setShowAddForm((v) => !v)}
+              className="h-9 shrink-0 px-2.5 sm:px-3"
             >
               {showAddForm ? (
                 <>
-                  <X className="size-3.5" aria-hidden /> Close
+                  <X className="size-3.5" aria-hidden />
+                  <span>Close</span>
                 </>
               ) : (
                 <>
-                  <Plus className="size-3.5" aria-hidden /> Add Category
+                  <Plus className="size-3.5" aria-hidden />
+                  <span>Add</span>
+                  <span className="hidden sm:inline"> Category</span>
                 </>
               )}
             </Button>
@@ -376,14 +599,45 @@ export function CategoriesClient() {
         }
       />
 
+      {/* Status filter pills (only shown once at least one category is inactive) */}
+      {counts.inactive > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter categories by status">
+          {(
+            [
+              { key: "all", label: `All (${counts.total})` },
+              { key: "active", label: `Active (${counts.active})` },
+              { key: "inactive", label: `Inactive (${counts.inactive})` },
+            ] as const
+          ).map((tab) => {
+            const active = effectiveStatusFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                data-compact-control="true"
+                onClick={() => setStatusFilter(tab.key)}
+                className={cn(
+                  "inline-flex h-7 items-center rounded-full border px-2.5 text-xs font-medium transition-colors",
+                  active
+                    ? "border-primary bg-primary text-white"
+                    : "border-border bg-surface text-muted hover:bg-surface-2 hover:text-fg",
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {showAddForm && (
-        <div className="rounded-xl border border-border bg-surface p-3.5 shadow-2xs sm:p-4">
+        <div className="rounded-xl border border-border bg-surface p-3 shadow-2xs sm:p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               createMut.mutate({ parent: newParent, sub: newSub });
             }}
-            className="grid items-center gap-3 sm:grid-cols-[1fr_1fr_auto]"
+            className="grid items-center gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
           >
             <Field label="Main Category" hint="Pick an existing category or type a new one">
               {(id) => (
@@ -399,7 +653,7 @@ export function CategoriesClient() {
                     autoFocus
                   />
                   <datalist id={`${id}-parents`}>
-                    {tree.map((g) => (
+                    {fullTree.map((g) => (
                       <option key={g.parent} value={g.parent} />
                     ))}
                   </datalist>
@@ -423,7 +677,7 @@ export function CategoriesClient() {
               <Button
                 type="submit"
                 loading={createMut.isPending}
-                className="h-11 min-h-[44px] w-full px-5 text-sm font-semibold sm:w-auto"
+                className="h-10 min-h-[40px] w-full px-5 text-sm font-semibold sm:w-auto"
               >
                 <Plus className="size-4" aria-hidden />{" "}
                 {newSub.trim() ? `Add "${formatCategoryName(newParent || "Category", newSub)}"` : "Add Category"}
@@ -436,82 +690,76 @@ export function CategoriesClient() {
       <ErrorBox error={categoriesQ.error} />
 
       {categoriesQ.isLoading ? (
-        <div className="flex flex-col gap-4">
-          {Array.from({ length: 3 }).map((_, idx) => (
-            <Card key={idx} className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <Skeleton className="size-9 rounded-xl" />
-                  <div className="space-y-1.5">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="h-3 w-20" />
-                  </div>
-                </div>
-                <Skeleton className="h-7 w-24 rounded-lg" />
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <Card key={idx} compact className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Skeleton className="size-6 rounded-lg" />
+                <Skeleton className="h-4 w-28" />
               </div>
-              <div className="space-y-2 pl-4">
-                <Skeleton className="h-9 w-full rounded-xl" />
-                <Skeleton className="h-9 w-full rounded-xl" />
-              </div>
+              <Skeleton className="h-4 w-16" />
             </Card>
           ))}
         </div>
-      ) : tree.length === 0 ? (
+      ) : visibleTree.length === 0 ? (
         <Card>
-          <EmptyState title="No categories yet">
-            Tap <strong>Add Category</strong> above to create a main category (e.g. <strong>Food</strong>) and sub-categories (e.g. <strong>Groceries</strong>, <strong>Dining Out</strong>).
+          <EmptyState title={fullTree.length === 0 ? "No categories yet" : "No matching categories"}>
+            {fullTree.length === 0 ? (
+              <>
+                Tap <strong>Add</strong> above to create a main category (e.g. <strong>Food</strong>) and sub-categories (e.g. <strong>Groceries</strong>, <strong>Dining Out</strong>).
+              </>
+            ) : (
+              <>Switch the status filter back to <strong>All</strong> to view other categories.</>
+            )}
           </EmptyState>
         </Card>
       ) : (
-        <div className="flex flex-col gap-3.5 sm:gap-4">
-          {tree.map((group, groupIndex) => {
+        <div className="flex flex-col gap-2">
+          {visibleTree.map((group) => {
             const parentRes = group.parentResource;
-            const allSpent = mergeTotals([
-              parentRes?.attributes.spent ?? [],
-              ...group.subcategories.map((s) => s.resource.attributes.spent ?? []),
-            ]);
-            const allEarned = mergeTotals([
-              parentRes?.attributes.earned ?? [],
-              ...group.subcategories.map((s) => s.resource.attributes.earned ?? []),
-            ]);
+            const parentUsed = parentRes ? isCategoryUsed(parentRes) || confirmedUsedIds.has(parentRes.id) : false;
+            const parentInactive = parentRes ? inactiveIdSet.has(String(parentRes.id)) : false;
             const isEditingParent = parentRes && editId === parentRes.id;
-            const isCollapsed = collapsedParents.has(group.parent);
-            const isDropTarget = dragOverParent === group.parent && draggingParent !== group.parent;
+            const isCollapsed = !activeExpanded.has(group.parent);
+            const isDragging = draggingParent === group.parent;
+            const dropPos = dragOverInfo?.parent === group.parent && !isDragging ? dragOverInfo.pos : null;
+            const directBudgetId =
+              Object.entries(categoryBudgetMap).find(
+                ([k]) => k.toLowerCase() === group.parent.toLowerCase(),
+              )?.[1] ?? "";
+            const directBudgetName = directBudgetId
+              ? activeBudgets.find((b) => String(b.id) === directBudgetId)?.attributes.name
+              : undefined;
 
             return (
               <Card
                 key={group.parent}
+                compact
+                data-cat-parent={group.parent}
                 className={cn(
-                  "flex flex-col gap-3 transition-all duration-150",
-                  isDropTarget && "border-primary bg-primary-soft/10 ring-2 ring-primary/40",
-                  draggingParent === group.parent && "opacity-50",
+                  "relative flex flex-col gap-2 rounded-xl px-2.5 py-2 transition-[transform,box-shadow,opacity,border-color] duration-150 sm:px-3 sm:py-2.5",
+                  isDragging && "z-10 scale-[1.015] border-primary/50 opacity-85 shadow-lg ring-2 ring-primary/30",
+                  dropPos !== null && "border-primary/40 bg-primary-soft/10",
                 )}
-                onDragOver={(e) => {
-                  if (draggingParent && draggingParent !== group.parent) {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    setDragOverParent(group.parent);
-                  }
-                }}
-                onDragLeave={() => {
-                  if (dragOverParent === group.parent) {
-                    setDragOverParent(null);
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (draggingParent && draggingParent !== group.parent) {
-                    moveCategory(draggingParent, group.parent);
-                  }
-                  setDraggingParent(null);
-                  setDragOverParent(null);
-                }}
               >
-                {/* Parent Category Header */}
+                {dropPos === "before" && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute -top-[5px] right-2 left-2 h-1 rounded-full bg-primary shadow-xs"
+                  />
+                )}
+                {dropPos === "after" && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute right-2 -bottom-[5px] left-2 h-1 rounded-full bg-primary shadow-xs"
+                  />
+                )}
+
+                {/* Parent Category Row */}
                 <div
                   className={cn(
-                    "flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between",
-                    (!isCollapsed || quickAddUnderParent === group.parent) && "border-b border-border pb-3",
+                    "flex items-center justify-between gap-2",
+                    (!isCollapsed || quickAddUnderParent === group.parent) && "border-b border-border/60 pb-2",
                   )}
                 >
                   {isEditingParent ? (
@@ -520,207 +768,359 @@ export function CategoriesClient() {
                         e.preventDefault();
                         updateMut.mutate({ id: parentRes.id, name: editName });
                       }}
-                      className="flex flex-1 items-center gap-2"
+                      className="flex flex-1 items-center gap-1.5"
                     >
                       <Input
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
                         aria-label="Category name"
+                        className="h-8 text-base md:text-xs"
                         autoFocus
                       />
-                      <Button type="submit" size="icon" variant="primary" data-compact-control="true" aria-label="Save">
-                        <Check className="size-4" />
+                      <Button type="submit" size="icon" variant="primary" data-compact-control="true" className="size-8 shrink-0" aria-label="Save">
+                        <Check className="size-3.5" />
                       </Button>
                       <Button
                         type="button"
                         size="icon"
                         variant="ghost"
                         data-compact-control="true"
+                        className="size-8 shrink-0"
                         onClick={() => setEditId(null)}
                         aria-label="Cancel"
                       >
-                        <X className="size-4" />
+                        <X className="size-3.5" />
                       </Button>
                     </form>
                   ) : (
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
-                      {/* Desktop drag handle */}
-                      <button
-                        type="button"
-                        data-compact-control="true"
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.effectAllowed = "move";
-                          e.dataTransfer.setData("text/plain", group.parent);
-                          setDraggingParent(group.parent);
-                        }}
-                        onDragEnd={() => {
-                          setDraggingParent(null);
-                          setDragOverParent(null);
-                        }}
-                        aria-label={`Drag to reorder ${group.parent}`}
-                        title="Drag to reorder category"
-                        className="hidden size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted/70 hover:bg-surface-2 hover:text-fg active:cursor-grabbing sm:flex"
-                      >
-                        <GripVertical className="size-4" />
-                      </button>
-
-                      {/* Touch-friendly reorder buttons (mobile / coarse pointer) */}
-                      {tree.length > 1 && (
-                        <div className="flex shrink-0 flex-col gap-0.5 sm:hidden">
+                    <>
+                      <div className={cn("flex min-w-0 flex-1 items-center gap-1", parentInactive && "opacity-60")}>
+                        {/* Unified Touch & Mouse Drag Handle */}
+                        {canReorder && (
                           <button
                             type="button"
                             data-compact-control="true"
-                            disabled={groupIndex === 0}
-                            onClick={() => {
-                              if (groupIndex > 0) {
-                                moveCategory(group.parent, tree[groupIndex - 1].parent);
-                              }
-                            }}
-                            aria-label={`Move ${group.parent} up`}
-                            className="flex size-5 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30"
+                            onPointerDown={(e) => handleDragPointerDown(e, group.parent)}
+                            aria-label={`Drag to reorder ${group.parent}`}
+                            title="Drag to reorder"
+                            className="flex size-6 shrink-0 touch-none select-none cursor-grab items-center justify-center rounded-md text-muted/60 transition-colors hover:bg-surface-2 hover:text-fg active:cursor-grabbing active:bg-primary-soft/50 active:text-primary"
                           >
-                            <ArrowUp className="size-3" aria-hidden />
+                            <GripVertical className="size-4" aria-hidden />
                           </button>
-                          <button
-                            type="button"
-                            data-compact-control="true"
-                            disabled={groupIndex === tree.length - 1}
-                            onClick={() => {
-                              if (groupIndex < tree.length - 1) {
-                                moveCategory(group.parent, tree[groupIndex + 1].parent);
-                              }
-                            }}
-                            aria-label={`Move ${group.parent} down`}
-                            className="flex size-5 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30"
-                          >
-                            <ArrowDown className="size-3" aria-hidden />
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Collapse / Expand toggle */}
-                      <button
-                        type="button"
-                        data-compact-control="true"
-                        onClick={() => toggleCollapse(group.parent)}
-                        aria-label={isCollapsed ? `Expand ${group.parent}` : `Collapse ${group.parent}`}
-                        aria-expanded={!isCollapsed}
-                        title={isCollapsed ? "Expand category" : "Collapse category"}
-                        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-fg"
-                      >
-                        {isCollapsed ? (
-                          <ChevronRight className="size-4" aria-hidden />
-                        ) : (
-                          <ChevronDown className="size-4" aria-hidden />
                         )}
-                      </button>
 
-                      <ResourceIconBadge
-                        entityType="category"
-                        entityId={parentRes?.id ?? group.parent}
-                        defaultIcon={inferCategoryDefaultStyle(group.parent).icon}
-                        defaultColor={inferCategoryDefaultStyle(group.parent).color}
-                      />
+                        <button
+                          type="button"
+                          data-compact-control="true"
+                          onClick={() => toggleCollapse(group.parent)}
+                          aria-expanded={!isCollapsed}
+                          aria-label={isCollapsed ? `Expand ${group.parent}` : `Collapse ${group.parent}`}
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                        >
+                          {isCollapsed ? (
+                            <ChevronRight className="size-3.5 shrink-0 text-muted" aria-hidden />
+                          ) : (
+                            <ChevronDown className="size-3.5 shrink-0 text-muted" aria-hidden />
+                          )}
 
-                      <button
-                        type="button"
-                        data-compact-control="true"
-                        onClick={() => toggleCollapse(group.parent)}
-                        className="min-w-0 flex-1 cursor-pointer text-left"
-                      >
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <h2 className="truncate text-sm font-semibold text-fg sm:text-base">{group.parent}</h2>
-                          <Badge tone="neutral" className="px-1.5 py-0 text-[11px]">
-                            {group.subcategories.length}
-                          </Badge>
-                        </div>
-                        <TotalsInline
-                          spent={allSpent}
-                          earned={allEarned}
-                          labelPrefix="Total "
-                          primaryCode={primaryCode}
-                          primaryDecimals={primaryDecimals}
-                          ratesToPrimary={ratesToPrimaryQ.data}
-                        />
-                      </button>
-                    </div>
-                  )}
+                          <ResourceIconBadge
+                            entityType="category"
+                            entityId={parentRes?.id ?? group.parent}
+                            defaultIcon={inferCategoryDefaultStyle(group.parent).icon}
+                            defaultColor={inferCategoryDefaultStyle(group.parent).color}
+                            size="sm"
+                          />
 
-                  {!isEditingParent && (
-                    <div className="flex items-center gap-1.5 sm:shrink-0">
-                      {activeBudgets.length > 0 && (() => {
-                        const directBudgetId = Object.entries(categoryBudgetMap).find(
-                          ([k]) => k.toLowerCase() === group.parent.toLowerCase(),
-                        )?.[1] ?? "";
-                        return (
-                          <Select
-                            aria-label={`Default budget for ${group.parent}`}
-                            title="Link category to a budget (auto-selects when creating expenses)"
-                            value={directBudgetId}
-                            onChange={(e) =>
-                              linkCategoryBudgetMut.mutate({
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <h2 className="truncate text-sm font-semibold text-fg">{group.parent}</h2>
+                              {group.subcategories.length > 0 && (
+                                <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted">
+                                  {group.subcategories.length}
+                                </span>
+                              )}
+                              {parentInactive && (
+                                <span className="shrink-0 rounded-full border border-warning/30 bg-warning-soft/50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-warning">
+                                  Inactive
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+
+                      {/* Right side of parent header: compact collapsed mobile pill + desktop inline controls */}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {isCollapsed && activeBudgets.length > 0 && directBudgetName && (
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            onClick={() =>
+                              setBudgetPickerTarget({
                                 categoryName: group.parent,
-                                budgetId: e.target.value,
+                                displayLabel: group.parent,
+                                isSub: false,
+                                parentName: group.parent,
+                                directBudgetId,
                               })
                             }
-                            className="h-8 min-w-0 flex-1 py-0 text-base sm:w-auto sm:flex-none sm:max-w-[165px] md:text-xs"
+                            className="inline-flex h-6 max-w-[92px] items-center rounded-md border border-primary/25 bg-primary-soft/50 px-1.5 text-[10px] font-semibold text-primary transition hover:bg-primary-soft sm:hidden"
+                            title={`Default budget: ${directBudgetName} (tap to change)`}
                           >
-                            <option value="">No budget</option>
-                            {activeBudgets.map((b) => (
-                              <option key={b.id} value={String(b.id)}>
-                                {b.attributes.name}
-                              </option>
-                            ))}
-                          </Select>
-                        );
-                      })()}
-                      <button
-                        type="button"
-                        data-compact-control="true"
-                        onClick={() => {
-                          if (isCollapsed) toggleCollapse(group.parent);
-                          setQuickAddUnderParent(
-                            quickAddUnderParent === group.parent ? null : group.parent,
-                          );
-                          setQuickSubName("");
-                        }}
-                        aria-label={`Add sub-category under ${group.parent}`}
-                        title="Add sub-category"
-                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface-2/70 text-fg transition-colors hover:bg-surface-2"
-                      >
-                        <Plus className="size-4" aria-hidden />
-                      </button>
-                      {parentRes && (
-                        <>
+                            <span className="truncate">{directBudgetName}</span>
+                          </button>
+                        )}
+
+                        {/* Desktop inline controls */}
+                        <div className="hidden items-center gap-1 sm:flex">
+                          {activeBudgets.length > 0 && (
+                            <button
+                              type="button"
+                              data-compact-control="true"
+                              onClick={() =>
+                                setBudgetPickerTarget({
+                                  categoryName: group.parent,
+                                  displayLabel: group.parent,
+                                  isSub: false,
+                                  parentName: group.parent,
+                                  directBudgetId,
+                                })
+                              }
+                              aria-label={`Default budget for ${group.parent}`}
+                              className={cn(
+                                "inline-flex h-7 max-w-[140px] items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors",
+                                directBudgetName
+                                  ? "border-primary/30 bg-primary-soft/40 text-primary hover:bg-primary-soft/70"
+                                  : "border-border/70 bg-surface-2/60 text-muted hover:bg-surface-2 hover:text-fg",
+                              )}
+                            >
+                              <span className="truncate">{directBudgetName ?? "Budget"}</span>
+                              <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
+                            </button>
+                          )}
                           <button
                             type="button"
                             data-compact-control="true"
                             onClick={() => {
-                              setEditId(parentRes.id);
-                              setEditName(parentRes.attributes.name);
+                              ensureExpanded(group.parent);
+                              setQuickAddUnderParent(
+                                quickAddUnderParent === group.parent ? null : group.parent,
+                              );
+                              setQuickSubName("");
                             }}
-                            aria-label={`Rename ${group.parent}`}
-                            title="Rename category"
-                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                            aria-label={`Add sub-category under ${group.parent}`}
+                            title="Add sub-category"
+                            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-surface-2/70 text-fg transition-colors hover:bg-surface-2"
                           >
-                            <Pencil className="size-3.5" aria-hidden />
+                            <Plus className="size-3.5" aria-hidden />
                           </button>
+                          {parentRes && (
+                            <>
+                              {allCategories.length > 1 && (
+                                <button
+                                  type="button"
+                                  data-compact-control="true"
+                                  onClick={() => openMergeFor(parentRes.id)}
+                                  aria-label={`Merge ${group.parent}`}
+                                  title="Merge into another category"
+                                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                                >
+                                  <GitMerge className="size-3" aria-hidden />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                data-compact-control="true"
+                                onClick={() => {
+                                  setEditId(parentRes.id);
+                                  setEditName(parentRes.attributes.name);
+                                }}
+                                aria-label={`Rename ${group.parent}`}
+                                title="Rename category"
+                                className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                              >
+                                <Pencil className="size-3" aria-hidden />
+                              </button>
+                              {parentUsed ? (
+                                <button
+                                  type="button"
+                                  data-compact-control="true"
+                                  disabled={toggleActiveMut.isPending}
+                                  onClick={() =>
+                                    toggleActiveMut.mutate({
+                                      id: parentRes.id,
+                                      name: group.parent,
+                                      nextActive: parentInactive,
+                                    })
+                                  }
+                                  aria-label={parentInactive ? `Mark ${group.parent} active` : `Mark ${group.parent} inactive`}
+                                  title={parentInactive ? "Used category — tap to activate" : "Used category — tap to deactivate"}
+                                  className={cn(
+                                    "inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors",
+                                    parentInactive
+                                      ? "border-warning/40 bg-warning-soft/50 text-warning hover:bg-warning-soft"
+                                      : "border-success/35 bg-success-soft/40 text-success hover:bg-success-soft/70",
+                                  )}
+                                >
+                                  {parentInactive ? (
+                                    <>
+                                      <EyeOff className="size-3" aria-hidden />
+                                      <span>Inactive</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Eye className="size-3" aria-hidden />
+                                      <span>Active</span>
+                                    </>
+                                  )}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-compact-control="true"
+                                  disabled={checkingDeleteId === parentRes.id}
+                                  onClick={() => void requestDelete(parentRes.id, group.parent)}
+                                  aria-label={`Delete ${group.parent}`}
+                                  title="Unused category — delete"
+                                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30 disabled:opacity-50"
+                                >
+                                  {checkingDeleteId === parentRes.id ? (
+                                    <Loader2 className="size-3 animate-spin" aria-hidden />
+                                  ) : (
+                                    <Trash2 className="size-3" aria-hidden />
+                                  )}
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Compact Mobile Action Strip (shown only when expanded) */}
+                {!isEditingParent && !isCollapsed && (
+                  <div className="flex items-center gap-1.5 sm:hidden">
+                    {activeBudgets.length > 0 && (
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() =>
+                          setBudgetPickerTarget({
+                            categoryName: group.parent,
+                            displayLabel: group.parent,
+                            isSub: false,
+                            parentName: group.parent,
+                            directBudgetId,
+                          })
+                        }
+                        aria-label={`Default budget for ${group.parent}`}
+                        className={cn(
+                          "inline-flex h-7 min-w-0 flex-1 items-center justify-between gap-1 rounded-lg border px-2 text-xs font-medium transition-colors",
+                          directBudgetName
+                            ? "border-primary/30 bg-primary-soft/40 text-primary"
+                            : "border-border/70 bg-surface-2/60 text-muted",
+                        )}
+                      >
+                        <span className="truncate">
+                          {directBudgetName ? `Budget: ${directBudgetName}` : "Link budget…"}
+                        </span>
+                        <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-compact-control="true"
+                      onClick={() => {
+                        setQuickAddUnderParent(
+                          quickAddUnderParent === group.parent ? null : group.parent,
+                        );
+                        setQuickSubName("");
+                      }}
+                      aria-label={`Add sub-category under ${group.parent}`}
+                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-surface-2/70 px-2 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
+                    >
+                      <Plus className="size-3.5" aria-hidden />
+                      <span>Sub</span>
+                    </button>
+                    {parentRes && (
+                      <>
+                        {allCategories.length > 1 && (
                           <button
                             type="button"
                             data-compact-control="true"
-                            onClick={() => setPendingDelete({ id: parentRes.id, name: group.parent })}
-                            aria-label={`Delete ${group.parent}`}
-                            title="Delete category"
-                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
+                            onClick={() => openMergeFor(parentRes.id)}
+                            aria-label={`Merge ${group.parent}`}
+                            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                           >
-                            <Trash2 className="size-3.5" aria-hidden />
+                            <GitMerge className="size-3" aria-hidden />
                           </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
+                        )}
+                        <button
+                          type="button"
+                          data-compact-control="true"
+                          onClick={() => {
+                            setEditId(parentRes.id);
+                            setEditName(parentRes.attributes.name);
+                          }}
+                          aria-label={`Rename ${group.parent}`}
+                          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                        >
+                          <Pencil className="size-3" aria-hidden />
+                        </button>
+                        {parentUsed ? (
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            disabled={toggleActiveMut.isPending}
+                            onClick={() =>
+                              toggleActiveMut.mutate({
+                                id: parentRes.id,
+                                name: group.parent,
+                                nextActive: parentInactive,
+                              })
+                            }
+                            aria-label={parentInactive ? `Mark ${group.parent} active` : `Mark ${group.parent} inactive`}
+                            className={cn(
+                              "inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors",
+                              parentInactive
+                                ? "border-warning/40 bg-warning-soft/50 text-warning"
+                                : "border-success/35 bg-success-soft/40 text-success",
+                            )}
+                          >
+                            {parentInactive ? (
+                              <>
+                                <EyeOff className="size-3" aria-hidden />
+                                <span>Inactive</span>
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="size-3" aria-hidden />
+                                <span>Active</span>
+                              </>
+                            )}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-compact-control="true"
+                            disabled={checkingDeleteId === parentRes.id}
+                            onClick={() => void requestDelete(parentRes.id, group.parent)}
+                            aria-label={`Delete ${group.parent}`}
+                            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30 disabled:opacity-50"
+                          >
+                            {checkingDeleteId === parentRes.id ? (
+                              <Loader2 className="size-3 animate-spin" aria-hidden />
+                            ) : (
+                              <Trash2 className="size-3" aria-hidden />
+                            )}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
 
                 {/* Quick inline add sub-category under this parent */}
                 {quickAddUnderParent === group.parent && (
@@ -729,53 +1129,51 @@ export function CategoriesClient() {
                       e.preventDefault();
                       createMut.mutate({ parent: group.parent, sub: quickSubName });
                     }}
-                    className="flex flex-col gap-2 rounded-xl bg-surface-2 p-2.5 sm:flex-row sm:items-center"
+                    className="flex items-center gap-1.5 rounded-lg bg-surface-2 p-2"
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="shrink-0 text-xs font-medium text-muted">{group.parent} :</span>
-                      <Input
-                        value={quickSubName}
-                        onChange={(e) => setQuickSubName(e.target.value)}
-                        placeholder="New sub-category name…"
-                        className="h-9 min-w-0 flex-1"
-                        autoFocus
-                        required
-                      />
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Button type="submit" size="sm" data-compact-control="true" className="flex-1 sm:flex-none" loading={createMut.isPending}>
-                        <Check className="size-3.5" aria-hidden /> Save
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        data-compact-control="true"
-                        className="flex-1 sm:flex-none"
-                        onClick={() => setQuickAddUnderParent(null)}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
+                    <Input
+                      value={quickSubName}
+                      onChange={(e) => setQuickSubName(e.target.value)}
+                      placeholder={`New sub under ${group.parent}…`}
+                      className="h-8 min-w-0 flex-1 text-base md:text-xs"
+                      autoFocus
+                      required
+                    />
+                    <Button type="submit" size="sm" data-compact-control="true" className="h-8 shrink-0 px-2.5" loading={createMut.isPending}>
+                      <Check className="size-3.5" aria-hidden />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      data-compact-control="true"
+                      className="h-8 shrink-0 px-2.5"
+                      onClick={() => setQuickAddUnderParent(null)}
+                    >
+                      <X className="size-3.5" aria-hidden />
+                    </Button>
                   </form>
                 )}
 
                 {/* Sub-categories list (hidden when collapsed) */}
                 {!isCollapsed && (
                   group.subcategories.length === 0 ? (
-                    <p className="pl-2 text-xs text-muted">
-                      No sub-categories under <strong>{group.parent}</strong> yet. Tap <strong>+</strong> to create one.
+                    <p className="px-1 text-[11px] text-muted">
+                      No sub-categories yet. Tap <strong>+ Sub</strong> to add one.
                     </p>
                   ) : (
-                    <ul className="divide-y divide-border pl-2 sm:pl-4">
+                    <ul className="divide-y divide-border/60 pl-1.5 sm:pl-4">
                       {group.subcategories.map(({ sub, full, resource }) => {
                         const isEditingSub = editId === resource.id;
-                        const spent = resource.attributes.spent ?? [];
-                        const earned = resource.attributes.earned ?? [];
+                        const subUsed = isCategoryUsed(resource) || confirmedUsedIds.has(resource.id);
+                        const subInactive = inactiveIdSet.has(String(resource.id));
                         const directSubBudgetId =
                           Object.entries(categoryBudgetMap).find(
                             ([k]) => k.toLowerCase() === full.toLowerCase(),
                           )?.[1] ?? "";
+                        const directSubBudgetName = directSubBudgetId
+                          ? activeBudgets.find((b) => String(b.id) === directSubBudgetId)?.attributes.name
+                          : undefined;
                         const inheritedBudgetId = !directSubBudgetId
                           ? resolveLinkedBudgetId({
                               category: full,
@@ -788,42 +1186,40 @@ export function CategoriesClient() {
                           : undefined;
 
                         return (
-                          <li
-                            key={resource.id}
-                            className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-                          >
+                          <li key={resource.id} className="flex items-center justify-between gap-2 py-1.5">
                             {isEditingSub ? (
                               <form
                                 onSubmit={(e) => {
                                   e.preventDefault();
                                   updateMut.mutate({ id: resource.id, name: formatCategoryName(group.parent, editName) });
                                 }}
-                                className="flex flex-1 items-center gap-2"
+                                className="flex flex-1 items-center gap-1.5"
                               >
-                                <span className="shrink-0 text-xs font-medium text-muted">{group.parent} :</span>
                                 <Input
                                   value={editName}
                                   onChange={(e) => setEditName(e.target.value)}
                                   aria-label="Sub-category name"
+                                  className="h-8 text-base md:text-xs"
                                   autoFocus
                                 />
-                                <Button type="submit" size="icon" variant="primary" data-compact-control="true" aria-label="Save">
-                                  <Check className="size-4" />
+                                <Button type="submit" size="icon" variant="primary" data-compact-control="true" className="size-7 shrink-0" aria-label="Save">
+                                  <Check className="size-3.5" />
                                 </Button>
                                 <Button
                                   type="button"
                                   size="icon"
                                   variant="ghost"
                                   data-compact-control="true"
+                                  className="size-7 shrink-0"
                                   onClick={() => setEditId(null)}
                                   aria-label="Cancel"
                                 >
-                                  <X className="size-4" />
+                                  <X className="size-3.5" />
                                 </Button>
                               </form>
                             ) : (
                               <>
-                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                <div className={cn("flex min-w-0 flex-1 items-center gap-2", subInactive && "opacity-60")}>
                                   <ResourceIconBadge
                                     entityType="category"
                                     entityId={resource.id}
@@ -832,44 +1228,66 @@ export function CategoriesClient() {
                                     size="sm"
                                   />
                                   <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 text-sm">
-                                      <span className="hidden text-muted sm:inline">{group.parent}</span>
-                                      <ChevronRight className="hidden size-3.5 text-muted sm:inline" aria-hidden />
-                                      <span className="truncate font-medium text-fg">{sub}</span>
-                                    </div>
-                                    <TotalsInline
-                                      spent={spent}
-                                      earned={earned}
-                                      primaryCode={primaryCode}
-                                      primaryDecimals={primaryDecimals}
-                                      ratesToPrimary={ratesToPrimaryQ.data}
-                                    />
+                                    <p className="truncate text-[13px] font-medium leading-tight text-fg">
+                                      {sub}
+                                    </p>
+                                    {subInactive && (
+                                      <span className="mt-0.5 inline-flex items-center rounded-full border border-warning/30 bg-warning-soft/50 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-warning">
+                                        Inactive
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-1.5 pl-9 sm:shrink-0 sm:pl-0">
+                                <div className="flex shrink-0 items-center gap-1">
                                   {activeBudgets.length > 0 && (
-                                    <Select
-                                      aria-label={`Default budget for ${full}`}
-                                      title="Override default budget for this sub-category"
-                                      value={directSubBudgetId}
-                                      onChange={(e) =>
-                                        linkCategoryBudgetMut.mutate({
+                                    <button
+                                      type="button"
+                                      data-compact-control="true"
+                                      onClick={() =>
+                                        setBudgetPickerTarget({
                                           categoryName: full,
-                                          budgetId: e.target.value,
+                                          displayLabel: `${group.parent} › ${sub}`,
+                                          isSub: true,
+                                          parentName: group.parent,
+                                          directBudgetId: directSubBudgetId,
+                                          inheritedBudgetName,
                                         })
                                       }
-                                      className="h-8 min-w-0 flex-1 py-0 text-base sm:w-auto sm:flex-none sm:max-w-[160px] md:text-xs"
+                                      aria-label={`Default budget for ${full}`}
+                                      className={cn(
+                                        "inline-flex h-7 max-w-[76px] items-center gap-0.5 rounded-md border px-1.5 text-[11px] font-medium transition-colors sm:max-w-[140px] sm:px-2",
+                                        directSubBudgetName
+                                          ? "border-primary/35 bg-primary-soft/50 text-primary hover:bg-primary-soft"
+                                          : inheritedBudgetName
+                                            ? "border-dashed border-border bg-surface-2/40 text-muted hover:text-fg"
+                                            : "border-border/70 bg-surface text-muted/80 hover:text-fg",
+                                      )}
+                                      title={
+                                        directSubBudgetName
+                                          ? `Linked to ${directSubBudgetName}`
+                                          : inheritedBudgetName
+                                            ? `Inherits ${inheritedBudgetName} from ${group.parent}`
+                                            : "Set budget override"
+                                      }
                                     >
-                                      <option value="">
-                                        {inheritedBudgetName ? `Inherit (${inheritedBudgetName})` : "No budget"}
-                                      </option>
-                                      {activeBudgets.map((b) => (
-                                        <option key={b.id} value={String(b.id)}>
-                                          {b.attributes.name}
-                                        </option>
-                                      ))}
-                                    </Select>
+                                      <span className="truncate">
+                                        {directSubBudgetName ?? inheritedBudgetName ?? "Budget"}
+                                      </span>
+                                      <ChevronDown className="size-3 shrink-0 opacity-60" aria-hidden />
+                                    </button>
+                                  )}
+                                  {allCategories.length > 1 && (
+                                    <button
+                                      type="button"
+                                      data-compact-control="true"
+                                      onClick={() => openMergeFor(resource.id)}
+                                      aria-label={`Merge ${full}`}
+                                      title="Merge into another category"
+                                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                                    >
+                                      <GitMerge className="size-3" aria-hidden />
+                                    </button>
                                   )}
                                   <button
                                     type="button"
@@ -879,19 +1297,60 @@ export function CategoriesClient() {
                                       setEditName(sub);
                                     }}
                                     aria-label={`Rename ${full}`}
-                                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                                   >
-                                    <Pencil className="size-3.5" aria-hidden />
+                                    <Pencil className="size-3" aria-hidden />
                                   </button>
-                                  <button
-                                    type="button"
-                                    data-compact-control="true"
-                                    onClick={() => setPendingDelete({ id: resource.id, name: full })}
-                                    aria-label={`Delete ${full}`}
-                                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
-                                  >
-                                    <Trash2 className="size-3.5" aria-hidden />
-                                  </button>
+                                  {subUsed ? (
+                                    <button
+                                      type="button"
+                                      data-compact-control="true"
+                                      disabled={toggleActiveMut.isPending}
+                                      onClick={() =>
+                                        toggleActiveMut.mutate({
+                                          id: resource.id,
+                                          name: full,
+                                          nextActive: subInactive,
+                                        })
+                                      }
+                                      aria-label={subInactive ? `Mark ${full} active` : `Mark ${full} inactive`}
+                                      title={subInactive ? "Used category — tap to activate" : "Used category — tap to deactivate"}
+                                      className={cn(
+                                        "inline-flex size-7 shrink-0 items-center justify-center gap-1 rounded-md border text-[11px] font-medium transition-colors sm:w-auto sm:px-2",
+                                        subInactive
+                                          ? "border-warning/40 bg-warning-soft/50 text-warning hover:bg-warning-soft"
+                                          : "border-success/35 bg-success-soft/40 text-success hover:bg-success-soft/70",
+                                      )}
+                                    >
+                                      {subInactive ? (
+                                        <>
+                                          <EyeOff className="size-3" aria-hidden />
+                                          <span className="hidden sm:inline">Inactive</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Eye className="size-3" aria-hidden />
+                                          <span className="hidden sm:inline">Active</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      data-compact-control="true"
+                                      disabled={checkingDeleteId === resource.id}
+                                      onClick={() => void requestDelete(resource.id, full)}
+                                      aria-label={`Delete ${full}`}
+                                      title="Unused category — delete"
+                                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30 disabled:opacity-50"
+                                    >
+                                      {checkingDeleteId === resource.id ? (
+                                        <Loader2 className="size-3 animate-spin" aria-hidden />
+                                      ) : (
+                                        <Trash2 className="size-3" aria-hidden />
+                                      )}
+                                    </button>
+                                  )}
                                 </div>
                               </>
                             )}
@@ -907,83 +1366,105 @@ export function CategoriesClient() {
         </div>
       )}
 
+      {/* Compact Budget Picker Sheet */}
+      <ModalSheet
+        open={budgetPickerTarget !== null}
+        onClose={() => setBudgetPickerTarget(null)}
+        title={budgetPickerTarget ? `Budget · ${budgetPickerTarget.displayLabel}` : "Select budget"}
+        subtitle={
+          budgetPickerTarget?.isSub
+            ? `Choose an override, or inherit from ${budgetPickerTarget.parentName}.`
+            : "Applies to all sub-categories unless overridden individually."
+        }
+        maxWidth="max-w-sm"
+      >
+        {budgetPickerTarget && (
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => {
+                linkCategoryBudgetMut.mutate({
+                  categoryName: budgetPickerTarget.categoryName,
+                  budgetId: "",
+                });
+                setBudgetPickerTarget(null);
+              }}
+              className={cn(
+                "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors",
+                !budgetPickerTarget.directBudgetId
+                  ? "border-primary bg-primary-soft/40 font-semibold text-primary"
+                  : "border-border bg-surface text-fg hover:bg-surface-2",
+              )}
+            >
+              <span className="truncate">
+                {budgetPickerTarget.isSub && budgetPickerTarget.inheritedBudgetName
+                  ? `Inherit (${budgetPickerTarget.inheritedBudgetName})`
+                  : "No budget"}
+              </span>
+              {!budgetPickerTarget.directBudgetId && <Check className="size-4 shrink-0" aria-hidden />}
+            </button>
+
+            {activeBudgets.map((b) => {
+              const selected = budgetPickerTarget.directBudgetId === String(b.id);
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => {
+                    linkCategoryBudgetMut.mutate({
+                      categoryName: budgetPickerTarget.categoryName,
+                      budgetId: String(b.id),
+                    });
+                    setBudgetPickerTarget(null);
+                  }}
+                  className={cn(
+                    "flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left text-sm transition-colors",
+                    selected
+                      ? "border-primary bg-primary-soft/40 font-semibold text-primary"
+                      : "border-border bg-surface text-fg hover:bg-surface-2",
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ResourceIconBadge
+                      entityType="budget"
+                      entityId={b.id}
+                      defaultIcon="PiggyBank"
+                      size="sm"
+                      editable={false}
+                    />
+                    <span className="truncate">{b.attributes.name}</span>
+                  </div>
+                  {selected && <Check className="size-4 shrink-0" aria-hidden />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </ModalSheet>
+
+      <MergeCategoriesModal
+        open={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        categories={allCategories}
+        initialSourceId={mergeSourceId}
+        categoryBudgetMap={categoryBudgetMap}
+        inactiveCategoryIds={inactiveCategoryIds}
+      />
+
       <ConfirmSheet
         open={pendingDelete !== null}
         onClose={() => setPendingDelete(null)}
         onConfirm={() => {
           if (!pendingDelete) return;
-          delMut.mutate(pendingDelete.id, { onSettled: () => setPendingDelete(null) });
+          delMut.mutate(pendingDelete, { onSettled: () => setPendingDelete(null) });
         }}
-        title={`Delete category “${pendingDelete?.name ?? ""}”?`}
-        description="Transactions assigned to this category will become uncategorized. No transactions will be deleted."
+        title={`Delete unused category “${pendingDelete?.name ?? ""}”?`}
+        description="This category has no transactions and will be permanently removed."
         confirmLabel="Delete category"
         loading={delMut.isPending}
       />
-    </div>
-  );
-}
-
-function TotalsInline({
-  spent,
-  earned,
-  labelPrefix = "",
-  primaryCode,
-  primaryDecimals,
-  ratesToPrimary,
-}: {
-  spent: Category["spent"];
-  earned: Category["earned"];
-  labelPrefix?: string;
-  primaryCode: string;
-  primaryDecimals: number;
-  ratesToPrimary?: CurrencyRateMap;
-}) {
-  if ((!spent || spent.length === 0) && (!earned || earned.length === 0)) return null;
-
-  const spentNeedsFx = Boolean(
-    spent &&
-      spent.length > 0 &&
-      (spent.length > 1 || spent.some((s) => s.currency_code?.toUpperCase() !== primaryCode.toUpperCase())),
-  );
-  const spentTotalPrimary = spentNeedsFx && spent
-    ? sumSpentEntriesInCurrency(spent, primaryCode, null, ratesToPrimary, primaryCode)
-    : null;
-
-  const earnedNeedsFx = Boolean(
-    earned &&
-      earned.length > 0 &&
-      (earned.length > 1 || earned.some((e) => e.currency_code?.toUpperCase() !== primaryCode.toUpperCase())),
-  );
-  const earnedTotalPrimary = earnedNeedsFx && earned
-    ? sumSpentEntriesInCurrency(earned, primaryCode, null, ratesToPrimary, primaryCode)
-    : null;
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
-      {spentTotalPrimary !== null && (
-        <span className="font-semibold text-fg">
-          {labelPrefix}Spent: ≈{" "}
-          <Money amount={spentTotalPrimary.toString()} code={primaryCode} decimals={primaryDecimals} />
-        </span>
-      )}
-      {spent?.map((s) => (
-        <span key={`s-${s.currency_code}`}>
-          {spentTotalPrimary !== null ? "" : `${labelPrefix}Spent: `}
-          <Money amount={Math.abs(Number(s.sum))} code={s.currency_code} decimals={s.currency_decimal_places} />
-        </span>
-      ))}
-      {earnedTotalPrimary !== null && (
-        <span className="font-semibold text-success">
-          {labelPrefix}Earned: ≈{" "}
-          <Money amount={earnedTotalPrimary.toString()} code={primaryCode} decimals={primaryDecimals} />
-        </span>
-      )}
-      {earned?.map((e) => (
-        <span key={`e-${e.currency_code}`} className="text-success">
-          {earnedTotalPrimary !== null ? "" : `${labelPrefix}Earned: `}
-          <Money amount={Math.abs(Number(e.sum))} code={e.currency_code} decimals={e.currency_decimal_places} />
-        </span>
-      ))}
     </div>
   );
 }

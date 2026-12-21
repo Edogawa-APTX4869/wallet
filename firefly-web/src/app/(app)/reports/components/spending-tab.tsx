@@ -532,7 +532,7 @@ export function SpendingTab({
                         )}
                         <span>{kindLabel}</span>
                       </Badge>
-                      <span className="truncate text-xs font-semibold text-fg group-hover:text-primary transition-colors">
+                      <span className="min-w-0 max-w-full truncate text-xs font-semibold text-fg group-hover:text-primary transition-colors">
                         {item.title}
                       </span>
                     </div>
@@ -572,13 +572,13 @@ export function SpendingTab({
       {/* Top Section: Category Donut Chart & Spending Summary */}
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-          <div>
+          <div className="min-w-0">
             <CardTitle>Spending by Category</CardTitle>
             <p className="text-xs text-muted">
               Where your money went over {periodDays} day{periodDays === 1 ? "" : "s"} ({startDate} – {endDate}).
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end">
             {/* Hierarchy Toggle (Main Categories vs Sub-categories) */}
             <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5 text-xs">
               <button
@@ -586,7 +586,7 @@ export function SpendingTab({
                 data-compact-control="true"
                 onClick={() => setHierarchyMode("sub")}
                 className={cn(
-                  "rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  "whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
                   hierarchyMode === "sub" ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
                 )}
               >
@@ -597,7 +597,7 @@ export function SpendingTab({
                 data-compact-control="true"
                 onClick={() => setHierarchyMode("parent")}
                 className={cn(
-                  "rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  "whitespace-nowrap rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
                   hierarchyMode === "parent" ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
                 )}
               >
@@ -605,8 +605,8 @@ export function SpendingTab({
               </button>
             </div>
 
-            <div className="text-right">
-              <div className="flex items-center justify-end gap-1.5">
+            <div className="flex w-full items-center justify-between gap-2 sm:block sm:w-auto sm:text-right">
+              <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
                 <span className="text-xs text-muted">Total Spent</span>
                 {totalDeltaPct !== null && (
                   <Badge
@@ -618,7 +618,7 @@ export function SpendingTab({
                   </Badge>
                 )}
               </div>
-              <span className="font-mono text-lg font-bold text-danger">
+              <span className="font-mono text-base font-bold text-danger sm:text-lg">
                 -{formatMoney(spendingData.totalSpend.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
               </span>
             </div>
@@ -662,16 +662,18 @@ export function SpendingTab({
                   </PieChart>
                 </ResponsiveContainer>
 
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none text-center">
-                  <span className="text-[11px] font-medium text-muted uppercase tracking-wider">
-                    Total
-                  </span>
-                  <span className="font-mono text-base font-bold text-fg">
-                    {formatMoney(spendingData.totalSpend.toFixed(0), primaryCode, 0)}
-                  </span>
-                  <span className="text-[10px] text-muted">
-                    ~{formatMoney(spendingData.dailyAverage.toFixed(0), primaryCode, 0)}/d
-                  </span>
+                <div className="pointer-events-none absolute inset-0 flex select-none flex-col items-center justify-center text-center">
+                  <div className="flex max-w-[132px] flex-col items-center px-3">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-muted">
+                      Total
+                    </span>
+                    <span className="max-w-full truncate font-mono text-sm font-bold text-fg sm:text-base">
+                      {formatMoney(spendingData.totalSpend.toFixed(0), primaryCode, 0)}
+                    </span>
+                    <span className="max-w-full truncate text-[10px] text-muted">
+                      ~{formatMoney(spendingData.dailyAverage.toFixed(0), primaryCode, 0)}/d
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
@@ -928,11 +930,11 @@ export function SpendingTab({
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex items-center justify-between rounded-xl border border-primary/30 bg-primary-soft/20 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft/20 px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Repeat className="size-4 shrink-0 text-primary" aria-hidden />
                 <div className="min-w-0">
-                  <span className="block text-xs font-semibold text-fg">Committed (Bills &amp; Recurring)</span>
+                  <span className="block truncate text-xs font-semibold text-fg">Committed (Bills &amp; Recurring)</span>
                   <span className="block text-[11px] text-muted">
                     {fixedVsDiscretionary.fixedCount} tx · {fixedVsDiscretionary.fixedPct}% of spend
                   </span>
@@ -943,11 +945,11 @@ export function SpendingTab({
               </span>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Sparkles className="size-4 shrink-0 text-amber-500" aria-hidden />
                 <div className="min-w-0">
-                  <span className="block text-xs font-semibold text-fg">Flexible / Discretionary</span>
+                  <span className="block truncate text-xs font-semibold text-fg">Flexible / Discretionary</span>
                   <span className="block text-[11px] text-muted">
                     {fixedVsDiscretionary.discretionaryCount} tx · {fixedVsDiscretionary.discretionaryPct}% of spend
                   </span>
@@ -996,9 +998,9 @@ export function SpendingTab({
               <Link
                 key={cat.name}
                 href={categoryTxHref(cat.filterName, startDate, endDate)}
-                className="interactive-row flex items-center justify-between py-3 px-2 rounded-xl transition-all duration-150 hover:bg-surface-2 active:scale-[0.98] group"
+                className="interactive-row flex items-center justify-between gap-2 py-3 px-2 rounded-xl transition-all duration-150 hover:bg-surface-2 active:scale-[0.98] group"
               >
-                <div className="flex items-center gap-3 min-w-0 pr-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                   <ResourceIconBadge
                     entityType="category"
                     entityId={cat.name}
@@ -1007,8 +1009,8 @@ export function SpendingTab({
                     size="sm"
                     editable={false}
                   />
-                  <div className="min-w-0 truncate">
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-sm font-semibold text-fg group-hover:text-primary transition-colors">
                         {cat.name}
                       </span>
@@ -1025,7 +1027,7 @@ export function SpendingTab({
                         </Badge>
                       )}
                     </div>
-                    <span className="block truncate text-[11px] text-muted">
+                    <span className="mt-0.5 block truncate text-[11px] text-muted">
                       Daily average: {formatMoney(cat.dailyAvg.toFixed(primaryDecimals), primaryCode, primaryDecimals)}/day
                       {cat.priorAmount.gt(0) &&
                         ` · Prior: ${formatMoney(cat.priorAmount.toFixed(primaryDecimals), primaryCode, primaryDecimals)}`}

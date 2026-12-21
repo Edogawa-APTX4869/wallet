@@ -37,6 +37,7 @@ export interface DashboardPreferences {
   selectedAccountIds: string[]; // empty = all active asset/liability accounts included
   cards: DashboardCardConfig[];
   categoryOrder?: string[];
+  inactiveCategoryIds?: string[];
   categoryBudgetMap?: Record<string, string>;
   billBudgetMap?: Record<string, string>;
   liabilityCategories?: {

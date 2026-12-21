@@ -534,7 +534,7 @@ export function OutlookTab({
                 data-compact-control="true"
                 onClick={() => setProjectionMode("scheduled")}
                 className={cn(
-                  "rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  "whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition cursor-pointer sm:py-1",
                   projectionMode === "scheduled"
                     ? "bg-surface text-fg shadow-2xs"
                     : "text-muted hover:text-fg",
@@ -547,13 +547,13 @@ export function OutlookTab({
                 data-compact-control="true"
                 onClick={() => setProjectionMode("realistic")}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  "inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition cursor-pointer sm:py-1",
                   projectionMode === "realistic"
                     ? "bg-surface text-fg shadow-2xs"
                     : "text-muted hover:text-fg",
                 )}
               >
-                <Sparkles className="size-3 text-primary" aria-hidden />
+                <Sparkles className="size-3 shrink-0 text-primary" aria-hidden />
                 <span>Realistic (+ burn)</span>
               </button>
             </div>
@@ -567,7 +567,7 @@ export function OutlookTab({
                     data-compact-control="true"
                     onClick={() => setBaselineWindow(w)}
                     className={cn(
-                      "rounded-lg px-2 py-1 font-medium transition cursor-pointer",
+                      "whitespace-nowrap rounded-lg px-2 py-1.5 font-medium transition cursor-pointer sm:py-1",
                       baselineWindow === w
                         ? "bg-surface text-fg shadow-2xs"
                         : "text-muted hover:text-fg",
@@ -616,7 +616,7 @@ export function OutlookTab({
               <span>Includes only explicit bills &amp; recurring schedules (excludes day-to-day flexible spending).</span>
             )}
             {projection.overdueTotal.gt(0) && (
-              <Badge tone="danger" className="text-[10px]">
+              <Badge tone="danger" className="max-w-full flex-wrap whitespace-normal rounded-xl py-1 leading-snug text-[10px]">
                 Includes{" "}
                 {formatMoney(
                   projection.overdueTotal.toFixed(primaryDecimals),
@@ -924,7 +924,7 @@ export function OutlookTab({
               value={draftTitle}
               onChange={(e) => setDraftTitle(e.target.value)}
               required
-              className="sm:col-span-4 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-base sm:text-xs text-fg"
+              className="w-full min-w-0 sm:col-span-4 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-base sm:text-xs text-fg"
             />
             <input
               type="number"
@@ -934,7 +934,7 @@ export function OutlookTab({
               value={draftAmount}
               onChange={(e) => setDraftAmount(e.target.value)}
               required
-              className="sm:col-span-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-base sm:text-xs text-fg"
+              className="w-full min-w-0 sm:col-span-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-base sm:text-xs text-fg"
             />
             <input
               type="date"
@@ -942,9 +942,9 @@ export function OutlookTab({
               min={today}
               max={todayPlusHorizon}
               onChange={(e) => setDraftDate(e.target.value)}
-              className="sm:col-span-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-base sm:text-xs text-fg"
+              className="w-full min-w-0 sm:col-span-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-base sm:text-xs text-fg"
             />
-            <Button type="submit" size="sm" className="sm:col-span-2">
+            <Button type="submit" size="sm" className="w-full sm:w-auto sm:col-span-2">
               Simulate
             </Button>
           </form>
@@ -957,24 +957,24 @@ export function OutlookTab({
               <span
                 key={h.id}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
+                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
                   h.kind === "income"
                     ? "border-success/40 bg-success-soft/30 text-success"
                     : "border-primary/40 bg-primary-soft/30 text-primary",
                 )}
               >
-                <span>What-if: {h.title}</span>
-                <span className="font-mono font-bold">
+                <span className="min-w-0 truncate">What-if: {h.title}</span>
+                <span className="shrink-0 font-mono font-bold">
                   {h.kind === "income" ? "+" : "-"}
                   {formatMoney(h.amount.toString(), primaryCode, primaryDecimals)}
                 </span>
-                <span className="text-[10px] opacity-80">({h.date.slice(5)})</span>
+                <span className="shrink-0 text-[10px] opacity-80">({h.date.slice(5)})</span>
                 <button
                   type="button"
                   data-compact-control="true"
                   onClick={() => setHypotheticals((prev) => prev.filter((x) => x.id !== h.id))}
                   aria-label={`Remove ${h.title}`}
-                  className="ml-0.5 rounded-full p-0.5 hover:bg-surface/60 cursor-pointer"
+                  className="ml-0.5 shrink-0 rounded-full p-0.5 hover:bg-surface/60 cursor-pointer"
                 >
                   <X className="size-3" />
                 </button>
@@ -995,11 +995,11 @@ export function OutlookTab({
                 <div
                   key={ob.id}
                   className={cn(
-                    "flex items-center justify-between gap-2 py-2.5 px-2 transition-colors hover:bg-surface-2 rounded-xl",
+                    "flex flex-col gap-1.5 py-2.5 px-2 transition-colors hover:bg-surface-2 rounded-xl sm:flex-row sm:items-center sm:justify-between sm:gap-2",
                     isExcluded && "opacity-50",
                   )}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <input
                       type="checkbox"
                       checked={!isExcluded}
@@ -1014,15 +1014,30 @@ export function OutlookTab({
                         <Repeat className="size-4 text-primary" />
                       )}
                     </div>
-                    <div className="min-w-0 truncate">
-                      <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
                         <span
                           className={cn(
-                            "text-xs font-semibold text-fg truncate",
+                            "min-w-0 flex-1 truncate text-xs font-semibold text-fg",
                             isExcluded && "line-through",
                           )}
                         >
                           {ob.title}
+                        </span>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-xs font-bold sm:hidden",
+                            ob.kind === "income" ? "text-success" : "text-danger",
+                            isExcluded && "line-through",
+                          )}
+                        >
+                          {ob.kind === "income" ? "+" : "-"}
+                          {formatMoney(ob.amount.toFixed(primaryDecimals), primaryCode, primaryDecimals)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-muted">
+                          Due: {ob.dueDate} · {ob.type === "bill" ? "Bill" : "Recurrence"}
                         </span>
                         {ob.isOverdue && (
                           <Badge tone="danger" className="text-[10px] shrink-0">
@@ -1030,17 +1045,14 @@ export function OutlookTab({
                           </Badge>
                         )}
                       </div>
-                      <span className="text-[11px] text-muted">
-                        Due: {ob.dueDate} · {ob.type === "bill" ? "Bill" : "Recurrence"}
-                      </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 pl-[66px] sm:shrink-0 sm:pl-0">
                     {ob.payHref && (
                       <Link
                         href={ob.payHref}
-                        className="inline-flex items-center gap-1 rounded-lg bg-primary-soft px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 transition"
+                        className="inline-flex items-center gap-1 rounded-lg bg-primary-soft px-2.5 py-1.5 text-[11px] font-semibold text-primary hover:bg-primary/20 transition sm:px-2 sm:py-1"
                       >
                         <span>Pay now</span>
                         <ExternalLink className="size-2.5" aria-hidden />
@@ -1048,7 +1060,7 @@ export function OutlookTab({
                     )}
                     <span
                       className={cn(
-                        "font-mono text-xs font-bold",
+                        "hidden font-mono text-xs font-bold sm:inline",
                         ob.kind === "income" ? "text-success" : "text-danger",
                         isExcluded && "line-through",
                       )}

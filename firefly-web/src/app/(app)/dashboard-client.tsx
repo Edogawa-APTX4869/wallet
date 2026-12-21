@@ -1444,9 +1444,9 @@ export function DashboardClient() {
             {dueSoonBills.slice(0, 3).map((b) => (
               <div
                 key={`bill-${b.id}`}
-                className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 py-1"
+                className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 py-1"
               >
-                <span className="font-semibold text-fg">{b.name}</span>
+                <span className="min-w-0 truncate font-semibold text-fg">{b.name}</span>
                 <span className={b.daysUntilDue < 0 ? "font-medium text-danger" : "text-muted"}>
                   {b.daysUntilDue < 0
                     ? `Overdue ${Math.abs(b.daysUntilDue)}d`
@@ -1476,14 +1476,14 @@ export function DashboardClient() {
                 key={`bud-alert-${a.id}`}
                 href={budgetHref(a.id)}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 font-medium transition hover:underline",
+                  "inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-xl border px-2.5 py-1 font-medium transition hover:underline",
                   a.severity === "over"
                     ? "border-danger/35 bg-danger-soft/60 text-danger"
                     : "border-warning/35 bg-surface text-warning",
                 )}
               >
-                <span className="font-semibold">{a.name}</span>
-                <span className="font-mono">
+                <span className="min-w-0 truncate font-semibold">{a.name}</span>
+                <span className="shrink-0 font-mono">
                   {a.severity === "pace"
                     ? `${a.pct}% · pacing${a.daysUntilExhausted !== null && a.daysUntilExhausted !== undefined ? ` (~${a.daysUntilExhausted}d)` : ""}`
                     : `${a.pct}%`}
@@ -1757,7 +1757,7 @@ export function DashboardClient() {
           />
 
           {/* Compact "Add more cards / Customize Dashboard" toolbar (Sleek, zero bulk) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1 pb-2 text-xs text-muted">
+          <div className="flex flex-col items-start gap-1.5 px-1 pt-1 pb-2 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
             <span>
               Showing <strong className="text-fg">{cards.filter((c) => c.visible).length}</strong> of{" "}
               <strong>{CARD_CATALOG.length}</strong> available cards
@@ -2044,7 +2044,7 @@ export function DashboardClient() {
       >
         {previewCardKey && (
           <div className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface-2/40 px-3 py-2 text-xs">
+            <div className="flex flex-col gap-1 rounded-xl border border-border/80 bg-surface-2/40 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-2">
               <span className="text-muted">
                 Group: <strong className="text-fg">{CARD_GROUP_LABELS[CATALOG_BY_KEY.get(previewCardKey)?.group ?? "overview"]}</strong>
               </span>

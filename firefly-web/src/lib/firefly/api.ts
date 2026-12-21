@@ -637,6 +637,23 @@ export const api = {
   deleteAvailableBudget: (id: string) => ff.del(`available-budgets/${encodeURIComponent(id)}`),
 
   categories: (start?: string, end?: string) => getAll<Category>("categories", { start, end }),
+  categoryTransactions: (id: string, page = 1, params: Params = {}) =>
+    ff.get<ListResponse<TransactionGroup>>(`categories/${encodeURIComponent(id)}/transactions`, { page, limit: 50, ...params }),
+  /** Every page of a category's transactions; `complete` is false if the page cap was hit. */
+  allCategoryTransactions: async (id: string, maxPages = 40) => {
+    const groups: Resource<TransactionGroup>[] = [];
+    let complete = false;
+    for (let page = 1; page <= maxPages; page++) {
+      const r = await ff.get<ListResponse<TransactionGroup>>(`categories/${encodeURIComponent(id)}/transactions`, { page, limit: 50 });
+      groups.push(...(r.data ?? []));
+      const totalPages = r.meta?.pagination?.total_pages ?? 1;
+      if (page >= totalPages) {
+        complete = true;
+        break;
+      }
+    }
+    return { groups, complete };
+  },
   createCategory: (name: string) => ff.post<SingleResponse<Category>>("categories", { name }),
   updateCategory: (id: string, name: string) => ff.put<SingleResponse<Category>>(`categories/${id}`, { name }),
   deleteCategory: (id: string) => ff.del(`categories/${id}`),

@@ -5,6 +5,10 @@ import {
   saveLocalCategoryBudgetMap,
 } from "@/lib/category-budget-links";
 import {
+  sanitizeInactiveCategoryIds,
+  saveLocalInactiveCategoryIds,
+} from "@/lib/category-status";
+import {
   loadLocalLiabilityCategoryPrefs,
   saveLocalLiabilityCategoryPrefs,
   type LiabilityCategoryPrefs,
@@ -98,6 +102,9 @@ export function collectLocalCompanionBackup(params: {
         ...(Array.isArray(params.dashboardPrefs.categoryOrder)
           ? { categoryOrder: params.dashboardPrefs.categoryOrder.map(String) }
           : {}),
+        ...(Array.isArray(params.dashboardPrefs.inactiveCategoryIds)
+          ? { inactiveCategoryIds: sanitizeInactiveCategoryIds(params.dashboardPrefs.inactiveCategoryIds) }
+          : {}),
         ...(params.dashboardPrefs.categoryBudgetMap
           ? { categoryBudgetMap: sanitizeCategoryBudgetMap(params.dashboardPrefs.categoryBudgetMap) }
           : {}),
@@ -179,6 +186,9 @@ export function parseAndValidateCompanionBackup(jsonText: string): {
           cards: sanitizeCards(rawDash.cards),
           ...(Array.isArray(rawDash.categoryOrder)
             ? { categoryOrder: rawDash.categoryOrder.map(String) }
+            : {}),
+          ...(Array.isArray(rawDash.inactiveCategoryIds)
+            ? { inactiveCategoryIds: sanitizeInactiveCategoryIds(rawDash.inactiveCategoryIds) }
             : {}),
           ...(rawDash.categoryBudgetMap && typeof rawDash.categoryBudgetMap === "object"
             ? { categoryBudgetMap: sanitizeCategoryBudgetMap(rawDash.categoryBudgetMap as Record<string, string>) }
@@ -269,6 +279,9 @@ export function applyLocalCompanionBackup(payload: CompanionBackupPayload): void
   }
   if (payload.categoryBudgetMap) {
     saveLocalCategoryBudgetMap(payload.categoryBudgetMap);
+  }
+  if (Array.isArray(payload.dashboardPrefs?.inactiveCategoryIds)) {
+    saveLocalInactiveCategoryIds(payload.dashboardPrefs.inactiveCategoryIds);
   }
   if (payload.liabilityCategories) {
     saveLocalLiabilityCategoryPrefs(payload.liabilityCategories);

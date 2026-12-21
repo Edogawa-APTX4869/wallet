@@ -626,45 +626,84 @@ export function BudgetsClient() {
   const rebalancePlan = useMemo(() => computeBudgetRebalancePlan(rows), [rows]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3 sm:gap-5">
       <PageHeader
         title="Budgets"
         subtitle={`${range.start} → ${range.end}`}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {rebalancePlan.transfers.length > 0 && (
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="flex w-full items-center gap-1 sm:order-last sm:w-auto">
+              <Button
+                variant="secondary"
+                size="icon"
+                data-compact-control="true"
+                className="size-9 shrink-0"
+                onClick={() => setMonthOffset((m) => m - 1)}
+                aria-label="Previous month"
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-compact-control="true"
+                className="h-9 flex-1 sm:min-w-[84px] sm:flex-none"
+                onClick={() => setMonthOffset(0)}
+              >
+                {range.label}
+              </Button>
+              <Button
+                variant="secondary"
+                size="icon"
+                data-compact-control="true"
+                className="size-9 shrink-0"
+                onClick={() => setMonthOffset((m) => m + 1)}
+                aria-label="Next month"
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+            <div
+              className={cn(
+                "grid w-full gap-1.5 sm:flex sm:w-auto sm:items-center",
+                rebalancePlan.transfers.length > 0 ? "grid-cols-3" : "grid-cols-2",
+              )}
+            >
+              {rebalancePlan.transfers.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-compact-control="true"
+                  className="h-9 min-w-0 justify-center px-2 sm:px-3"
+                  onClick={() => setRebalanceOpen(true)}
+                  title="Automatically rebalance overspent budgets from under-spent ones"
+                >
+                  <Sparkles className="size-3.5 shrink-0 text-primary sm:size-4" aria-hidden />
+                  <span className="truncate sm:hidden">Rebalance</span>
+                  <span className="hidden sm:inline">Smart Rebalance</span>
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
                 data-compact-control="true"
-                onClick={() => setRebalanceOpen(true)}
-                title="Automatically rebalance overspent budgets from under-spent ones"
+                className="h-9 min-w-0 justify-center px-2 sm:px-3"
+                disabled={rows.length < 2}
+                onClick={() => setTransferState({ open: true, sourceId: null, destId: null })}
+                title="Move budget limit between two budgets"
               >
-                <Sparkles className="size-4 text-primary" aria-hidden /> Smart Rebalance
+                <ArrowLeftRight className="size-3.5 shrink-0 sm:size-4" aria-hidden />
+                <span className="truncate">Transfer</span>
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="secondary"
-              data-compact-control="true"
-              disabled={rows.length < 2}
-              onClick={() => setTransferState({ open: true, sourceId: null, destId: null })}
-              title="Move budget limit between two budgets"
-            >
-              <ArrowLeftRight className="size-4" aria-hidden /> Transfer
-            </Button>
-            <Button size="sm" data-compact-control="true" onClick={() => openCreateModal(newName.trim())}>
-              <Plus className="size-4" aria-hidden /> New budget
-            </Button>
-            <div className="flex items-center gap-1">
-              <Button variant="secondary" size="icon" data-compact-control="true" onClick={() => setMonthOffset((m) => m - 1)} aria-label="Previous month">
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button variant="secondary" size="sm" data-compact-control="true" onClick={() => setMonthOffset(0)}>
-                {range.label}
-              </Button>
-              <Button variant="secondary" size="icon" data-compact-control="true" onClick={() => setMonthOffset((m) => m + 1)} aria-label="Next month">
-                <ChevronRight className="size-4" />
+              <Button
+                size="sm"
+                data-compact-control="true"
+                className="h-9 min-w-0 justify-center px-2 sm:px-3"
+                onClick={() => openCreateModal(newName.trim())}
+              >
+                <Plus className="size-3.5 shrink-0 sm:size-4" aria-hidden />
+                <span className="truncate sm:hidden">New</span>
+                <span className="hidden sm:inline">New budget</span>
               </Button>
             </div>
           </div>
@@ -680,7 +719,7 @@ export function BudgetsClient() {
             }}
             className="flex flex-wrap items-end gap-3"
           >
-            <Field label="Quick add budget" className="min-w-56 flex-1">
+            <Field label="Quick add budget" className="min-w-0 flex-1 basis-52">
               {(id) => (
                 <Input
                   id={id}
@@ -691,7 +730,7 @@ export function BudgetsClient() {
                 />
               )}
             </Field>
-            <Button type="submit" loading={createMut.isPending}>
+            <Button type="submit" loading={createMut.isPending} className="w-full sm:w-auto">
               <Plus className="size-4" aria-hidden /> Add budget
             </Button>
           </form>
@@ -702,19 +741,24 @@ export function BudgetsClient() {
 
       {/* Period Summary & Available Budget Pool Bar */}
       {!budgetsQ.isLoading && (
-        <div className="grid gap-3 rounded-xl border border-border bg-surface p-3.5 shadow-2xs sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted">Available pool ({range.label})</span>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-xl border border-border bg-surface p-3 shadow-2xs sm:gap-4 sm:p-3.5 lg:grid-cols-4">
+          <div className={cn("flex min-w-0 flex-col gap-1", editingAvail && "col-span-2 lg:col-span-1")}>
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="truncate text-[11px] font-medium text-muted sm:text-xs">
+                Available pool
+                <span className="hidden sm:inline"> ({range.label})</span>
+              </span>
               <button
                 type="button"
+                data-compact-control="true"
                 onClick={() => {
                   setEditingAvail((v) => !v);
                   setAvailAmount(summary.availablePool ? summary.availablePool.toString() : "");
                 }}
-                className="text-xs font-semibold text-primary hover:underline"
+                className="shrink-0 text-[11px] font-semibold text-primary hover:underline sm:text-xs"
               >
-                {editingAvail ? "Cancel" : summary.availablePool ? "Edit pool" : "Set pool"}
+                {editingAvail ? "Cancel" : summary.availablePool ? "Edit" : "Set"}
+                <span className="hidden sm:inline"> pool</span>
               </button>
             </div>
             {editingAvail ? (
@@ -730,10 +774,10 @@ export function BudgetsClient() {
                   value={availAmount}
                   onChange={(e) => setAvailAmount(e.target.value)}
                   placeholder={`Pool in ${summary.code}`}
-                  className="h-9 sm:h-8 text-base md:text-xs"
+                  className="h-9 min-w-0 flex-1 text-base sm:h-8 md:text-xs"
                   autoFocus
                 />
-                <Button type="submit" size="sm" loading={availMut.isPending} className="h-8 px-2.5 text-xs">
+                <Button type="submit" size="sm" data-compact-control="true" loading={availMut.isPending} className="h-9 shrink-0 px-2.5 text-xs sm:h-8">
                   Save
                 </Button>
                 {availEntry && (
@@ -741,7 +785,8 @@ export function BudgetsClient() {
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="h-8 w-8 text-danger"
+                    data-compact-control="true"
+                    className="size-9 shrink-0 text-danger sm:size-8"
                     title="Clear available pool"
                     aria-label="Clear available pool"
                     onClick={() => availMut.mutate("0")}
@@ -751,26 +796,24 @@ export function BudgetsClient() {
                 )}
               </form>
             ) : (
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-fg">
-                  {summary.availablePool ? (
-                    <Money
-                      amount={summary.availablePool.toString()}
-                      code={summary.code}
-                      decimals={summary.decimals}
-                    />
-                  ) : (
-                    <span className="text-sm font-normal text-muted">Not set</span>
-                  )}
-                </span>
-              </div>
+              <span className="truncate text-[15px] font-bold text-fg tabular-nums sm:text-base">
+                {summary.availablePool ? (
+                  <Money
+                    amount={summary.availablePool.toString()}
+                    code={summary.code}
+                    decimals={summary.decimals}
+                  />
+                ) : (
+                  <span className="text-sm font-normal text-muted">Not set</span>
+                )}
+              </span>
             )}
           </div>
 
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted">Total budgeted</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-base font-bold text-fg">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="truncate text-[11px] font-medium text-muted sm:text-xs">Total budgeted</span>
+            <div className="flex flex-col items-start gap-1">
+              <span className="truncate text-[15px] font-bold text-fg tabular-nums sm:text-base">
                 <Money
                   amount={summary.totalBudgeted.toString()}
                   code={summary.code}
@@ -778,21 +821,23 @@ export function BudgetsClient() {
                 />
               </span>
               {summary.unallocated !== null && (
-                <Badge tone={summary.unallocated.lt(0) ? "danger" : "neutral"} className="text-[11px]">
-                  {summary.unallocated.gte(0) ? "Left to budget: " : "Over-allocated: "}
-                  <Money
-                    amount={summary.unallocated.abs().toString()}
-                    code={summary.code}
-                    decimals={summary.decimals}
-                  />
+                <Badge tone={summary.unallocated.lt(0) ? "danger" : "neutral"} className="max-w-full text-[10px] sm:text-[11px]">
+                  <span className="truncate">
+                    {summary.unallocated.gte(0) ? "Left: " : "Over: "}
+                    <Money
+                      amount={summary.unallocated.abs().toString()}
+                      code={summary.code}
+                      decimals={summary.decimals}
+                    />
+                  </span>
                 </Badge>
               )}
             </div>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted">Total spent</span>
-            <span className="text-base font-bold text-fg">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="truncate text-[11px] font-medium text-muted sm:text-xs">Total spent</span>
+            <span className="truncate text-[15px] font-bold text-fg tabular-nums sm:text-base">
               <Money
                 amount={summary.totalSpent.toString()}
                 code={summary.code}
@@ -801,12 +846,15 @@ export function BudgetsClient() {
             </span>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted">Remaining across budgets</span>
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="truncate text-[11px] font-medium text-muted sm:text-xs">
+              Remaining
+              <span className="hidden sm:inline"> across budgets</span>
+            </span>
+            <div className="flex flex-col items-start gap-1">
               <span
                 className={cn(
-                  "text-base font-bold",
+                  "truncate text-[15px] font-bold tabular-nums sm:text-base",
                   summary.totalRemaining.lt(0) ? "text-danger" : "text-success",
                 )}
               >
@@ -828,7 +876,7 @@ export function BudgetsClient() {
                       destId: summary.overspentRow!.id,
                     })
                   }
-                  className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning hover:bg-warning/20 transition"
+                  className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning transition hover:bg-warning/20 sm:text-[11px]"
                 >
                   Cover overspent
                 </button>
@@ -840,32 +888,46 @@ export function BudgetsClient() {
 
       {/* Unbudgeted Spending Alert & 1-Tap Linked Category Backfill */}
       {!budgetTxQ.isLoading && unbudgetedAnalysis.totalUnbudgeted.gt(0) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <CircleSlash className="size-4 shrink-0 text-warning" aria-hidden />
-            <span className="font-semibold text-fg">
-              Unbudgeted spend ({range.label}):{" "}
-              <Money
-                amount={unbudgetedAnalysis.totalUnbudgeted.toString()}
-                code={summary.code}
-                decimals={summary.decimals}
-              />
-            </span>
-            <span className="text-muted">
-              ({unbudgetedAnalysis.splitCount} expense{unbudgetedAnalysis.splitCount === 1 ? "" : "s"})
-            </span>
-            {unbudgetedAnalysis.topCategories.slice(0, 3).map((tc) => (
-              <Badge key={tc.category} tone="neutral" className="text-[10px]">
-                {tc.category.replace(/\s*:\s*/g, " › ")}:{" "}
-                <Money amount={tc.amount.toString()} code={summary.code} decimals={summary.decimals} />
-              </Badge>
-            ))}
+        <div className="flex flex-col gap-2.5 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-3.5 sm:py-2.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex items-start gap-2 sm:items-center">
+              <CircleSlash className="mt-0.5 size-4 shrink-0 text-warning sm:mt-0" aria-hidden />
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span className="font-semibold text-fg">
+                  Unbudgeted spend ({range.label}):{" "}
+                  <span className="tabular-nums">
+                    <Money
+                      amount={unbudgetedAnalysis.totalUnbudgeted.toString()}
+                      code={summary.code}
+                      decimals={summary.decimals}
+                    />
+                  </span>
+                </span>
+                <span className="text-muted">
+                  ({unbudgetedAnalysis.splitCount} expense{unbudgetedAnalysis.splitCount === 1 ? "" : "s"})
+                </span>
+              </div>
+            </div>
+            {unbudgetedAnalysis.topCategories.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pl-6 sm:pl-0">
+                {unbudgetedAnalysis.topCategories.slice(0, 3).map((tc) => (
+                  <Badge key={tc.category} tone="neutral" className="max-w-full whitespace-nowrap text-[10px] tabular-nums">
+                    <span className="truncate">
+                      {tc.category.replace(/\s*:\s*/g, " › ")}:{" "}
+                      <Money amount={tc.amount.toString()} code={summary.code} decimals={summary.decimals} />
+                    </span>
+                  </Badge>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-warning/25 pt-2 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
             {unbudgetedAnalysis.autoAssignableGroups.length > 0 && (
               <Button
                 size="sm"
                 variant="secondary"
+                data-compact-control="true"
+                className="h-8 text-xs"
                 loading={autoAssignMut.isPending}
                 onClick={() => autoAssignMut.mutate()}
               >
@@ -875,7 +937,7 @@ export function BudgetsClient() {
             )}
             <Link
               href={`/transactions?type=withdrawal&budget=__none__&dateAfter=${encodeURIComponent(range.start)}&dateBefore=${encodeURIComponent(range.end)}`}
-              className="font-semibold text-primary hover:underline"
+              className="whitespace-nowrap font-semibold text-primary hover:underline"
             >
               Review unbudgeted →
             </Link>
@@ -885,8 +947,8 @@ export function BudgetsClient() {
 
       {/* Quick Seed Missing Limits & Filter / Sort Bar */}
       {!budgetsQ.isLoading && rows.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible sm:pb-0">
             {(
               [
                 { key: "active", label: `Active (${filterCounts.active})` },
@@ -901,7 +963,7 @@ export function BudgetsClient() {
                 data-compact-control="true"
                 onClick={() => setBudgetFilter(f.key)}
                 className={cn(
-                  "rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
+                  "shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer",
                   effectiveFilter === f.key
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-border bg-surface text-muted hover:text-fg",
@@ -912,12 +974,14 @@ export function BudgetsClient() {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {missingManualLimitRows.length > 0 && (
               <>
                 <Button
                   size="sm"
                   variant="secondary"
+                  data-compact-control="true"
+                  className="h-8 text-xs"
                   loading={seedLimitsMut.isPending && seedLimitsMut.variables === "prev_month"}
                   disabled={seedLimitsMut.isPending}
                   onClick={() => seedLimitsMut.mutate("prev_month")}
@@ -928,6 +992,8 @@ export function BudgetsClient() {
                 <Button
                   size="sm"
                   variant="secondary"
+                  data-compact-control="true"
+                  className="h-8 text-xs"
                   loading={seedLimitsMut.isPending && seedLimitsMut.variables === "avg_3m"}
                   disabled={seedLimitsMut.isPending}
                   onClick={() => seedLimitsMut.mutate("avg_3m")}
@@ -942,7 +1008,7 @@ export function BudgetsClient() {
               aria-label="Sort budgets"
               value={budgetSort}
               onChange={(e) => setBudgetSort(e.target.value as BudgetListSort)}
-              className="h-9 sm:h-8 w-auto min-w-[140px] text-base md:text-xs"
+              className="h-9 min-w-[140px] flex-1 text-base sm:h-8 sm:w-auto sm:flex-none md:text-xs"
             >
               <option value="urgency">Sort: Most urgent</option>
               <option value="overspent">Sort: Overspent first</option>
@@ -955,7 +1021,7 @@ export function BudgetsClient() {
       )}
 
       {!budgetsQ.isLoading && rows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted sm:gap-x-4 sm:text-xs">
           {BUDGET_LEGEND_ITEMS.map((item) => (
             <span key={item.tone} className="inline-flex items-center gap-1.5">
               <span className={cn("size-2.5 rounded-xs", item.swatchClass)} aria-hidden="true" />
@@ -967,13 +1033,13 @@ export function BudgetsClient() {
 
       {budgetsQ.isLoading ? (
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Skeleton className="h-24 rounded-2xl" />
-            <Skeleton className="h-24 rounded-2xl" />
-            <Skeleton className="h-24 rounded-2xl hidden sm:block" />
-            <Skeleton className="h-24 rounded-2xl hidden lg:block" />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Skeleton className="h-20 rounded-2xl" />
+            <Skeleton className="h-20 rounded-2xl" />
+            <Skeleton className="h-20 rounded-2xl" />
+            <Skeleton className="h-20 rounded-2xl" />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4">
             <Skeleton className="h-44 rounded-2xl" />
             <Skeleton className="h-44 rounded-2xl" />
             <Skeleton className="h-44 rounded-2xl hidden lg:block" />
@@ -997,7 +1063,7 @@ export function BudgetsClient() {
           Try switching the filter pill above back to <strong>Active</strong> or <strong>All</strong>.
         </EmptyState>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4">
           {visibleRows.map((r) => {
             const pct = r.limit.gt(0) ? r.spent.div(r.limit).mul(100).toNumber() : 0;
             const isOver = isBudgetRowOverspent(r);

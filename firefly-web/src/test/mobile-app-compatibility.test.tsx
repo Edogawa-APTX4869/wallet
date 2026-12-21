@@ -124,13 +124,14 @@ describe("Full-App Mobile Compatibility Guardrails", () => {
     expect(violations).toEqual([]);
   });
 
-  it("provides touch-friendly Move Up / Move Down reorder controls on Categories screen", () => {
+  it("provides touch-friendly drag-and-drop reorder handle on Categories screen", () => {
     const src = fs.readFileSync(
       path.join(ROOT, "app/(app)/categories/categories-client.tsx"),
       "utf8",
     );
-    expect(src).toContain("Move ${group.parent} up");
-    expect(src).toContain("Move ${group.parent} down");
+    expect(src).toContain("Drag to reorder ${group.parent}");
+    expect(src).toContain("onPointerDown=");
+    expect(src).toContain("touch-none");
   });
 
   it("keeps DirectPeriodControl bar fluid on narrow mobile viewports without fixed 180px minimum", () => {

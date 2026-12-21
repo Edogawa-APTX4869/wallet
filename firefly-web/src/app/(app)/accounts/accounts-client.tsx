@@ -284,38 +284,52 @@ export function AccountsClient() {
   }, [tab, displayAccounts, primary?.code, ratesQ.data]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3 sm:gap-5">
       <PageHeader
         title="Accounts"
         subtitle="Balances across all currencies with automatic conversion to your main currency"
         actions={
-          <div className="flex items-center gap-2">
-            <Button size="sm" data-compact-control="true" onClick={() => openCreateWithRole(tab)}>
-              <Plus className="size-4" aria-hidden /> New account
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+            <Button
+              size="sm"
+              data-compact-control="true"
+              className="h-9 min-h-0 w-full justify-center whitespace-nowrap sm:w-auto"
+              onClick={() => openCreateWithRole(tab)}
+            >
+              <Plus className="size-4 shrink-0" aria-hidden /> New account
             </Button>
-            <Link href="/new?type=transfer">
-              <Button size="sm" variant="secondary" data-compact-control="true">
-                <ArrowLeftRight className="size-4" aria-hidden /> New transfer
+            <Link href="/new?type=transfer" className="w-full sm:w-auto">
+              <Button
+                size="sm"
+                variant="secondary"
+                data-compact-control="true"
+                className="h-9 min-h-0 w-full justify-center whitespace-nowrap sm:w-auto"
+              >
+                <ArrowLeftRight className="size-4 shrink-0" aria-hidden /> New transfer
               </Button>
             </Link>
           </div>
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <AnimatedTabs
-          tabs={GROUPS}
-          activeTab={tab}
-          onChange={setTab}
-          ariaLabel="Account groups"
-        />
+      <div className="flex flex-col gap-2.5 sm:gap-3">
+        <div className="-mx-3.5 overflow-x-auto px-3.5 no-scrollbar sm:mx-0 sm:px-0">
+          <AnimatedTabs
+            tabs={GROUPS}
+            activeTab={tab}
+            onChange={setTab}
+            ariaLabel="Account groups"
+            className="w-max min-w-full flex-nowrap sm:w-auto sm:min-w-0"
+            tabClassName="h-10 min-h-0 whitespace-nowrap px-3 text-xs sm:h-11 sm:px-4 sm:text-sm"
+          />
+        </div>
 
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="-mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 no-scrollbar sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:gap-2">
             <div
               role="group"
               aria-label="Filter accounts by status"
-              className="flex items-center gap-0.5 rounded-xl border border-border bg-surface-2 p-0.5 text-xs"
+              className="flex shrink-0 items-center gap-0.5 rounded-xl border border-border bg-surface-2 p-0.5 text-xs"
             >
               {(
                 [
@@ -331,7 +345,7 @@ export function AccountsClient() {
                   aria-pressed={statusFilter === opt.key}
                   onClick={() => setStatusFilter(opt.key)}
                   className={cn(
-                    "inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition-colors",
+                    "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 font-semibold transition-colors",
                     statusFilter === opt.key ? "bg-surface text-fg shadow-2xs" : "text-muted hover:text-fg",
                   )}
                 >
@@ -347,7 +361,7 @@ export function AccountsClient() {
               aria-pressed={hideZeroBalance}
               onClick={() => setHideZeroBalance((v) => !v)}
               className={cn(
-                "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors",
                 hideZeroBalance
                   ? "border-primary bg-primary-soft text-primary"
                   : "border-border bg-surface text-muted hover:text-fg",
@@ -361,19 +375,19 @@ export function AccountsClient() {
                 type="button"
                 data-compact-control="true"
                 onClick={() => setMergeOpen(true)}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-muted transition-colors hover:text-fg"
+                className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-muted transition-colors hover:text-fg"
               >
                 <GitMerge className="size-3.5" aria-hidden /> Merge payees
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Select
               aria-label="Sort accounts"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as AccountSortMode)}
-              className="h-9 min-w-0 flex-1 text-base sm:w-auto sm:flex-none sm:min-w-[150px] md:text-xs"
+              className="h-9 w-full text-base sm:w-auto sm:min-w-[150px] md:text-xs"
             >
               <option value="default">Sort: Default</option>
               <option value="balance-desc">Balance: High → Low</option>
@@ -381,10 +395,11 @@ export function AccountsClient() {
               <option value="name-asc">Name: A → Z</option>
             </Select>
 
-            <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
+            <div className="relative w-full min-w-0 sm:w-56">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
               <Input
-                type="search"
+                type="text"
+                inputMode="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search accounts…"
@@ -408,7 +423,7 @@ export function AccountsClient() {
       </div>
 
       {totalsByCurrency.length > 0 && (tab === "asset" || tab === "liabilities") && (
-        <div key={`totals-${tab}-${statusFilter}`} className="animate-tab-enter flex flex-wrap items-center justify-between gap-2">
+        <div key={`totals-${tab}-${statusFilter}`} className="animate-tab-enter flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted">
               {statusFilter === "inactive" ? "Inactive totals:" : "Active totals:"}
@@ -706,7 +721,7 @@ function AccountCard({
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 flex-wrap justify-end">
+        <div className="flex max-w-[45%] shrink-0 items-center justify-end gap-1 flex-wrap">
           {a.liability_direction && (
             <Badge tone={isCredit ? "success" : "danger"}>
               {isCredit ? "Owed to me" : "I owe"}
@@ -718,8 +733,8 @@ function AccountCard({
       </div>
 
       <div className="flex flex-col gap-2.5">
-        <div>
-          <p className="text-xl font-bold tracking-tight">
+        <div className="min-w-0">
+          <p className="truncate text-xl font-bold tracking-tight">
             <Money
               amount={bal}
               code={a.currency_code}

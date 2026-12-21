@@ -7,6 +7,12 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** Strips query/hash and trailing slashes (except root "/") so static-export routes match reliably. */
+export function normalizePathname(pathname?: string | null): string {
+  const pathOnly = (pathname || "/").split(/[?#]/, 1)[0] || "/";
+  return pathOnly.replace(/\/+$/, "") || "/";
+}
+
 const fmtCache = new Map<string, Intl.NumberFormat>();
 
 /** Formats money using the currency code when Intl knows it, else symbol + number. */

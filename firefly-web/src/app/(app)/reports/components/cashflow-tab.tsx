@@ -553,13 +553,13 @@ export function CashFlowTab({
       {/* Monthly Comparison Bar + Savings Trendline ComposedChart */}
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-          <div>
+          <div className="min-w-0">
             <CardTitle>Monthly Cash-flow &amp; Savings Trajectory</CardTitle>
             <p className="text-xs text-muted">
               Rolling 6-month money in vs money out ({primaryCode}) · Click any bar to inspect transactions.
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5 text-xs">
+          <div className="flex w-full rounded-xl border border-border bg-surface-2 p-0.5 text-[11px] sm:inline-flex sm:w-auto sm:text-xs">
             {(
               [
                 { key: "rate", label: "Savings Rate %" },
@@ -573,7 +573,7 @@ export function CashFlowTab({
                 data-compact-control="true"
                 onClick={() => setTrendOverlay(opt.key)}
                 className={cn(
-                  "rounded-lg px-2.5 py-1 font-medium transition cursor-pointer",
+                  "flex-1 whitespace-nowrap rounded-lg px-2 py-1.5 font-medium transition cursor-pointer sm:flex-none sm:px-2.5 sm:py-1",
                   trendOverlay === opt.key
                     ? "bg-surface text-fg shadow-2xs"
                     : "text-muted hover:text-fg",
@@ -585,12 +585,12 @@ export function CashFlowTab({
           </div>
         </div>
 
-        <div data-no-swipe="true" className="h-72 w-full">
+        <div data-no-swipe="true" className="h-64 w-full sm:h-72">
           {isLoading ? (
             <Skeleton className="h-full w-full rounded-xl" />
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={monthlyBarData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <ComposedChart data={monthlyBarData} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="name"
@@ -601,8 +601,8 @@ export function CashFlowTab({
                 />
                 <YAxis
                   yAxisId="amount"
-                  width={48}
-                  tick={{ fontSize: 11, fill: "var(--muted)" }}
+                  width={40}
+                  tick={{ fontSize: 10, fill: "var(--muted)" }}
                   axisLine={false}
                   tickLine={false}
                   tickFormatter={(val) => {
@@ -618,8 +618,8 @@ export function CashFlowTab({
                   <YAxis
                     yAxisId="rate"
                     orientation="right"
-                    width={40}
-                    tick={{ fontSize: 11, fill: "var(--primary)" }}
+                    width={32}
+                    tick={{ fontSize: 10, fill: "var(--primary)" }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(v) => `${Math.round(Number(v))}%`}
@@ -635,10 +635,10 @@ export function CashFlowTab({
                   }
                 />
                 <Legend
-                  verticalAlign="top"
-                  align="right"
+                  verticalAlign="bottom"
+                  align="center"
                   iconType="circle"
-                  wrapperStyle={{ fontSize: 12, paddingBottom: 8 }}
+                  wrapperStyle={{ fontSize: 11, paddingTop: 6 }}
                 />
                 <Bar
                   yAxisId="amount"

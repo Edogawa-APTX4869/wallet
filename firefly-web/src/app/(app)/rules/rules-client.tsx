@@ -152,13 +152,15 @@ export function RulesClient() {
 
       <AnimatedTabs
         tabs={[
-          { key: "rules", label: "Automatic Rules", icon: Wand2 },
-          { key: "recurrences", label: "Recurring Transactions", icon: Repeat },
-          { key: "bills", label: "Bills & Subscriptions", icon: Sparkles },
+          { key: "rules", label: <><span className="sm:hidden">Rules</span><span className="hidden sm:inline">Automatic Rules</span></>, icon: Wand2 },
+          { key: "recurrences", label: <><span className="sm:hidden">Recurring</span><span className="hidden sm:inline">Recurring Transactions</span></>, icon: Repeat },
+          { key: "bills", label: <><span className="sm:hidden">Bills</span><span className="hidden sm:inline">Bills & Subscriptions</span></>, icon: Sparkles },
         ]}
         activeTab={tab}
         onChange={setTab}
         size="lg"
+        className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto"
+        tabClassName="h-10 min-h-0 min-w-0 px-2 text-xs sm:h-12 sm:px-5 sm:text-sm"
         ariaLabel="Automation sections"
       />
 
@@ -2209,25 +2211,25 @@ function BillsSection() {
       {/* Untracked Recurring Charges Discovery */}
       {untrackedCandidates.length > 0 && (
         <Card className="border-primary/25 bg-primary/[0.03]">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className="size-4 text-primary" aria-hidden />
-              <div>
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-2 sm:items-center">
+            <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-primary sm:mt-0" aria-hidden />
+              <div className="min-w-0">
                 <h3 className="text-sm font-semibold">Untracked Recurring Charges Detected</h3>
                 <p className="text-xs text-muted">
                   Repeating withdrawals found in your last 90 days that aren&apos;t tracked as bills yet
                 </p>
               </div>
             </div>
-            <Badge tone="neutral">{untrackedCandidates.length} found</Badge>
+            <Badge tone="neutral" className="shrink-0">{untrackedCandidates.length} found</Badge>
           </div>
           <ul className="divide-y divide-border/70">
             {untrackedCandidates.map((cand) => (
               <li
                 key={`${cand.payee}-${cand.currencyCode}`}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                className="flex flex-col items-stretch gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate text-sm font-semibold">{cand.payee}</span>
                     <Badge tone="neutral">{cand.inferredFreq}</Badge>
@@ -2244,6 +2246,8 @@ function BillsSection() {
                 <Button
                   size="sm"
                   variant="secondary"
+                  data-compact-control="true"
+                  className="h-9 min-h-0 w-full shrink-0 sm:w-auto"
                   onClick={() => {
                     setName(cand.payee);
                     setMinAmt(cand.minAmount.toFixed(cand.decimals));
@@ -2305,7 +2309,7 @@ function BillsSection() {
                 <li
                   key={b.id}
                   className={cn(
-                    "flex flex-col gap-3 rounded-xl px-4 py-4 -mx-4 transition-colors hover:bg-surface-2/40 sm:flex-row sm:items-center sm:justify-between",
+                    "-mx-3 flex flex-col gap-3 rounded-xl px-3 py-4 transition-colors hover:bg-surface-2/40 sm:-mx-4 sm:flex-row sm:items-center sm:justify-between sm:px-4",
                     isPaused && "opacity-70",
                   )}
                 >
@@ -2342,7 +2346,7 @@ function BillsSection() {
                   </div>
 
                   <div className="flex flex-col gap-2 border-t border-border/50 pt-2.5 sm:shrink-0 sm:flex-row sm:items-center sm:justify-end sm:gap-3 sm:border-t-0 sm:pt-0">
-                    <div className="flex items-center justify-between gap-2 sm:justify-end">
+                    <div className="flex flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:justify-end sm:gap-2">
                       <span className="font-mono text-sm font-semibold tabular">
                         <Money amount={a.amount_min} code={a.currency_code} decimals={a.currency_decimal_places} />
                         {a.amount_max !== a.amount_min && (

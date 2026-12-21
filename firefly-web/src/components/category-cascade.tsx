@@ -7,6 +7,7 @@ import type { Category, Resource } from "@/lib/firefly/types";
 import { inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { FullScreenCategorySelectView } from "@/components/wallet-selection-views";
 import { getMostFrequentCategories, recordCategoryUsage } from "@/lib/recent-selections";
+import { filterActiveCategories, loadLocalInactiveCategoryIds } from "@/lib/category-status";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 import { cn } from "@/lib/utils";
 import { Field, Input, Select } from "@/components/ui";
@@ -107,6 +108,8 @@ export function CategoryCascadeSelect({
   compact = false,
   allowCreate = true,
   showQuickMenu = allowCreate,
+  inactiveCategoryIds,
+  includeInactive = !allowCreate,
 }: {
   categories?: Array<Resource<Category>>;
   value: string;
@@ -114,8 +117,14 @@ export function CategoryCascadeSelect({
   compact?: boolean;
   allowCreate?: boolean;
   showQuickMenu?: boolean;
+  inactiveCategoryIds?: string[] | null;
+  includeInactive?: boolean;
 }) {
-  const tree = buildCategoryTree(categories);
+  const effectiveInactive = includeInactive
+    ? []
+    : (inactiveCategoryIds ?? loadLocalInactiveCategoryIds());
+  const visibleCategories = filterActiveCategories(categories, effectiveInactive, value);
+  const tree = buildCategoryTree(visibleCategories);
   const isNoCategorySentinel = !allowCreate && value === "__none__";
   const parsed = isNoCategorySentinel ? { parent: "", sub: "", full: "" } : parseCategoryName(value);
   const currentGroup = tree.find((g) => g.parent.toLowerCase() === parsed.parent.toLowerCase());
@@ -129,7 +138,7 @@ export function CategoryCascadeSelect({
     { hidesChrome: true },
   );
   const frequentCategories = getMostFrequentCategories(
-    categories.map((c) => c.attributes.name),
+    visibleCategories.map((c) => c.attributes.name),
     8,
   );
 
@@ -203,6 +212,8 @@ export function CategoryCascadeSelect({
               frequentCategories={frequentCategories}
               allowEmpty={!allowCreate}
               allowCreate={allowCreate}
+              inactiveCategoryIds={inactiveCategoryIds}
+              includeInactive={includeInactive}
               onSelect={(nextCat) => {
                 if (nextCat) recordCategoryUsage(nextCat);
                 onChange(nextCat);

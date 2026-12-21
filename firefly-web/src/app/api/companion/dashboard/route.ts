@@ -3,6 +3,7 @@ import { getKv, setKv } from "@/lib/server/db";
 import { getSession } from "@/lib/server/session";
 import { sanitizeBillBudgetMap } from "@/lib/bill-budget-links";
 import { sanitizeCategoryBudgetMap } from "@/lib/category-budget-links";
+import { sanitizeInactiveCategoryIds } from "@/lib/category-status";
 import { DEFAULT_DASHBOARD_PREFS, sanitizeCards, type DashboardPreferences } from "@/lib/dashboard-cards";
 
 function read(): DashboardPreferences {
@@ -12,6 +13,9 @@ function read(): DashboardPreferences {
     // An explicitly saved empty list means the user removed every card — respect it.
     cards: Array.isArray(saved.cards) ? sanitizeCards(saved.cards) : DEFAULT_DASHBOARD_PREFS.cards,
     ...(Array.isArray(saved.categoryOrder) ? { categoryOrder: saved.categoryOrder.map(String) } : {}),
+    ...(Array.isArray(saved.inactiveCategoryIds)
+      ? { inactiveCategoryIds: sanitizeInactiveCategoryIds(saved.inactiveCategoryIds) }
+      : {}),
     ...(saved.categoryBudgetMap && typeof saved.categoryBudgetMap === "object"
       ? { categoryBudgetMap: sanitizeCategoryBudgetMap(saved.categoryBudgetMap) }
       : {}),
@@ -53,6 +57,11 @@ export async function PUT(req: NextRequest) {
       ? { categoryOrder: body.categoryOrder.map(String) }
       : current.categoryOrder
         ? { categoryOrder: current.categoryOrder }
+        : {}),
+    ...(Array.isArray(body.inactiveCategoryIds)
+      ? { inactiveCategoryIds: sanitizeInactiveCategoryIds(body.inactiveCategoryIds) }
+      : current.inactiveCategoryIds
+        ? { inactiveCategoryIds: current.inactiveCategoryIds }
         : {}),
     ...(body.categoryBudgetMap && typeof body.categoryBudgetMap === "object"
       ? { categoryBudgetMap: sanitizeCategoryBudgetMap(body.categoryBudgetMap) }

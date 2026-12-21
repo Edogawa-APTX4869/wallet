@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, FolderTree, PiggyBank, Plus, Search, Settings, Wallet, X } from "lucide-react";
 import type { Account, Budget, Category, Resource } from "@/lib/firefly/types";
 import { cn } from "@/lib/utils";
+import { filterActiveCategories, loadLocalInactiveCategoryIds } from "@/lib/category-status";
 import { buildCategoryTree, parseCategoryName } from "@/components/category-cascade";
 import {
   ICON_CATALOG,
@@ -367,6 +368,8 @@ export function FullScreenCategorySelectView({
   allowEmpty = false,
   emptyLabel = "Any category",
   allowCreate = true,
+  inactiveCategoryIds,
+  includeInactive = allowEmpty,
   onSelect,
   onBack,
 }: {
@@ -377,6 +380,8 @@ export function FullScreenCategorySelectView({
   allowEmpty?: boolean;
   emptyLabel?: string;
   allowCreate?: boolean;
+  inactiveCategoryIds?: string[] | null;
+  includeInactive?: boolean;
   onSelect: (fullCategoryName: string) => void;
   onBack: () => void;
 }) {
@@ -400,9 +405,21 @@ export function FullScreenCategorySelectView({
     }
   }, [categoryOrder]);
 
+  const visibleCategories = useMemo(() => {
+    if (includeInactive) return categories;
+    const ids = inactiveCategoryIds ?? loadLocalInactiveCategoryIds();
+    return filterActiveCategories(categories, ids, selectedCategory);
+  }, [categories, includeInactive, inactiveCategoryIds, selectedCategory]);
+
+  const visibleFrequentNames = useMemo(() => {
+    if (includeInactive) return frequentCategories;
+    const allowed = new Set(visibleCategories.map((c) => c.attributes.name.trim().toLowerCase()));
+    return frequentCategories.filter((name) => allowed.has(name.trim().toLowerCase()));
+  }, [frequentCategories, includeInactive, visibleCategories]);
+
   const tree = useMemo(
-    () => buildCategoryTree(categories, resolvedOrder),
-    [categories, resolvedOrder],
+    () => buildCategoryTree(visibleCategories, resolvedOrder),
+    [visibleCategories, resolvedOrder],
   );
 
   const currentGroup = useMemo(() => {
@@ -412,9 +429,9 @@ export function FullScreenCategorySelectView({
     );
   }, [tree, activeParent]);
 
-  const freqPages = Math.max(1, Math.ceil(frequentCategories.length / 4));
+  const freqPages = Math.max(1, Math.ceil(visibleFrequentNames.length / 4));
   const safeFreqPage = Math.min(freqPage, freqPages - 1);
-  const visibleFrequent = frequentCategories.slice(safeFreqPage * 4, safeFreqPage * 4 + 4);
+  const visibleFrequent = visibleFrequentNames.slice(safeFreqPage * 4, safeFreqPage * 4 + 4);
 
   const searchMatches = useMemo(() => {
     const q = query.trim().toLowerCase();

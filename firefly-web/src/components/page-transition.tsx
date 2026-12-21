@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { cn } from "@/lib/utils";
+import { cn, normalizePathname } from "@/lib/utils";
 
 const TAB_ORDER: Record<string, number> = {
   "/": 0,
@@ -13,29 +13,32 @@ const TAB_ORDER: Record<string, number> = {
 };
 
 function routeDepth(path: string): number {
-  const clean = (path || "/").replace(/\/+$/, "") || "/";
+  const clean = normalizePathname(path);
   if (clean === "/") return 0;
   return clean.split("/").filter(Boolean).length;
 }
 
 export function resolveRouteTransitionClass(prevPath: string | null, nextPath: string): string {
-  if (!prevPath || prevPath === nextPath) return "";
+  if (!prevPath) return "";
+  const prevClean = normalizePathname(prevPath);
+  const nextClean = normalizePathname(nextPath);
+  if (prevClean === nextClean) return "";
 
   // Modal-style creation screen rises from the bottom on mobile
-  if (nextPath === "/new" || nextPath.startsWith("/new?")) {
+  if (nextClean === "/new") {
     return "page-enter-modal";
   }
 
   // Directional horizontal slide between the 5 main bottom-nav tabs
-  const prevTab = TAB_ORDER[prevPath];
-  const nextTab = TAB_ORDER[nextPath];
+  const prevTab = TAB_ORDER[prevClean];
+  const nextTab = TAB_ORDER[nextClean];
   if (prevTab !== undefined && nextTab !== undefined && prevTab !== nextTab) {
     return nextTab > prevTab ? "page-enter-slide-left" : "page-enter-slide-right";
   }
 
   // Push / pop hierarchy transitions (e.g., /accounts -> /accounts/5 or back)
-  const prevDepth = routeDepth(prevPath);
-  const nextDepth = routeDepth(nextPath);
+  const prevDepth = routeDepth(prevClean);
+  const nextDepth = routeDepth(nextClean);
   if (nextDepth > prevDepth) return "page-enter-push";
   if (nextDepth < prevDepth) return "page-enter-pop";
 
@@ -55,7 +58,7 @@ export function PageTransition({
   children: React.ReactNode;
   className?: string;
 }) {
-  const pathname = usePathname() || "/";
+  const pathname = normalizePathname(usePathname());
   const [navState, setNavState] = useState<{ prev: string | null; current: string }>({
     prev: null,
     current: pathname,

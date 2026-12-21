@@ -1385,7 +1385,7 @@ export function SettingsClient() {
                               "inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors",
                               a.enabled === false
                                 ? "border-primary/40 bg-primary-soft/40 text-primary hover:bg-primary-soft"
-                                : "ml-auto border-border/70 bg-surface text-muted hover:border-danger/40 hover:text-danger",
+                                : "sm:ml-auto border-border/70 bg-surface text-muted hover:border-danger/40 hover:text-danger",
                             )}
                           >
                             {a.enabled === false ? "Enable" : "Disable"}
@@ -1492,7 +1492,7 @@ export function SettingsClient() {
             </div>
 
             {/* Row 2: Rate + Effective date */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div className="min-w-0">
                 <Field label={`1 ${fromCode || "FROM"} = ? ${toCode || "TO"}`}>
                   {() => (
