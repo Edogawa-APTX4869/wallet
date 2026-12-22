@@ -1009,6 +1009,10 @@ export function EditTransactionModal({
                         id={id}
                         value={draft.description}
                         onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
+                        autoCorrect="on"
+                        autoCapitalize="sentences"
+                        spellCheck={true}
+                        enterKeyHint="next"
                         required
                       />
                     )}
@@ -1318,6 +1322,9 @@ export function EditTransactionModal({
                         value={draft.notes}
                         onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
                         placeholder="Optional notes or memos…"
+                        autoCorrect="on"
+                        autoCapitalize="sentences"
+                        spellCheck={true}
                         className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-base md:text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
                       />
                     )}

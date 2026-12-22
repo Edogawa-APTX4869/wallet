@@ -325,6 +325,10 @@ function CreateAccountModalContent({
                 value={iban}
                 onChange={(e) => setIban(e.target.value)}
                 placeholder="e.g. GB29NWBK60161331926819"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
               />
             )}
           </Field>
@@ -336,6 +340,10 @@ function CreateAccountModalContent({
                 value={accountNumber}
                 onChange={(e) => setAccountNumber(e.target.value)}
                 placeholder="e.g. 100200300"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
               />
             )}
           </Field>
@@ -350,6 +358,9 @@ function CreateAccountModalContent({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Additional notes about this account…"
+              autoCorrect="on"
+              autoCapitalize="sentences"
+              spellCheck={true}
               className="w-full rounded-xl border border-border bg-surface p-3 text-base md:text-sm outline-none transition-colors placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           )}

@@ -1216,6 +1216,7 @@ export function MagicChatPanel({
                                     <>
                                       <Input
                                         inputMode="decimal"
+                                        enterKeyHint="done"
                                         disabled={d.saved}
                                         value={d.amount}
                                         onChange={(e) =>
@@ -1234,6 +1235,10 @@ export function MagicChatPanel({
                                           })
                                         }
                                         onKeyDown={onDraftKeyDown}
+                                        autoComplete="off"
+                                        autoCorrect="off"
+                                        autoCapitalize="characters"
+                                        spellCheck={false}
                                         className="h-7 w-12 px-1 text-center font-mono text-[11px] font-semibold uppercase"
                                         aria-label="Currency"
                                       />
@@ -1293,6 +1298,9 @@ export function MagicChatPanel({
                                   }
                                   onKeyDown={onDraftKeyDown}
                                   placeholder="Description"
+                                  autoCorrect="on"
+                                  autoCapitalize="sentences"
+                                  spellCheck={true}
                                   className="h-7 flex-1 px-2 text-base md:text-xs"
                                   aria-label="Description"
                                 />
@@ -1329,6 +1337,9 @@ export function MagicChatPanel({
                                     value={d.source_name}
                                     onChange={(e) => updateDraftField(m.id, d.id, { source_name: e.target.value })}
                                     placeholder={kind === "exchange_rate" ? "From (e.g. USD)" : kind === "merge_payee" ? "Source payee" : "From budget"}
+                                    autoCorrect={kind === "exchange_rate" ? "off" : "on"}
+                                    autoCapitalize={kind === "exchange_rate" ? "characters" : undefined}
+                                    spellCheck={kind !== "exchange_rate"}
                                     className="h-7 px-2 text-base md:text-xs"
                                     aria-label="Source"
                                   />
@@ -1337,6 +1348,9 @@ export function MagicChatPanel({
                                     value={d.destination_name}
                                     onChange={(e) => updateDraftField(m.id, d.id, { destination_name: e.target.value })}
                                     placeholder={kind === "exchange_rate" ? "To (e.g. BHD)" : kind === "merge_payee" ? "Target payee" : "To budget"}
+                                    autoCorrect={kind === "exchange_rate" ? "off" : "on"}
+                                    autoCapitalize={kind === "exchange_rate" ? "characters" : undefined}
+                                    spellCheck={kind !== "exchange_rate"}
                                     className="h-7 px-2 text-base md:text-xs"
                                     aria-label="Target"
                                   />
@@ -1681,6 +1695,10 @@ export function MagicChatPanel({
           }}
           placeholder={listening ? "Listening…" : "Ask or command AI…"}
           aria-label="AI Magic Assistant chat input"
+          autoCorrect="on"
+          autoCapitalize="sentences"
+          spellCheck={true}
+          enterKeyHint="send"
           className="max-h-[120px] min-h-9 min-w-0 flex-1 resize-none rounded-xl border border-border bg-surface-2/60 px-2.5 py-1.5 text-base leading-5 text-fg placeholder:text-muted focus:border-primary focus:bg-surface focus:outline-none md:text-sm"
         />
 

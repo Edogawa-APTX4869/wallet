@@ -993,17 +993,31 @@ function RuleBuilderCard({
                         }
                       />
                     </div>
-                  ) : (
-                    <Input
-                      value={t.value}
-                      onChange={(e) =>
-                        setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, value: e.target.value } : x)))
-                      }
-                      placeholder={meta?.hint ?? "Match value…"}
-                      className="min-w-0 flex-1 sm:min-w-48"
-                      required
-                    />
-                  ))}
+                  ) : (() => {
+                    const isAmountTrigger =
+                      t.type === "amount_exactly" ||
+                      t.type === "amount_more" ||
+                      t.type === "amount_less";
+                    const isCodeTrigger =
+                      t.type === "currency_is" || t.type === "foreign_currency_is";
+                    return (
+                      <Input
+                        value={t.value}
+                        inputMode={isAmountTrigger ? "decimal" : undefined}
+                        autoCorrect={isAmountTrigger || isCodeTrigger ? "off" : "on"}
+                        autoCapitalize={
+                          isCodeTrigger ? "characters" : isAmountTrigger ? "none" : undefined
+                        }
+                        spellCheck={!(isAmountTrigger || isCodeTrigger)}
+                        onChange={(e) =>
+                          setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, value: e.target.value } : x)))
+                        }
+                        placeholder={meta?.hint ?? "Match value…"}
+                        className="min-w-0 flex-1 sm:min-w-48"
+                        required
+                      />
+                    );
+                  })())}
               </div>
             );
           })}
@@ -1308,7 +1322,19 @@ function RecurrencesSection() {
 
             {freq !== "daily" && (
               <Field label={freq === "monthly" ? "Day of month (1-31)" : freq === "weekly" ? "Day of week (1=Mon..7=Sun)" : "Date (YYYY-MM-DD)"}>
-                {(id) => <Input id={id} value={moment} onChange={(e) => setMoment(e.target.value)} required />}
+                {(id) => (
+                  <Input
+                    id={id}
+                    type={freq === "yearly" ? "date" : "text"}
+                    inputMode={freq === "monthly" || freq === "weekly" ? "numeric" : undefined}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={moment}
+                    onChange={(e) => setMoment(e.target.value)}
+                    required
+                  />
+                )}
               </Field>
             )}
 
@@ -2613,7 +2639,7 @@ function EditBillModal({
           </div>
           <div className="min-w-0">
             <Field label="Skip periods" hint="0 = every period">
-              {(id) => <Input id={id} type="number" min={0} max={12} value={skip} onChange={(e) => setSkip(e.target.value)} />}
+              {(id) => <Input id={id} type="number" inputMode="numeric" min={0} max={12} value={skip} onChange={(e) => setSkip(e.target.value)} />}
             </Field>
           </div>
         </div>

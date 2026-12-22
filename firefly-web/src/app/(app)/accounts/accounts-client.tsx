@@ -400,6 +400,7 @@ export function AccountsClient() {
               <Input
                 type="text"
                 inputMode="search"
+                enterKeyHint="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search accounts…"

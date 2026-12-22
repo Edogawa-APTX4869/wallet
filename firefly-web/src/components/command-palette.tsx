@@ -195,6 +195,10 @@ export function CommandPalette({
             onKeyDown={onKeyDown}
             placeholder="Search pages, accounts, budgets, bills, categories, tags…"
             aria-label="Search"
+            inputMode="search"
+            enterKeyHint="search"
+            autoCorrect="on"
+            spellCheck={true}
             className="h-14 flex-1 bg-transparent text-base text-fg outline-none placeholder:text-muted"
           />
           <button

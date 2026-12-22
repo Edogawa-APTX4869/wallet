@@ -676,6 +676,10 @@ export function ResourceIconBadge({
                   }
                 }}
                 autoFocus
+                inputMode="search"
+                enterKeyHint="search"
+                autoCorrect="on"
+                spellCheck={true}
                 placeholder={`Search ${Object.keys(ICON_CATALOG).length} icons…`}
                 aria-label="Search icons"
                 className="h-9 w-full rounded-xl border border-border bg-surface-2/60 pl-8 pr-3 text-base md:text-xs text-fg outline-none transition-colors placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/25"

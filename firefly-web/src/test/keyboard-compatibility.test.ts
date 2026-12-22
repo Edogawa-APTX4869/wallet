@@ -10,6 +10,7 @@ import {
   shouldSubmitFormOnCtrlEnter,
 } from "@/lib/keyboard";
 import { ConfirmSheet } from "@/components/action-sheets";
+import { Input } from "@/components/ui";
 
 const SRC_ROOT = path.resolve(process.cwd(), "src");
 
@@ -142,5 +143,86 @@ describe("system-wide keyboard forms & guards", () => {
     expect(readSrc("app/(app)/piggy-banks/piggy-banks-client.tsx")).toContain("<form");
     expect(readSrc("app/(app)/settings/settings-client.tsx")).toContain("<form");
     expect(readSrc("components/providers.tsx")).toContain("shouldSubmitFormOnCtrlEnter");
+  });
+});
+
+describe("mobile virtual keyboards & swipe-typing compatibility", () => {
+  it("applies smart Input defaults for natural text, numeric, search, url, and caller overrides", () => {
+    const plainHtml = renderToStaticMarkup(createElement(Input, { placeholder: "Description" }));
+    expect(plainHtml).toContain('autoCorrect="on"');
+    expect(plainHtml).toContain('spellCheck="true"');
+
+    const decimalHtml = renderToStaticMarkup(createElement(Input, { inputMode: "decimal" }));
+    expect(decimalHtml).toContain('inputMode="decimal"');
+    expect(decimalHtml).toContain('autoCorrect="off"');
+    expect(decimalHtml).toContain('autoCapitalize="none"');
+    expect(decimalHtml).toContain('spellCheck="false"');
+
+    const numberHtml = renderToStaticMarkup(createElement(Input, { type: "number" }));
+    expect(numberHtml).toContain('inputMode="decimal"');
+    expect(numberHtml).toContain('autoCorrect="off"');
+
+    const searchHtml = renderToStaticMarkup(createElement(Input, { type: "search" }));
+    expect(searchHtml).toContain('inputMode="search"');
+    expect(searchHtml).toContain('enterKeyHint="search"');
+    expect(searchHtml).toContain('autoCorrect="on"');
+
+    const urlHtml = renderToStaticMarkup(createElement(Input, { type: "url" }));
+    expect(urlHtml).toContain('inputMode="url"');
+    expect(urlHtml).toContain('autoCorrect="off"');
+    expect(urlHtml).toContain('spellCheck="false"');
+
+    const overrideHtml = renderToStaticMarkup(
+      createElement(Input, {
+        autoCorrect: "off",
+        autoCapitalize: "characters",
+        spellCheck: false,
+      }),
+    );
+    expect(overrideHtml).toContain('autoCorrect="off"');
+    expect(overrideHtml).toContain('autoCapitalize="characters"');
+    expect(overrideHtml).toContain('spellCheck="false"');
+  });
+
+  it("ensures money/numeric inputs use decimal/numeric inputMode and natural-text inputs allow swipe typing", () => {
+    const newTxSrc = readSrc("app/(app)/new/new-transaction.tsx");
+    expect(newTxSrc).toMatch(/id="desktop-amount"[\s\S]*?inputMode="decimal"/);
+    expect(newTxSrc).toContain("target?.closest(\"input, textarea, select, [contenteditable='true'], [data-no-swipe]\")");
+    expect(newTxSrc).toContain("Math.abs(deltaX) > Math.abs(deltaY) * 1.5");
+
+    const debtSrc = readSrc("app/(app)/reports/components/debt-tab.tsx");
+    expect((debtSrc.match(/type="number"\s+inputMode="decimal"/g) ?? []).length).toBe(3);
+
+    const outlookSrc = readSrc("app/(app)/reports/components/outlook-tab.tsx");
+    expect((outlookSrc.match(/type="number"\s+inputMode="decimal"/g) ?? []).length).toBe(2);
+
+    const rulesSrc = readSrc("app/(app)/rules/rules-client.tsx");
+    expect(rulesSrc).toContain('inputMode={isAmountTrigger ? "decimal" : undefined}');
+    expect(rulesSrc).toContain('inputMode={freq === "monthly" || freq === "weekly" ? "numeric" : undefined}');
+    expect(rulesSrc).toContain('type="number" inputMode="numeric" min={0} max={12}');
+
+    const settingsSrc = readSrc("app/(app)/settings/settings-client.tsx");
+    expect(settingsSrc).toMatch(/value=\{llmEndpoint\}|placeholder=\{llmConfigQ\.data\?\.endpoint/);
+    expect((settingsSrc.match(/inputMode="url"/g) ?? []).length).toBe(2);
+    expect(settingsSrc).toContain('inputMode="search"');
+
+    const tagSrc = readSrc("components/tag-multi-select.tsx");
+    expect(tagSrc).toContain('autoCorrect="on"');
+    expect(tagSrc).toContain("spellCheck={true}");
+    expect(tagSrc).not.toContain('autoCorrect="off"');
+
+    const catSrc = readSrc("app/(app)/categories/categories-client.tsx");
+    expect((catSrc.match(/autoCorrect="on"/g) ?? []).length).toBeGreaterThanOrEqual(2);
+
+    const cascadeSrc = readSrc("components/category-cascade.tsx");
+    expect((cascadeSrc.match(/autoCorrect="on"/g) ?? []).length).toBeGreaterThanOrEqual(2);
+
+    const chatSrc = readSrc("components/magic-chatbar.tsx");
+    expect(chatSrc).toContain('enterKeyHint="send"');
+    expect(chatSrc).toContain('autoCorrect="on"');
+
+    const csvSrc = readSrc("components/csv-import-modal.tsx");
+    expect(csvSrc).toContain('autoCorrect="off"');
+    expect(csvSrc).toContain("spellCheck={false}");
   });
 });

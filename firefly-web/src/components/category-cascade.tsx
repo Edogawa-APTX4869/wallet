@@ -432,6 +432,9 @@ export function CategoryCascadeSelect({
                   onChange={(e) => handleParentChange(e.target.value)}
                   placeholder="e.g. Food, Housing, Transport"
                   autoComplete="off"
+                  autoCorrect="on"
+                  autoCapitalize="words"
+                  spellCheck={true}
                   className="flex-1"
                 />
                 <datalist id={`${id}-parent-list`}>
@@ -477,6 +480,9 @@ export function CategoryCascadeSelect({
                   placeholder={parsed.parent ? `e.g. Groceries, Restaurants` : "Optional sub-category"}
                   disabled={!parsed.parent}
                   autoComplete="off"
+                  autoCorrect="on"
+                  autoCapitalize="words"
+                  spellCheck={true}
                 />
                 <datalist id={`${id}-sub-list`}>
                   {subs.map((s) => (

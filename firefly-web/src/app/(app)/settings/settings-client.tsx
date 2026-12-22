@@ -1134,6 +1134,10 @@ export function SettingsClient() {
                   maxLength={5}
                   value={newCurCode}
                   onChange={(e) => setNewCurCode(e.target.value.toUpperCase())}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
                   required
                 />
               )}
@@ -1145,6 +1149,10 @@ export function SettingsClient() {
                   placeholder="BD"
                   value={newCurSymbol}
                   onChange={(e) => setNewCurSymbol(e.target.value)}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   required
                 />
               )}
@@ -1190,6 +1198,8 @@ export function SettingsClient() {
               value={curSearch}
               onChange={(e) => setCurSearch(e.target.value)}
               placeholder="Search code, name or symbol"
+              inputMode="search"
+              enterKeyHint="search"
               className="pl-9"
               aria-label="Search currencies"
             />
@@ -1265,7 +1275,15 @@ export function SettingsClient() {
                       <div className="col-span-2 sm:col-span-1">
                         <Input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Name" autoFocus />
                       </div>
-                      <Input value={editSymbol} onChange={(e) => setEditSymbol(e.target.value)} placeholder="Symbol" />
+                      <Input
+                        value={editSymbol}
+                        onChange={(e) => setEditSymbol(e.target.value)}
+                        placeholder="Symbol"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                      />
                       <Select value={editDecimals} onChange={(e) => setEditDecimals(e.target.value)}>
                         {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
                           <option key={n} value={String(n)}>
@@ -1774,6 +1792,11 @@ export function SettingsClient() {
                   <Input
                     id={id}
                     type="url"
+                    inputMode="url"
+                    autoComplete="url"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     placeholder="https://example.com/webhook"
                     value={whUrl}
                     onChange={(e) => setWhUrl(e.target.value)}
@@ -1925,6 +1948,10 @@ export function SettingsClient() {
                   <Input
                     id={id}
                     type="password"
+                    autoComplete="new-password"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     placeholder="AIzaSy..."
                     value={llmKey}
                     onChange={(e) => setLlmKey(e.target.value)}
@@ -1940,6 +1967,12 @@ export function SettingsClient() {
                 {(id) => (
                   <Input
                     id={id}
+                    type="url"
+                    inputMode="url"
+                    autoComplete="url"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     placeholder={llmConfigQ.data?.endpoint || "https://api.openai.com/v1/chat/completions"}
                     value={llmEndpoint}
                     onChange={(e) => setLlmEndpoint(e.target.value)}
@@ -1950,6 +1983,10 @@ export function SettingsClient() {
                 {(id) => (
                   <Input
                     id={id}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     placeholder={llmConfigQ.data?.model || "gpt-4o-mini"}
                     value={llmModel}
                     onChange={(e) => setLlmModel(e.target.value)}
@@ -1961,6 +1998,10 @@ export function SettingsClient() {
                   <Input
                     id={id}
                     type="password"
+                    autoComplete="new-password"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     placeholder="sk-..."
                     value={llmKey}
                     onChange={(e) => setLlmKey(e.target.value)}

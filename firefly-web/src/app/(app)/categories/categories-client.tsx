@@ -650,6 +650,9 @@ export function CategoriesClient() {
                     placeholder="e.g. Food, Housing, Transport"
                     required
                     autoComplete="off"
+                    autoCorrect="on"
+                    autoCapitalize="words"
+                    spellCheck={true}
                     autoFocus
                   />
                   <datalist id={`${id}-parents`}>
@@ -669,6 +672,9 @@ export function CategoriesClient() {
                   onChange={(e) => setNewSub(e.target.value)}
                   placeholder="e.g. Groceries, Restaurants, Rent"
                   autoComplete="off"
+                  autoCorrect="on"
+                  autoCapitalize="words"
+                  spellCheck={true}
                 />
               )}
             </Field>

@@ -170,6 +170,10 @@ function EditAccountModalContent({
                 value={iban}
                 onChange={(e) => setIban(e.target.value)}
                 placeholder="e.g. BH00ABCD0123456789"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
               />
             )}
           </Field>
@@ -180,6 +184,10 @@ function EditAccountModalContent({
                 value={accountNumber}
                 onChange={(e) => setAccountNumber(e.target.value)}
                 placeholder="e.g. 100200300"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
               />
             )}
           </Field>
@@ -214,6 +222,9 @@ function EditAccountModalContent({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Additional information about this account…"
+              autoCorrect="on"
+              autoCapitalize="sentences"
+              spellCheck={true}
               className="w-full rounded-xl border border-border bg-surface p-3 text-base md:text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/25"
             />
           )}

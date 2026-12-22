@@ -68,12 +68,59 @@ export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHead
 }
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input(
-  { className, ...props },
+  {
+    className,
+    type,
+    inputMode,
+    autoCorrect,
+    autoCapitalize,
+    spellCheck,
+    enterKeyHint,
+    autoComplete,
+    ...props
+  },
   ref,
 ) {
+  const effectiveType = type ?? "text";
+  const effectiveInputMode =
+    inputMode ??
+    (effectiveType === "number"
+      ? "decimal"
+      : effectiveType === "url"
+        ? "url"
+        : effectiveType === "email"
+          ? "email"
+          : effectiveType === "tel"
+            ? "tel"
+            : effectiveType === "search"
+              ? "search"
+              : undefined);
+  const isNumericMode = effectiveInputMode === "decimal" || effectiveInputMode === "numeric";
+  const isStructuredMode =
+    effectiveType === "password" ||
+    effectiveType === "url" ||
+    effectiveType === "email" ||
+    effectiveType === "tel" ||
+    effectiveInputMode === "url" ||
+    effectiveInputMode === "email" ||
+    effectiveInputMode === "tel" ||
+    isNumericMode;
+  const isNaturalText =
+    (effectiveType === "text" || effectiveType === "search") && !isStructuredMode;
+
   return (
     <input
       ref={ref}
+      type={type}
+      inputMode={effectiveInputMode}
+      autoComplete={autoComplete}
+      autoCorrect={autoCorrect ?? (isStructuredMode ? "off" : isNaturalText ? "on" : undefined)}
+      autoCapitalize={autoCapitalize ?? (isStructuredMode ? "none" : undefined)}
+      spellCheck={spellCheck ?? (isStructuredMode ? false : isNaturalText ? true : undefined)}
+      enterKeyHint={
+        enterKeyHint ??
+        (effectiveType === "search" || effectiveInputMode === "search" ? "search" : undefined)
+      }
       className={cn(
         "h-11 w-full rounded-xl border border-border bg-surface px-3 text-base outline-none transition-colors md:text-sm",
         "placeholder:text-muted focus:border-primary focus:ring-2 focus:ring-primary/25",

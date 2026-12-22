@@ -585,6 +585,8 @@ export function OutlookTab({
             <span>Safety floor ({primaryCode}):</span>
             <input
               type="number"
+              inputMode="decimal"
+              enterKeyHint="done"
               min="0"
               step="any"
               value={safetyBufferInput}
@@ -923,11 +925,17 @@ export function OutlookTab({
               placeholder="e.g. New laptop or Freelance bonus"
               value={draftTitle}
               onChange={(e) => setDraftTitle(e.target.value)}
+              autoCorrect="on"
+              autoCapitalize="sentences"
+              spellCheck={true}
+              enterKeyHint="next"
               required
               className="w-full min-w-0 sm:col-span-4 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-base sm:text-xs text-fg"
             />
             <input
               type="number"
+              inputMode="decimal"
+              enterKeyHint="next"
               min="0.01"
               step="any"
               placeholder={`Amount (${primaryCode})`}

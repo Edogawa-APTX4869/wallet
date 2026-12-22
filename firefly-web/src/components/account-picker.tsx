@@ -228,6 +228,10 @@ export function AccountPicker({
               placeholder="Search accounts…"
               aria-label="Search accounts"
               aria-controls={`${id}-list`}
+              inputMode="search"
+              enterKeyHint="search"
+              autoCorrect="on"
+              spellCheck={true}
               className="h-11 flex-1 bg-transparent text-base outline-none md:text-sm"
             />
           </div>

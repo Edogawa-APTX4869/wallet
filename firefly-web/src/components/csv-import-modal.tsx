@@ -218,6 +218,9 @@ export function CsvImportModal({
                   setCustomMapping(null);
                 }}
                 placeholder="date,description,amount,category&#10;2026-12-01,Coffee Shop,-4.50,Dining"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2 font-mono text-base sm:text-xs text-fg focus:border-primary focus:outline-none"
               />
             )}

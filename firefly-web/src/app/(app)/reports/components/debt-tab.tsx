@@ -432,6 +432,8 @@ export function DebtTab({
                 <span className="text-muted">+</span>
                 <input
                   type="number"
+                  inputMode="decimal"
+                  enterKeyHint="done"
                   min="0"
                   step="10"
                   value={extraMonthly}
@@ -650,6 +652,8 @@ export function DebtTab({
                         <span className="shrink-0">APR%</span>
                         <input
                           type="number"
+                          inputMode="decimal"
+                          enterKeyHint="done"
                           min="0"
                           max="100"
                           step="0.1"
@@ -667,6 +671,8 @@ export function DebtTab({
                         <span className="shrink-0">Min</span>
                         <input
                           type="number"
+                          inputMode="decimal"
+                          enterKeyHint="done"
                           min="1"
                           step="any"
                           value={ov.min ?? d.defaultMin.toFixed(primaryDecimals)}

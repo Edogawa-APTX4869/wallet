@@ -276,7 +276,7 @@ function WalletCalculatorForm({
   const [activeSubView, setActiveSubView] = useState<
     null | "source-account" | "dest-account" | "category" | "counterparty" | "budget"
   >(null);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [seededUrlAmount, setSeededUrlAmount] = useState(false);
 
   if (type !== lastType) {
@@ -1133,15 +1133,31 @@ function WalletCalculatorForm({
         "relative mx-auto flex min-h-dvh w-full flex-col overflow-hidden bg-surface lg:min-h-0 lg:max-w-5xl lg:rounded-2xl lg:border lg:border-border lg:shadow-sm",
         paneTransition === "from-subview" && "animate-swipe-prev",
       )}
-      onTouchStart={(e) => setTouchStartX(e.touches[0]?.clientX ?? null)}
+      onTouchStart={(e) => {
+        if (e.touches.length !== 1) {
+          touchStartRef.current = null;
+          return;
+        }
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("input, textarea, select, [contenteditable='true'], [data-no-swipe]")) {
+          touchStartRef.current = null;
+          return;
+        }
+        const t = e.touches[0];
+        touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+      }}
       onTouchEnd={(e) => {
-        if (touchStartX === null) return;
-        const deltaX = (e.changedTouches[0]?.clientX ?? touchStartX) - touchStartX;
+        const start = touchStartRef.current;
+        touchStartRef.current = null;
+        if (!start) return;
+        const t = e.changedTouches[0];
+        if (!t) return;
+        const deltaX = t.clientX - start.x;
+        const deltaY = t.clientY - start.y;
         // Swipe left or right to toggle the in-depth details panel on mobile
-        if (Math.abs(deltaX) > 65) {
+        if (Math.abs(deltaX) > 65 && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
           goToDetails(deltaX < 0);
         }
-        setTouchStartX(null);
       }}
     >
       {/* Top Bar + Mode Tabs + Saved Templates */}
@@ -1681,7 +1697,12 @@ function WalletCalculatorForm({
                   id="desktop-amount"
                   name="amount"
                   type="text"
+                  inputMode="decimal"
                   autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="done"
                   value={displayedExpr}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -1985,6 +2006,10 @@ function WalletCalculatorForm({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={defaultDescription()}
+                autoCorrect="on"
+                autoCapitalize="sentences"
+                spellCheck={true}
+                enterKeyHint="next"
               />
             )}
           </Field>
@@ -2496,6 +2521,9 @@ function WalletCalculatorForm({
                 onChange={(e) => setNotes(e.target.value)}
                 rows={2}
                 placeholder="Optional notes or memos…"
+                autoCorrect="on"
+                autoCapitalize="sentences"
+                spellCheck={true}
                 className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-base md:text-sm outline-none focus:border-primary"
               />
             )}

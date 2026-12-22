@@ -226,6 +226,10 @@ export function FullScreenAccountSelectView({
               setHighlightedIndex(e.target.value.trim() ? 0 : -1);
             }}
             placeholder="Search accounts by name or currency…"
+            inputMode="search"
+            enterKeyHint="search"
+            autoCorrect="on"
+            spellCheck={true}
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
           />
@@ -654,6 +658,10 @@ export function FullScreenCategorySelectView({
               setHighlightedIndex(e.target.value.trim() ? 0 : -1);
             }}
             placeholder="Search categories or subcategories…"
+            inputMode="search"
+            enterKeyHint="search"
+            autoCorrect="on"
+            spellCheck={true}
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
           />
@@ -1141,6 +1149,10 @@ export function FullScreenCounterpartySelectView({
               ? "Search or type a new payee / merchant / liability…"
               : "Search or type a new payer / liability…"
           }
+          enterKeyHint="done"
+          autoCorrect="on"
+          autoCapitalize="words"
+          spellCheck={true}
           className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
           autoFocus
         />
@@ -1480,6 +1492,10 @@ export function FullScreenBudgetSelectView({
               setHighlightedIndex(e.target.value.trim() ? 0 : -1);
             }}
             placeholder="Search budgets…"
+            inputMode="search"
+            enterKeyHint="search"
+            autoCorrect="on"
+            spellCheck={true}
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
           />
