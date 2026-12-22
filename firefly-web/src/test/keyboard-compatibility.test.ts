@@ -224,5 +224,13 @@ describe("mobile virtual keyboards & swipe-typing compatibility", () => {
     const csvSrc = readSrc("components/csv-import-modal.tsx");
     expect(csvSrc).toContain('autoCorrect="off"');
     expect(csvSrc).toContain("spellCheck={false}");
+
+    // Ensure Capacitor Android does not hijack WebView's InputConnection
+    const capConfigSrc = fs.readFileSync(
+      path.resolve(SRC_ROOT, "..", "capacitor.config.ts"),
+      "utf8",
+    );
+    expect(capConfigSrc).toContain("captureInput: false");
+    expect(capConfigSrc).not.toContain("captureInput: true");
   });
 });

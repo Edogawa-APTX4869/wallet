@@ -14,7 +14,10 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: true,
-    captureInput: true,
+    // Keep false so WebView delegates to Chromium's real InputConnection —
+    // captureInput:true returns a bare BaseInputConnection(false) that breaks
+    // Gboard/Samsung glide typing, predictions, and HTML inputMode keypads.
+    captureInput: false,
     webContentsDebuggingEnabled: false,
   },
   plugins: {
