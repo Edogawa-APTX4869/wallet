@@ -490,7 +490,7 @@ export function ModalSheet({
             : undefined
         }
         className={cn(
-          "flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-border bg-surface shadow-2xl touch-auto sm:rounded-3xl",
+          "flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-border bg-surface shadow-2xl touch-auto sm:rounded-3xl [@media(max-height:540px)]:max-h-[96dvh]",
           maxWidth,
           isClosing ? "sheet-down pointer-events-none" : "sheet-up",
         )}
@@ -507,7 +507,7 @@ export function ModalSheet({
             <span className="h-1.5 w-10 rounded-full bg-border" />
           </div>
 
-          <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
+          <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5 [@media(max-height:540px)]:px-4 [@media(max-height:540px)]:py-2">
             <div className="min-w-0">
               <h3 className="truncate text-base font-bold">{title}</h3>
               {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
@@ -523,7 +523,7 @@ export function ModalSheet({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain touch-pan-y p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain touch-pan-y p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 [@media(max-height:540px)]:p-3.5">
           {children}
         </div>
       </div>

@@ -274,7 +274,10 @@ export function TransactionRow({
   if (!rawFirst) return null;
   const isSplit = splits.length > 1;
   const isOfflinePending = Boolean((group as { __offlinePending?: boolean }).__offlinePending);
-  const swipeEnabled = !selectable && Boolean(onEdit || onDelete);
+  const isOptimisticSaving =
+    Boolean((group as { __optimistic?: boolean }).__optimistic) ||
+    String(group.id).startsWith("opt-tx-");
+  const swipeEnabled = !selectable && !isOptimisticSaving && Boolean(onEdit || onDelete);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLLIElement>) => {
     if (!swipeEnabled || e.touches.length !== 1) return;
@@ -490,7 +493,7 @@ export function TransactionRow({
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs sm:text-sm font-medium">
-          {onEdit ? (
+          {onEdit && !isOptimisticSaving ? (
             <button
               type="button"
               data-compact-control="true"
@@ -515,6 +518,9 @@ export function TransactionRow({
           )}
           {loanBadge && (
             <Badge tone={loanBadge.tone} className="ml-1.5 text-[10px] sm:text-xs">{loanBadge.label}</Badge>
+          )}
+          {isOptimisticSaving && !isOfflinePending && (
+            <Badge tone="primary" className="ml-1.5 animate-pulse text-[10px] sm:text-xs">Saving…</Badge>
           )}
           {isOfflinePending && (
             <Badge tone="warning" className="ml-1.5 text-[10px] sm:text-xs">Pending sync</Badge>
@@ -543,6 +549,7 @@ export function TransactionRow({
           ) : (
             onQuickAssign &&
             !isOfflinePending &&
+            !isOptimisticSaving &&
             (first.type === "withdrawal" || first.type === "deposit") && (
               <>
                 <span aria-hidden>·</span>
@@ -575,6 +582,7 @@ export function TransactionRow({
           ) : (
             onQuickAssign &&
             !isOfflinePending &&
+            !isOptimisticSaving &&
             first.type === "withdrawal" &&
             Boolean(first.category_name) && (
               <button
@@ -651,7 +659,7 @@ export function TransactionRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 opacity-100 md:opacity-75 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
-        {onEdit && (
+        {!isOptimisticSaving && onEdit && (
           <button
             type="button"
             data-compact-control="true"
@@ -663,15 +671,17 @@ export function TransactionRow({
             <Pencil className="size-3.5 sm:size-4" />
           </button>
         )}
-        <Link
-          href={buildDuplicateHref(first)}
-          className="flex size-8 sm:size-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
-          title="Duplicate transaction"
-          aria-label={`Duplicate ${first.description}`}
-        >
-          <Copy className="size-3.5 sm:size-4" />
-        </Link>
-        {onDelete && (
+        {!isOptimisticSaving && (
+          <Link
+            href={buildDuplicateHref(first)}
+            className="flex size-8 sm:size-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg active:scale-95 transition-transform duration-120 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            title="Duplicate transaction"
+            aria-label={`Duplicate ${first.description}`}
+          >
+            <Copy className="size-3.5 sm:size-4" />
+          </Link>
+        )}
+        {!isOptimisticSaving && onDelete && (
           <button
             type="button"
             data-compact-control="true"

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { NotificationType } from "@capacitor/haptics";
 import Decimal from "decimal.js";
 import {
   AlertTriangle,
@@ -26,6 +27,16 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import { companionFetch } from "@/lib/offline-sync";
+import { makeOfflineTempId } from "@/lib/offline-store";
+import { applyOptimisticTransactionCreate } from "@/lib/optimistic-transactions";
+import {
+  clearNewTxDraft,
+  hasExplicitPrefillSearchParams,
+  hasMeaningfulDraft,
+  loadNewTxDraft,
+  saveNewTxDraft,
+  type NewTransactionDraft,
+} from "@/lib/tx-draft";
 import { suppressNativeAutoLock } from "@/lib/native-wallet";
 import type { Account, NewSplit, Resource } from "@/lib/firefly/types";
 import type { TransactionTemplateRow } from "@/lib/server/db";
@@ -225,26 +236,59 @@ function WalletCalculatorForm({
   const revenueAccounts = all.filter((a) => a.attributes.type === "revenue");
   const activeBudgets = (budgetsQ.data ?? []).filter((b) => b.attributes.active);
 
-  // Form state (supports pre-filling from URL query params when duplicating a transaction or paying a bill/liability)
-  const [selectedAssetId, setAssetId] = useState<string | null>(() => searchParams.get("sourceId"));
-  const [destId, setDestId] = useState<string | null>(() => searchParams.get("destId"));
-  const [liabilityId, setLiabilityId] = useState<string | null>(() => searchParams.get("liabilityId"));
-  const [counterparty, setCounterparty] = useState(() => searchParams.get("counterparty") ?? "");
-  const [foreignCode, setForeignCode] = useState(() => searchParams.get("foreignCode") ?? "");
-  const [description, setDescription] = useState(() => searchParams.get("description") ?? "");
-  const [date, setDate] = useState(() => extractLocalDate(searchParams.get("date")));
-  const [time, setTime] = useState(() => searchParams.get("time") || isoTime());
-  const [category, setCategory] = useState(() => searchParams.get("category") ?? "");
-  const [budgetId, setBudgetId] = useState(() => searchParams.get("budgetId") ?? "");
-  const [budgetManuallySet, setBudgetManuallySet] = useState(() => Boolean(searchParams.get("budgetId")));
+  // Persistent draft restoration (ignored when opening an explicit prefill or template)
+  const [initialDraft] = useState<NewTransactionDraft | null>(() => {
+    if (initialTemplateId || hasExplicitPrefillSearchParams(searchParams)) return null;
+    const saved = loadNewTxDraft(type);
+    return saved && hasMeaningfulDraft(saved) ? saved : null;
+  });
+  const [restoredDraftNotice, setRestoredDraftNotice] = useState<boolean>(() => Boolean(initialDraft));
+  const [seededInitialDraft, setSeededInitialDraft] = useState(false);
+
+  // Form state (supports pre-filling from URL query params or restoring unsaved local draft)
+  const [selectedAssetId, setAssetId] = useState<string | null>(
+    () => searchParams.get("sourceId") ?? initialDraft?.selectedAssetId ?? null,
+  );
+  const [destId, setDestId] = useState<string | null>(
+    () => searchParams.get("destId") ?? initialDraft?.destId ?? null,
+  );
+  const [liabilityId, setLiabilityId] = useState<string | null>(
+    () => searchParams.get("liabilityId") ?? initialDraft?.liabilityId ?? null,
+  );
+  const [counterparty, setCounterparty] = useState(
+    () => searchParams.get("counterparty") ?? initialDraft?.counterparty ?? "",
+  );
+  const [foreignCode, setForeignCode] = useState(
+    () => searchParams.get("foreignCode") ?? initialDraft?.foreignCode ?? "",
+  );
+  const [description, setDescription] = useState(
+    () => searchParams.get("description") ?? initialDraft?.description ?? "",
+  );
+  const [date, setDate] = useState(() =>
+    searchParams.get("date") ? extractLocalDate(searchParams.get("date")) : initialDraft?.date || isoDate(),
+  );
+  const [time, setTime] = useState(() => searchParams.get("time") || initialDraft?.time || isoTime());
+  const [category, setCategory] = useState(
+    () => searchParams.get("category") ?? initialDraft?.category ?? "",
+  );
+  const [budgetId, setBudgetId] = useState(
+    () => searchParams.get("budgetId") ?? initialDraft?.budgetId ?? "",
+  );
+  const [budgetManuallySet, setBudgetManuallySet] = useState(
+    () => Boolean(searchParams.get("budgetId")) || Boolean(initialDraft?.budgetManuallySet),
+  );
   const [budgetAutoFilled, setBudgetAutoFilled] = useState(false);
   const [seededInitialCategoryBudget, setSeededInitialCategoryBudget] = useState(false);
-  const [tags, setTags] = useState(() => searchParams.get("tags") ?? "");
-  const [billId, setBillId] = useState<string | null>(() => searchParams.get("billId") ?? searchParams.get("bill_id"));
-  const [billName, setBillName] = useState<string | null>(() => searchParams.get("billName") ?? searchParams.get("bill_name"));
-  const [notes, setNotes] = useState(() => searchParams.get("notes") ?? "");
+  const [tags, setTags] = useState(() => searchParams.get("tags") ?? initialDraft?.tags ?? "");
+  const [billId, setBillId] = useState<string | null>(
+    () => searchParams.get("billId") ?? searchParams.get("bill_id") ?? initialDraft?.billId ?? null,
+  );
+  const [billName, setBillName] = useState<string | null>(
+    () => searchParams.get("billName") ?? searchParams.get("bill_name") ?? initialDraft?.billName ?? null,
+  );
+  const [notes, setNotes] = useState(() => searchParams.get("notes") ?? initialDraft?.notes ?? "");
   const [attachments, setAttachments] = useState<Array<{ name: string; type: string; dataUrl: string }>>([]);
-  const [extraSplits, setExtraSplits] = useState<ExtraSplitDraft[]>([]);
+  const [extraSplits, setExtraSplits] = useState<ExtraSplitDraft[]>(() => initialDraft?.extraSplits ?? []);
   const [splitPresets, setSplitPresets] = useState<SavedSplitPreset[]>(() => loadSavedSplitPresets());
   const [savePresetPromptOpen, setSavePresetPromptOpen] = useState(false);
   const [dismissedDupKey, setDismissedDupKey] = useState<string | null>(null);
@@ -267,9 +311,9 @@ function WalletCalculatorForm({
 
   // Calculator, Sub-View Drilldown & Details Drawer state
   const [expr, setExpr] = useState(() =>
-    searchParams.get("foreignCode") ? "" : searchParams.get("amount") ?? "",
+    searchParams.get("foreignCode") ? "" : searchParams.get("amount") ?? initialDraft?.expr ?? "",
   );
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(() => Boolean(initialDraft?.detailsOpen));
   const [paneTransition, setPaneTransition] = useState<"none" | "to-details" | "to-calc" | "from-subview">("none");
   const [lastType, setLastType] = useState<TxType>(type);
   const [modeDir, setModeDir] = useState<"none" | "next" | "prev">("none");
@@ -278,6 +322,10 @@ function WalletCalculatorForm({
   >(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [seededUrlAmount, setSeededUrlAmount] = useState(false);
+  const draftHydratedRef = useRef(true);
+  const skipNextDraftSaveRef = useRef(false);
+  const latestDraftRef = useRef<NewTransactionDraft | null>(null);
+  const lastSubmitAtRef = useRef(0);
 
   if (type !== lastType) {
     setModeDir(MODE_ORDER[type] > MODE_ORDER[lastType] ? "next" : "prev");
@@ -299,7 +347,7 @@ function WalletCalculatorForm({
   // Two-toggle Exchange Rate Mode:
   // "save" = Save the new exchange rate to Firefly III
   // "once" = Just one-time change for this transaction only
-  const [rateMode, setRateMode] = useState<"save" | "once">("save");
+  const [rateMode, setRateMode] = useState<"save" | "once">(() => initialDraft?.rateMode ?? "save");
   const [currencyModalOpen, setCurrencyModalOpen] = useState(false);
   const [modalSourceAmt, setModalSourceAmt] = useState("");
   const [modalTargetAmt, setModalTargetAmt] = useState("");
@@ -475,6 +523,19 @@ function WalletCalculatorForm({
   const linked = useLinkedAmounts(assetCur, otherCur, date);
   const { state } = linked;
 
+  if (!seededInitialDraft && initialDraft && (!initialDraft.foreignToAmount || assetCur)) {
+    setSeededInitialDraft(true);
+    if (initialDraft.foreignToAmount) {
+      linked.controls.setTo(initialDraft.foreignToAmount);
+    } else if (initialDraft.expr) {
+      const evaluated = evaluateCalcExpression(initialDraft.expr);
+      linked.controls.setFrom(evaluated === "0" ? "" : evaluated);
+    }
+    if (initialDraft.rateOverride) {
+      linked.controls.setRateOverride(initialDraft.rateOverride);
+    }
+  }
+
   const urlAmount = searchParams.get("amount");
   const urlForeignCode = searchParams.get("foreignCode");
   if (urlAmount && !seededUrlAmount && (!urlForeignCode || assetCur)) {
@@ -491,6 +552,94 @@ function WalletCalculatorForm({
       linked.controls.setFrom(urlAmount);
     }
   }
+
+  // Keep latest draft snapshot up to date and auto-save (debounced) so switching to SMS never loses input
+  useEffect(() => {
+    if (!draftHydratedRef.current || skipNextDraftSaveRef.current) return;
+    const draft: NewTransactionDraft = {
+      type,
+      expr,
+      selectedAssetId,
+      destId,
+      liabilityId,
+      counterparty,
+      foreignCode,
+      foreignToAmount: state.isCross && linked.controls.lead === "to" ? state.toAmount : "",
+      rateOverride: linked.controls.rateOverride ?? null,
+      rateMode,
+      description,
+      date,
+      time,
+      category,
+      budgetId,
+      budgetManuallySet,
+      tags,
+      billId,
+      billName,
+      notes,
+      extraSplits,
+      detailsOpen,
+      updatedAt: 0,
+    };
+    latestDraftRef.current = draft;
+    const timer = window.setTimeout(() => {
+      if (skipNextDraftSaveRef.current) return;
+      if (hasMeaningfulDraft(draft)) {
+        saveNewTxDraft({ ...draft, updatedAt: Date.now() });
+      } else {
+        clearNewTxDraft(type);
+      }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [
+    type,
+    expr,
+    selectedAssetId,
+    destId,
+    liabilityId,
+    counterparty,
+    foreignCode,
+    state.isCross,
+    state.toAmount,
+    linked.controls.lead,
+    linked.controls.rateOverride,
+    rateMode,
+    description,
+    date,
+    time,
+    category,
+    budgetId,
+    budgetManuallySet,
+    tags,
+    billId,
+    billName,
+    notes,
+    extraSplits,
+    detailsOpen,
+  ]);
+
+  // Synchronously flush unsaved draft when switching apps (e.g., opening SMS) or hiding/closing the page
+  useEffect(() => {
+    const flush = () => {
+      if (!draftHydratedRef.current || skipNextDraftSaveRef.current) return;
+      const draft = latestDraftRef.current;
+      if (!draft) return;
+      if (hasMeaningfulDraft(draft)) {
+        saveNewTxDraft({ ...draft, updatedAt: Date.now() });
+      } else {
+        clearNewTxDraft(draft.type);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, []);
 
   // Displayed primary expression: when cross-currency is driven by the foreign target amount (`lead === "to"`),
   // show the live exchange-rate-converted account amount (`state.fromAmount`).
@@ -701,163 +850,300 @@ function WalletCalculatorForm({
     setCurrencyModalOpen(false);
   }
 
-  const addAnotherRef = useRef(false);
-  const mutation = useMutation({
-    mutationFn: async () => {
-      if (!asset) throw new Error("Choose an account.");
-      const amount = state.fromAmount || (expr ? parseAmount(evaluateCalcExpression(expr)) : "");
-      if (!amount || new Decimal(amount).lte(0)) throw new Error("Enter an amount greater than zero.");
-      if (state.isCross && (!state.toAmount || new Decimal(state.toAmount).lte(0))) {
-        throw new Error(`Enter the ${otherCur?.code} amount.`);
-      }
+  function defaultDescription() {
+    if (type === "transfer") return `Transfer to ${dest?.attributes.name ?? "account"}`;
+    if (counterparty.trim()) return counterparty.trim();
+    if (category.trim()) return category.trim();
+    return type === "withdrawal" ? "Expense" : "Income";
+  }
 
-      const split: NewSplit = {
-        type,
-        date: isoDateTimeWithOffset(date, time),
-        amount,
-        description: description.trim() || defaultDescription(),
-        currency_code: assetCur?.code || undefined,
-        category_name: type === "transfer" ? undefined : category.trim() || undefined,
-        tags: tags
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean),
-        notes: notes.trim() || undefined,
-      };
-      if (state.isCross) {
-        split.foreign_amount = state.toAmount;
-        split.foreign_currency_code = otherCur!.code;
-      }
-      if (type === "withdrawal") {
-        split.source_id = asset.id;
-        if (linkedLiability) {
-          split.destination_id = linkedLiability.id;
-          if (!split.category_name) {
-            split.category_name = resolveLiabilityCategory({
-              direction: linkedLiability.attributes.liability_direction,
-              txType: "withdrawal",
-              prefs: dashboardPrefsQ.data?.liabilityCategories,
-              categories: categoriesQ.data,
-            });
-          }
-        } else if (counterparty.trim()) {
-          split.destination_name = counterparty.trim();
-        }
-        if (budgetId) split.budget_id = budgetId;
-        if (billId) split.bill_id = billId;
-        if (billName) split.bill_name = billName;
-      } else if (type === "deposit") {
-        split.destination_id = asset.id;
-        if (linkedLiability) {
-          split.source_id = linkedLiability.id;
-          if (!split.category_name) {
-            split.category_name = resolveLiabilityCategory({
-              direction: linkedLiability.attributes.liability_direction,
-              txType: "deposit",
-              prefs: dashboardPrefsQ.data?.liabilityCategories,
-              categories: categoriesQ.data,
-            });
-          }
-        } else if (counterparty.trim()) {
-          split.source_name = counterparty.trim();
-        }
-      } else {
-        if (!dest) throw new Error("Choose the destination account.");
-        split.source_id = asset.id;
-        split.destination_id = dest.id;
-        // Firefly III requires movements between an Asset account and a Liability account
-        // to use type "deposit" (Liability -> Asset) or "withdrawal" (Asset -> Liability).
-        const srcIsLiab = isLiabilityAccount(asset);
-        const dstIsLiab = isLiabilityAccount(dest);
-        if (srcIsLiab && !dstIsLiab) {
-          split.type = "deposit";
-          split.category_name =
-            category.trim() ||
-            resolveLiabilityCategory({
-              direction: asset.attributes.liability_direction,
-              txType: "deposit",
-              prefs: dashboardPrefsQ.data?.liabilityCategories,
-              categories: categoriesQ.data,
-            });
-        } else if (!srcIsLiab && dstIsLiab) {
-          split.type = "withdrawal";
-          split.category_name =
-            category.trim() ||
-            resolveLiabilityCategory({
-              direction: dest.attributes.liability_direction,
-              txType: "withdrawal",
-              prefs: dashboardPrefsQ.data?.liabilityCategories,
-              categories: categoriesQ.data,
-            });
-        }
-      }
+  function triggerSave(addAnother = false) {
+    const now = Date.now();
+    if (now - lastSubmitAtRef.current < 300) return;
 
-      const { splits: payloadSplits, groupTitle } = buildTransactionSplitsPayload(
-        split,
-        type === "transfer" ? [] : extraSplits,
-      );
-      const res = await api.createTransaction(payloadSplits, groupTitle);
-      const journalId =
-        res.data.attributes.transactions?.[0]?.transaction_journal_id ||
-        res.data.id;
+    if (!asset) {
+      setError("Choose an account.");
+      return;
+    }
+    const amount = state.fromAmount || (expr ? parseAmount(evaluateCalcExpression(expr)) : "");
+    if (!amount || new Decimal(amount).lte(0)) {
+      setError("Enter an amount greater than zero.");
+      return;
+    }
+    if (state.isCross && (!state.toAmount || new Decimal(state.toAmount).lte(0))) {
+      setError(`Enter the ${otherCur?.code} amount.`);
+      return;
+    }
 
-      if (attachments.length > 0 && journalId) {
-        for (const file of attachments) {
-          await api.uploadTransactionAttachment(String(journalId), file);
+    const split: NewSplit = {
+      type,
+      date: isoDateTimeWithOffset(date, time),
+      amount,
+      description: description.trim() || defaultDescription(),
+      currency_code: assetCur?.code || undefined,
+      category_name: type === "transfer" ? undefined : category.trim() || undefined,
+      tags: tags
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+      notes: notes.trim() || undefined,
+    };
+    if (state.isCross) {
+      split.foreign_amount = state.toAmount;
+      split.foreign_currency_code = otherCur!.code;
+    }
+    if (type === "withdrawal") {
+      split.source_id = asset.id;
+      if (linkedLiability) {
+        split.destination_id = linkedLiability.id;
+        if (!split.category_name) {
+          split.category_name = resolveLiabilityCategory({
+            direction: linkedLiability.attributes.liability_direction,
+            txType: "withdrawal",
+            prefs: dashboardPrefsQ.data?.liabilityCategories,
+            categories: categoriesQ.data,
+          });
         }
+      } else if (counterparty.trim()) {
+        split.destination_name = counterparty.trim();
       }
+      if (budgetId) split.budget_id = budgetId;
+      if (billId) split.bill_id = billId;
+      if (billName) split.bill_name = billName;
+    } else if (type === "deposit") {
+      split.destination_id = asset.id;
+      if (linkedLiability) {
+        split.source_id = linkedLiability.id;
+        if (!split.category_name) {
+          split.category_name = resolveLiabilityCategory({
+            direction: linkedLiability.attributes.liability_direction,
+            txType: "deposit",
+            prefs: dashboardPrefsQ.data?.liabilityCategories,
+            categories: categoriesQ.data,
+          });
+        }
+      } else if (counterparty.trim()) {
+        split.source_name = counterparty.trim();
+      }
+    } else {
+      if (!dest) {
+        setError("Choose the destination account.");
+        return;
+      }
+      split.source_id = asset.id;
+      split.destination_id = dest.id;
+      // Firefly III requires movements between an Asset account and a Liability account
+      // to use type "deposit" (Liability -> Asset) or "withdrawal" (Asset -> Liability).
+      const srcIsLiab = isLiabilityAccount(asset);
+      const dstIsLiab = isLiabilityAccount(dest);
+      if (srcIsLiab && !dstIsLiab) {
+        split.type = "deposit";
+        split.category_name =
+          category.trim() ||
+          resolveLiabilityCategory({
+            direction: asset.attributes.liability_direction,
+            txType: "deposit",
+            prefs: dashboardPrefsQ.data?.liabilityCategories,
+            categories: categoriesQ.data,
+          });
+      } else if (!srcIsLiab && dstIsLiab) {
+        split.type = "withdrawal";
+        split.category_name =
+          category.trim() ||
+          resolveLiabilityCategory({
+            direction: dest.attributes.liability_direction,
+            txType: "withdrawal",
+            prefs: dashboardPrefsQ.data?.liabilityCategories,
+            categories: categoriesQ.data,
+          });
+      }
+    }
 
-      // Only persist the exchange rate if the user selected "Save new exchange rate" (not "Just one-time change")
-      if (
-        state.isCross &&
-        state.isManualRate &&
-        rateMode === "save" &&
-        state.rate &&
-        state.rate.gt(0)
-      ) {
-        try {
-          await api.storeExchangeRate(
-            assetCur!.code,
-            otherCur!.code,
-            state.rate.toSignificantDigits(12).toString(),
+    lastSubmitAtRef.current = now;
+    setError(null);
+
+    const { splits: payloadSplits, groupTitle } = buildTransactionSplitsPayload(
+      split,
+      type === "transfer" ? [] : extraSplits,
+    );
+
+    const targetLiability: Resource<Account> | null =
+      linkedLiability ??
+      (isLiabilityAccount(asset) ? asset : null) ??
+      (isLiabilityAccount(dest) ? dest : null);
+
+    let shouldAutoClose = false;
+    if (targetLiability && (split.type === "deposit" || split.type === "withdrawal")) {
+      const liabCode = targetLiability.attributes.currency_code?.toUpperCase();
+      const effectivePayoffAmount =
+        split.foreign_amount &&
+        split.foreign_currency_code &&
+        liabCode &&
+        split.foreign_currency_code.toUpperCase() === liabCode
+          ? split.foreign_amount
+          : split.amount;
+
+      const payoff = evaluateLiabilityPayoff({
+        account: targetLiability,
+        txType: split.type,
+        isSource: String(split.source_id ?? "") === String(targetLiability.id),
+        isDestination: String(split.destination_id ?? "") === String(targetLiability.id),
+        amount: effectivePayoffAmount,
+      });
+      shouldAutoClose = payoff.shouldAutoClose;
+    }
+
+    const autoCloseLiabilityId = shouldAutoClose && targetLiability ? targetLiability.id : null;
+    const autoCloseLiabilityName = shouldAutoClose && targetLiability ? targetLiability.attributes.name : null;
+
+    const draftSnapshotForRecovery: NewTransactionDraft = {
+      type,
+      expr: expr || amount,
+      selectedAssetId,
+      destId,
+      liabilityId,
+      counterparty,
+      foreignCode,
+      foreignToAmount: state.isCross && linked.controls.lead === "to" ? state.toAmount : "",
+      rateOverride: linked.controls.rateOverride ?? null,
+      rateMode,
+      description,
+      date,
+      time,
+      category,
+      budgetId,
+      budgetManuallySet,
+      tags,
+      billId,
+      billName,
+      notes,
+      extraSplits,
+      detailsOpen,
+      updatedAt: Date.now(),
+    };
+    const pendingAttachments = [...attachments];
+    const pendingRateToSave =
+      state.isCross &&
+      state.isManualRate &&
+      rateMode === "save" &&
+      state.rate &&
+      state.rate.gt(0) &&
+      assetCur?.code &&
+      otherCur?.code
+        ? {
+            fromCode: assetCur.code,
+            toCode: otherCur.code,
+            rate: state.rate.toSignificantDigits(12).toString(),
             date,
-          );
-          qc.invalidateQueries({ queryKey: ["rates"] });
-          qc.invalidateQueries({ queryKey: ["resolved-rate"] });
-          qc.invalidateQueries({ queryKey: ["rates-to-primary"] });
-        } catch (e) {
-          toast(`Transaction saved, but the rate could not be stored: ${(e as Error).message}`, "error");
+          }
+        : null;
+    const pendingDate = date;
+    const savedType = type;
+    const savedLabel = TABS.find((t) => t.type === type)?.label ?? "Transaction";
+    const txDescLabel = split.description || savedLabel;
+
+    // 1. Apply optimistically right now so all balances, dashboard summaries, budgets, and lists update instantly
+    const optimistic = applyOptimisticTransactionCreate(qc, {
+      tempId: makeOfflineTempId("opt-tx"),
+      splits: payloadSplits,
+      groupTitle,
+      autoCloseLiabilityId,
+    });
+
+    // 2. Clear draft & reset UI immediately without waiting for network
+    skipNextDraftSaveRef.current = true;
+    latestDraftRef.current = null;
+    clearNewTxDraft(savedType);
+    setRestoredDraftNotice(false);
+
+    void triggerNativeNotification();
+    if (autoCloseLiabilityName) {
+      toast(`Loan fully paid — ${autoCloseLiabilityName} automatically closed`, "success");
+    } else {
+      toast(`${savedLabel} saved`);
+    }
+    if (asset.id) {
+      pushRecentAccountId(asset.id);
+    }
+    if (savedType !== "transfer" && category.trim()) {
+      recordCategoryUsage(category.trim());
+    }
+    if (savedType === "transfer" && dest) {
+      savePair({ s: asset.id, d: dest.id });
+      setPairs(loadPairs());
+    }
+
+    linked.controls.reset();
+    setExpr("");
+    setDate(isoDate());
+    setTime(isoTime());
+    setDescription("");
+    setTags("");
+    setNotes("");
+    setAttachments([]);
+    setExtraSplits([]);
+    setBudgetManuallySet(false);
+    setBudgetAutoFilled(false);
+    setError(null);
+
+    if (addAnother) {
+      window.setTimeout(() => {
+        skipNextDraftSaveRef.current = false;
+      }, 200);
+      window.scrollTo({ top: 0 });
+    } else {
+      router.push("/");
+    }
+
+    // 3. Commit to Firefly III in the background; roll back & recover draft if the API rejects it
+    void (async () => {
+      try {
+        const res = await api.createTransaction(payloadSplits, groupTitle);
+        const queuedOffline = Boolean((res as unknown as { __offlineQueued?: boolean })?.__offlineQueued);
+
+        if (queuedOffline) {
+          toast("Saved offline — will sync & verify auth when online", "info");
+          return;
         }
-      }
 
-      // Auto-close liability account when a repayment settles the remaining balance
-      let autoClosedLiabilityName: string | null = null;
-      let autoClosedLiabilityId: string | null = null;
-      const queuedOffline = Boolean((res as unknown as { __offlineQueued?: boolean })?.__offlineQueued);
-      const targetLiability: Resource<Account> | null =
-        linkedLiability ??
-        (isLiabilityAccount(asset) ? asset : null) ??
-        (isLiabilityAccount(dest) ? dest : null);
+        optimistic.reconcile(res.data);
 
-      if (!queuedOffline && targetLiability && (split.type === "deposit" || split.type === "withdrawal")) {
-        const liabCode = targetLiability.attributes.currency_code?.toUpperCase();
-        const effectivePayoffAmount =
-          split.foreign_amount &&
-          split.foreign_currency_code &&
-          liabCode &&
-          split.foreign_currency_code.toUpperCase() === liabCode
-            ? split.foreign_amount
-            : split.amount;
+        const journalId =
+          res.data.attributes.transactions?.[0]?.transaction_journal_id || res.data.id;
 
-        const payoff = evaluateLiabilityPayoff({
-          account: targetLiability,
-          txType: split.type,
-          isSource: String(split.source_id ?? "") === String(targetLiability.id),
-          isDestination: String(split.destination_id ?? "") === String(targetLiability.id),
-          amount: effectivePayoffAmount,
-        });
+        if (pendingAttachments.length > 0 && journalId) {
+          try {
+            for (const file of pendingAttachments) {
+              await api.uploadTransactionAttachment(String(journalId), file);
+            }
+          } catch (e) {
+            toast(
+              `Transaction saved, but attachment upload failed: ${(e as Error).message}`,
+              "error",
+            );
+          }
+        }
 
-        if (payoff.shouldAutoClose) {
+        if (pendingRateToSave) {
+          try {
+            await api.storeExchangeRate(
+              pendingRateToSave.fromCode,
+              pendingRateToSave.toCode,
+              pendingRateToSave.rate,
+              pendingRateToSave.date,
+            );
+            void qc.invalidateQueries({ queryKey: ["rates"] });
+            void qc.invalidateQueries({ queryKey: ["resolved-rate"] });
+            void qc.invalidateQueries({ queryKey: ["rates-to-primary"] });
+          } catch (e) {
+            toast(
+              `Transaction saved, but the rate could not be stored: ${(e as Error).message}`,
+              "error",
+            );
+          }
+        }
+
+        if (shouldAutoClose && targetLiability) {
           try {
             await api.updateAccount(
               targetLiability.id,
@@ -865,74 +1151,28 @@ function WalletCalculatorForm({
                 active: false,
                 notes: appendAccountNote(
                   targetLiability.attributes.notes,
-                  `[${date}] Loan paid in full — automatically closed`,
+                  `[${pendingDate}] Loan paid in full — automatically closed`,
                 ),
               }),
             );
-            autoClosedLiabilityName = targetLiability.attributes.name;
-            autoClosedLiabilityId = targetLiability.id;
+            void qc.invalidateQueries({ queryKey: ["account", targetLiability.id] });
+            void qc.invalidateQueries({ queryKey: ["accounts"] });
           } catch {
-            // Do not fail the already-saved repayment transaction if auto-close fails
+            // Do not roll back the already-saved repayment transaction if auto-close fails
           }
         }
+      } catch (e) {
+        optimistic.rollback();
+        saveNewTxDraft({ ...draftSnapshotForRecovery, updatedAt: Date.now() });
+        void triggerNativeNotification(NotificationType.Error);
+        const message = e instanceof Error ? e.message : "Server error";
+        toast(`Could not save “${txDescLabel}”: ${message}`, "error", {
+          durationMs: 8000,
+          actionLabel: "Restore",
+          onAction: () => router.push(`/new?type=${draftSnapshotForRecovery.type}`),
+        });
       }
-
-      return { res, autoClosedLiabilityName, autoClosedLiabilityId };
-    },
-    onSuccess: ({ res, autoClosedLiabilityName, autoClosedLiabilityId }) => {
-      void triggerNativeNotification();
-      const queuedOffline = Boolean((res as unknown as { __offlineQueued?: boolean })?.__offlineQueued);
-      if (queuedOffline) {
-        toast("Saved offline — will sync & verify auth when online", "info");
-      } else if (autoClosedLiabilityName) {
-        toast(`Loan fully paid — ${autoClosedLiabilityName} automatically closed`, "success");
-      } else {
-        toast(`${TABS.find((t) => t.type === type)?.label} saved`);
-      }
-      if (asset?.id) {
-        pushRecentAccountId(asset.id);
-      }
-      if (type !== "transfer" && category.trim()) {
-        recordCategoryUsage(category.trim());
-      }
-      if (type === "transfer" && asset && dest) {
-        savePair({ s: asset.id, d: dest.id });
-        setPairs(loadPairs());
-      }
-      linked.controls.reset();
-      setExpr("");
-      setDate(isoDate());
-      setTime(isoTime());
-      setDescription("");
-      setTags("");
-      setNotes("");
-      setAttachments([]);
-      setExtraSplits([]);
-      setBudgetManuallySet(false);
-      setBudgetAutoFilled(false);
-      setError(null);
-      qc.invalidateQueries({ queryKey: ["accounts"] });
-      if (autoClosedLiabilityId) {
-        qc.invalidateQueries({ queryKey: ["account", autoClosedLiabilityId] });
-      }
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["budgets"] });
-      qc.invalidateQueries({ queryKey: ["tags-list"] });
-      if (addAnotherRef.current) {
-        addAnotherRef.current = false;
-        window.scrollTo({ top: 0 });
-      } else {
-        router.push("/");
-      }
-    },
-    onError: (e) => setError((e as Error).message),
-  });
-
-  function triggerSave(addAnother = false) {
-    if (mutation.isPending) return;
-    addAnotherRef.current = addAnother;
-    mutation.mutate();
+    })();
   }
 
   // Physical keyboard / numpad support when not focused inside an interactive element
@@ -975,13 +1215,6 @@ function WalletCalculatorForm({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
-
-  function defaultDescription() {
-    if (type === "transfer") return `Transfer to ${dest?.attributes.name ?? "account"}`;
-    if (counterparty.trim()) return counterparty.trim();
-    if (category.trim()) return category.trim();
-    return type === "withdrawal" ? "Expense" : "Income";
-  }
 
   if (accountsQ.isLoading) {
     return (
@@ -1161,14 +1394,14 @@ function WalletCalculatorForm({
       }}
     >
       {/* Top Bar + Mode Tabs + Saved Templates */}
-      <div className="flex flex-col gap-3 border-b border-border p-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-4">
+      <div className="flex flex-col gap-3 border-b border-border p-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-4 [@media(max-height:600px)]:gap-1.5 [@media(max-height:600px)]:py-1.5">
         <div className="flex items-center justify-between gap-2">
           <Button
             type="button"
             variant="ghost"
             size="icon"
             data-compact-control="true"
-            className="size-10 min-h-0 min-w-0 shrink-0"
+            className="size-10 min-h-0 min-w-0 shrink-0 [@media(max-height:600px)]:size-9"
             onClick={handleCancelOrBack}
             aria-label={detailsOpen ? "Back to calculator" : "Back"}
           >
@@ -1183,9 +1416,8 @@ function WalletCalculatorForm({
               size="sm"
               variant="secondary"
               data-compact-control="true"
-              className="h-9 min-h-0 px-2.5 sm:px-3"
+              className="h-9 min-h-0 px-2.5 sm:px-3 [@media(max-height:600px)]:h-8"
               onClick={() => triggerSave(true)}
-              disabled={mutation.isPending}
               aria-label="Save and add another"
               title="Save and stay here to add another (Ctrl+Shift+Enter)"
             >
@@ -1196,8 +1428,7 @@ function WalletCalculatorForm({
               type="submit"
               size="sm"
               data-compact-control="true"
-              className="h-9 min-h-0 px-3"
-              loading={mutation.isPending}
+              className="h-9 min-h-0 px-3 [@media(max-height:600px)]:h-8"
               aria-label="Save transaction"
               title="Save transaction (Enter or Ctrl+Enter)"
             >
@@ -1216,12 +1447,72 @@ function WalletCalculatorForm({
           activeTab={type}
           onChange={(newType) => router.replace(`/new?type=${newType}`, { scroll: false })}
           className="grid grid-cols-3"
-          tabClassName="h-10 min-h-0 min-w-0 gap-1 px-1.5 text-xs sm:h-12 sm:gap-2 sm:px-4 sm:text-sm"
+          tabClassName="h-10 min-h-0 min-w-0 gap-1 px-1.5 text-xs sm:h-12 sm:gap-2 sm:px-4 sm:text-sm [@media(max-height:600px)]:h-8"
           ariaLabel="Transaction types"
         />
       </div>
 
       <ErrorBox error={error} />
+
+      {restoredDraftNotice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 border-b border-primary/25 bg-primary-soft/60 px-3 py-1.5 text-xs text-fg"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <RotateCcw className="size-3.5 shrink-0 text-primary" aria-hidden />
+            <span className="truncate font-medium">Restored unsaved draft</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => {
+                skipNextDraftSaveRef.current = true;
+                latestDraftRef.current = null;
+                clearNewTxDraft(type);
+                setRestoredDraftNotice(false);
+                linked.controls.reset(false);
+                setExpr("");
+                setAssetId(null);
+                setDestId(null);
+                setLiabilityId(null);
+                setCounterparty("");
+                setForeignCode("");
+                setDescription("");
+                setDate(isoDate());
+                setTime(isoTime());
+                setCategory("");
+                setBudgetId("");
+                setBudgetManuallySet(false);
+                setBudgetAutoFilled(false);
+                setTags("");
+                setBillId(null);
+                setBillName(null);
+                setNotes("");
+                setExtraSplits([]);
+                setDetailsOpen(false);
+                setError(null);
+                window.setTimeout(() => {
+                  skipNextDraftSaveRef.current = false;
+                }, 150);
+              }}
+              className="rounded-md px-2 py-0.5 text-[11px] font-semibold text-danger hover:bg-surface"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => setRestoredDraftNotice(false)}
+              aria-label="Dismiss restored draft notice"
+              className="rounded-md p-0.5 text-muted hover:bg-surface hover:text-fg"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ADAPTIVE WORKSPACE:
           - Mobile (< lg): flips between Keypad/Amount pane and Details pane via swipe or pull-tab
@@ -1240,7 +1531,7 @@ function WalletCalculatorForm({
           )}
         >
           {/* MOBILE ONLY (< lg) KEYPAD VIEW */}
-          <div className="relative flex flex-1 flex-col justify-between lg:hidden">
+          <div className="relative flex flex-1 flex-col justify-between overflow-y-auto lg:hidden">
             <div
               key={type}
               className={cn(
@@ -1299,9 +1590,9 @@ function WalletCalculatorForm({
                 </div>
               )}
               {/* Giant Amount Display + Aligned Details Pull-Tab */}
-              <div className={cn("relative flex min-h-24 flex-col items-center justify-center rounded-xl px-10 py-3 transition-colors", accentSoft)}>
+              <div className={cn("relative flex min-h-24 flex-col items-center justify-center rounded-xl px-10 py-3 transition-colors [@media(max-height:600px)]:min-h-14 [@media(max-height:600px)]:py-1.5", accentSoft)}>
                 <div className="flex items-baseline gap-2">
-                  <span className={cn("tabular text-4xl font-semibold tracking-tight sm:text-5xl", accentText)}>
+                  <span className={cn("tabular text-4xl font-semibold tracking-tight sm:text-5xl [@media(max-height:600px)]:text-2xl", accentText)}>
                     {type === "withdrawal" ? "−" : type === "deposit" ? "+" : ""}
                     {expr || state.fromAmount || "0"}
                   </span>
@@ -1314,7 +1605,7 @@ function WalletCalculatorForm({
                   </span>
                 )}
                 {type !== "transfer" && category && (
-                  <Badge className="mt-2">{category.replace(/\s*:\s*/g, " › ")}</Badge>
+                  <Badge className="mt-2 [@media(max-height:600px)]:mt-1">{category.replace(/\s*:\s*/g, " › ")}</Badge>
                 )}
                 <button
                   data-compact-control="true"
@@ -1337,7 +1628,7 @@ function WalletCalculatorForm({
                     type="button"
                     onClick={() => setActiveSubView("source-account")}
                     aria-label="Select primary account"
-                    className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition [@media(max-height:600px)]:min-h-9 [@media(max-height:600px)]:py-1"
                   >
                     {asset && (
                       <ResourceIconBadge
@@ -1358,11 +1649,12 @@ function WalletCalculatorForm({
 
                 {type === "transfer" ? (
                   <button
+                    data-compact-control="true"
                     type="button"
                     onClick={swapTransferAccounts}
                     title="Swap source and destination accounts"
                     aria-label="Swap source and destination accounts"
-                    className="mb-0.5 flex size-10 items-center justify-center rounded-xl border border-border bg-surface-2 text-muted hover:text-fg"
+                    className="mb-0.5 flex size-10 items-center justify-center rounded-xl border border-border bg-surface-2 text-muted hover:text-fg [@media(max-height:600px)]:size-9"
                   >
                     <ArrowLeftRight className="size-4" aria-hidden />
                   </button>
@@ -1378,7 +1670,7 @@ function WalletCalculatorForm({
                       type="button"
                       onClick={() => setActiveSubView("dest-account")}
                       aria-label="Select destination account"
-                      className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition [@media(max-height:600px)]:min-h-9 [@media(max-height:600px)]:py-1"
                     >
                       {dest && (
                         <ResourceIconBadge
@@ -1404,7 +1696,7 @@ function WalletCalculatorForm({
                       type="button"
                       onClick={() => setActiveSubView("category")}
                       aria-label="Select category"
-                      className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition [@media(max-height:600px)]:min-h-9 [@media(max-height:600px)]:py-1"
                     >
                       {category && (
                         <ResourceIconBadge
@@ -1435,7 +1727,7 @@ function WalletCalculatorForm({
                   type="button"
                   onClick={() => setActiveSubView("counterparty")}
                   aria-label={type === "withdrawal" ? "Select payee or merchant" : "Select payer"}
-                  className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition"
+                  className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-left text-sm font-medium text-fg hover:bg-surface-2 active:scale-[0.98] transition [@media(max-height:600px)]:min-h-9 [@media(max-height:600px)]:py-1"
                 >
                   {linkedLiability ? (
                     <ResourceIconBadge
@@ -1518,21 +1810,21 @@ function WalletCalculatorForm({
 
             {/* 1-Tap Recent Merchant / Payee Chips (Mobile) */}
             {/* Quick Date, Time & Budget Strip above keypad (Mobile) */}
-            <div className="flex items-center justify-between gap-1 border-b border-border bg-surface-2/40 px-2.5 py-1.5">
+            <div className="flex items-center justify-between gap-1 border-b border-border bg-surface-2/40 px-2.5 py-1.5 [@media(max-height:600px)]:py-1">
               <div className="flex shrink-0 items-center gap-1">
                 <input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   aria-label="Transaction date"
-                  className="h-9 rounded-lg border border-border bg-surface px-1.5 py-0 text-base md:text-xs font-medium text-fg outline-none focus:border-primary"
+                  className="h-9 rounded-lg border border-border bg-surface px-1.5 py-0 text-base md:text-xs font-medium text-fg outline-none focus:border-primary [@media(max-height:600px)]:h-8"
                 />
                 <TimeInput24h
                   compact
                   value={time}
                   onChange={setTime}
                   aria-label="Transaction time"
-                  className="h-9 px-1.5 py-0 text-base md:text-xs"
+                  className="h-9 px-1.5 py-0 text-base md:text-xs [@media(max-height:600px)]:h-8"
                 />
               </div>
               {type === "withdrawal" && activeBudgets.length > 0 && (
@@ -1541,7 +1833,7 @@ function WalletCalculatorForm({
                   type="button"
                   onClick={() => setActiveSubView("budget")}
                   aria-label="Select budget"
-                  className="ml-auto inline-flex h-9 min-w-0 max-w-[148px] items-center gap-0.5 rounded-lg border border-border bg-surface px-2 text-sm md:text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95"
+                  className="ml-auto inline-flex h-9 min-w-0 max-w-[148px] items-center gap-0.5 rounded-lg border border-border bg-surface px-2 text-sm md:text-xs font-medium text-fg outline-none transition hover:bg-surface-2 active:scale-95 [@media(max-height:600px)]:h-8"
                 >
                   <span className={cn("truncate", !selectedBudget && "text-muted")}>
                     {selectedBudget ? selectedBudget.attributes.name : "No budget"}
@@ -1583,7 +1875,7 @@ function WalletCalculatorForm({
                     key={digit}
                     type="button"
                     onClick={() => onCalcPress(digit)}
-                    className="flex min-h-16 items-center justify-center text-2xl font-normal text-fg hover:bg-surface-2/60 active:bg-surface-2"
+                    className="flex min-h-16 items-center justify-center text-2xl font-normal text-fg hover:bg-surface-2/60 active:bg-surface-2 [@media(max-height:600px)]:min-h-10 [@media(max-height:600px)]:text-lg"
                   >
                     {digit}
                   </button>
@@ -1591,14 +1883,14 @@ function WalletCalculatorForm({
                 <button
                   type="button"
                   onClick={() => onCalcPress(".")}
-                  className="flex min-h-16 items-center justify-center text-2xl font-normal text-fg hover:bg-surface-2/60 active:bg-surface-2"
+                  className="flex min-h-16 items-center justify-center text-2xl font-normal text-fg hover:bg-surface-2/60 active:bg-surface-2 [@media(max-height:600px)]:min-h-10 [@media(max-height:600px)]:text-lg"
                 >
                   .
                 </button>
                 <button
                   type="button"
                   onClick={() => onCalcPress("0")}
-                  className="flex min-h-16 items-center justify-center text-2xl font-normal text-fg hover:bg-surface-2/60 active:bg-surface-2"
+                  className="flex min-h-16 items-center justify-center text-2xl font-normal text-fg hover:bg-surface-2/60 active:bg-surface-2 [@media(max-height:600px)]:min-h-10 [@media(max-height:600px)]:text-lg"
                 >
                   0
                 </button>
@@ -1606,7 +1898,7 @@ function WalletCalculatorForm({
                   type="button"
                   onClick={() => onCalcPress("BACK")}
                   aria-label="Backspace"
-                  className="flex min-h-16 items-center justify-center text-muted hover:bg-surface-2/60 active:bg-surface-2"
+                  className="flex min-h-16 items-center justify-center text-muted hover:bg-surface-2/60 active:bg-surface-2 [@media(max-height:600px)]:min-h-10 [@media(max-height:600px)]:text-lg"
                 >
                   <Delete className="size-5" />
                 </button>
@@ -1623,9 +1915,10 @@ function WalletCalculatorForm({
                 ].map((op) => (
                   <button
                     key={op.key}
+                    data-compact-control="true"
                     type="button"
                     onClick={() => onCalcPress(op.key)}
-                    className="flex items-center justify-center text-xl font-medium text-muted hover:text-fg active:bg-border"
+                    className="flex items-center justify-center text-xl font-medium text-muted hover:text-fg active:bg-border [@media(max-height:600px)]:min-h-8 [@media(max-height:600px)]:text-base"
                   >
                     {op.label}
                   </button>

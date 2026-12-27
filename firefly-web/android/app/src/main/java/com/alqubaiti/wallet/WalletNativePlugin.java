@@ -57,7 +57,7 @@ public class WalletNativePlugin extends Plugin {
     private static final String KEY_ALIAS = "wallet_firefly_creds_v1";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
-    private static final long BACKGROUND_RELOCK_MS = 5000L;
+    private static final long BACKGROUND_RELOCK_MS = 60000L;
 
     private final ExecutorService httpExecutor = Executors.newCachedThreadPool();
 
@@ -637,16 +637,19 @@ public class WalletNativePlugin extends Plugin {
                     }
                 }
 
-                InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
                 String responseBody = "";
-                if (is != null) {
-                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                    byte[] chunk = new byte[8192];
-                    int n;
-                    while ((n = is.read(chunk)) != -1) {
-                        buffer.write(chunk, 0, n);
+                if (status >= 400 || conn.getContentLength() != 0) {
+                    try (InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
+                        if (is != null) {
+                            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                            byte[] chunk = new byte[8192];
+                            int n;
+                            while ((n = is.read(chunk)) != -1) {
+                                buffer.write(chunk, 0, n);
+                            }
+                            responseBody = buffer.toString(StandardCharsets.UTF_8.name());
+                        }
                     }
-                    responseBody = buffer.toString(StandardCharsets.UTF_8.name());
                 }
 
                 JSObject ret = new JSObject();
@@ -655,9 +658,16 @@ public class WalletNativePlugin extends Plugin {
                 ret.put("body", responseBody);
                 ret.put("contentType", conn.getContentType() != null ? conn.getContentType() : "application/json");
                 ret.put("networkError", false);
+                conn = null;
                 return ret;
-            } finally {
+            } catch (Exception e) {
                 if (conn != null) {
+                    conn.disconnect();
+                }
+                throw e;
+            } finally {
+                // Only disconnect when aborting a redirect hop; successful responses keep the socket in pool
+                if (conn != null && hop == maxRedirects) {
                     conn.disconnect();
                 }
             }

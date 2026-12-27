@@ -191,9 +191,15 @@ export function SpeedDialFab({
         />
       )}
 
-      <div className="pointer-events-none fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 md:right-8 md:bottom-8">
+      <div
+        data-speed-dial-root="true"
+        className="pointer-events-none fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 md:right-8 md:bottom-8"
+      >
         {showSpeedDial && (
-          <div ref={actionsRef} className="pointer-events-none flex flex-col items-end gap-2">
+          <div
+            ref={actionsRef}
+            className="pointer-events-none flex max-h-[calc(100dvh-9rem)] flex-col items-end gap-2 overflow-y-auto no-scrollbar"
+          >
             {templates.map((t, tIdx) => {
               const IconComp = ICON_CATALOG[t.icon] ?? Copy;
               // Stagger delay starts from bottom-most template upward

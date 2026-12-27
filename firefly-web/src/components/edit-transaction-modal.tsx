@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { NotificationType } from "@capacitor/haptics";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -17,6 +18,8 @@ import {
 import Decimal from "decimal.js";
 import { api } from "@/lib/firefly/api";
 import { companionFetch } from "@/lib/offline-sync";
+import { applyOptimisticTransactionUpdate } from "@/lib/optimistic-transactions";
+import { triggerNativeNotification } from "@/components/capacitor-bridge";
 import type { DashboardPreferences } from "@/lib/dashboard-cards";
 import {
   computeBudgetOnCategoryChange,
@@ -554,9 +557,12 @@ export function EditTransactionModal({
     setBudgetAutoFilled(nextBudget.budgetAutoFilled);
   };
 
-  const updateMut = useMutation({
-    mutationFn: async () => {
-      const payload = buildEditTransactionPayload({
+  const submitGuardRef = useRef(false);
+  const submitEdit = () => {
+    if (submitGuardRef.current) return;
+    let payload: Partial<NewSplit>[];
+    try {
+      payload = buildEditTransactionPayload({
         splits,
         activeSplitIndex: activeSplitIdx,
         draft: {
@@ -565,40 +571,49 @@ export function EditTransactionModal({
         },
         liabilityAccounts,
       });
-      return api.updateTransaction(
-        group.id,
-        payload,
-        splits.length > 1 ? groupTitle.trim() || group.attributes.group_title || undefined : undefined,
-      );
-    },
-    onSuccess: (res) => {
-      const queuedOffline = Boolean(
-        (res as unknown as { __offlineQueued?: boolean })?.__offlineQueued,
-      );
-      toast(
-        queuedOffline ? "Edit queued offline — will sync when online" : "Transaction updated",
-        queuedOffline ? "info" : "success",
-      );
-      if (draft.sourceId) pushRecentAccountId(draft.sourceId);
-      if (txType !== "transfer" && draft.category.trim()) {
-        recordCategoryUsage(draft.category.trim());
-      }
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["accounts"] });
-      qc.invalidateQueries({ queryKey: ["account"] });
-      qc.invalidateQueries({ queryKey: ["account-transactions-30d"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["budgets"] });
-      qc.invalidateQueries({ queryKey: ["budgets-list"] });
-      qc.invalidateQueries({ queryKey: ["summary"] });
-      qc.invalidateQueries({ queryKey: ["reports"] });
-      qc.invalidateQueries({ queryKey: ["tags-list"] });
-      if (res?.data) onSaved?.(res.data);
-      setOpen(false);
-      setTimeout(onClose, 220);
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
+    } catch (e) {
+      toast((e as Error).message, "error");
+      return;
+    }
+
+    submitGuardRef.current = true;
+    const nextGroupTitle =
+      splits.length > 1 ? groupTitle.trim() || group.attributes.group_title || undefined : undefined;
+    const optimistic = applyOptimisticTransactionUpdate(qc, {
+      oldGroup: group,
+      newSplits: payload,
+      newGroupTitle: nextGroupTitle,
+    });
+
+    if (draft.sourceId) pushRecentAccountId(draft.sourceId);
+    if (txType !== "transfer" && draft.category.trim()) {
+      recordCategoryUsage(draft.category.trim());
+    }
+    toast("Transaction updated", "success");
+    setOpen(false);
+    setTimeout(onClose, 220);
+
+    void api
+      .updateTransaction(group.id, payload, nextGroupTitle)
+      .then((res) => {
+        const queuedOffline = Boolean(
+          (res as unknown as { __offlineQueued?: boolean })?.__offlineQueued,
+        );
+        if (queuedOffline) {
+          toast("Edit queued offline — will sync when online", "info");
+        } else {
+          optimistic.reconcile(res?.data);
+        }
+        if (res?.data) onSaved?.(res.data);
+      })
+      .catch((e) => {
+        optimistic.rollback();
+        void triggerNativeNotification(NotificationType.Error);
+        toast(`Could not update transaction: ${(e as Error).message}`, "error", {
+          durationMs: 7000,
+        });
+      });
+  };
 
   if (!activeSplit || (!open && !rendered)) return null;
 
@@ -727,7 +742,7 @@ export function EditTransactionModal({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              updateMut.mutate();
+              submitEdit();
             }}
             className="flex max-h-[92dvh] flex-col overflow-hidden"
           >
@@ -764,7 +779,6 @@ export function EditTransactionModal({
               <Button
                 type="submit"
                 size="sm"
-                loading={updateMut.isPending}
                 aria-label="Save transaction"
                 className="h-10 min-h-0 rounded-xl px-4 text-sm font-semibold"
               >
@@ -858,7 +872,7 @@ export function EditTransactionModal({
                           } else if (action === "submit" || action === "submit-another") {
                             e.preventDefault();
                             e.stopPropagation();
-                            if (!updateMut.isPending) updateMut.mutate();
+                            submitEdit();
                           }
                         }}
                         placeholder="0.00"

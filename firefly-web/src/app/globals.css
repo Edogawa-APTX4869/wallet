@@ -1087,3 +1087,34 @@ html.is-dashboard-dragging {
 [data-density="compact"] .density-card:not(.p-0) {
   padding: 0.625rem 0.75rem;
 }
+
+/* Android split-screen & short multi-window polish */
+@media (max-height: 540px) {
+  [data-mobile-bottom-nav] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--surface) !important;
+  }
+  [data-mobile-bottom-nav] a {
+    min-height: 42px;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+  header.sticky.top-0 {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--surface) !important;
+    padding-top: max(0.25rem, env(safe-area-inset-top));
+    padding-bottom: 0.25rem;
+  }
+}
+
+@media (max-height: 520px) {
+  body:has(input:focus, textarea:focus) [data-mobile-bottom-nav],
+  body:has(input:focus, textarea:focus) [data-speed-dial-root],
+  body:has(input:focus, textarea:focus) [data-ai-chatbar-pill] {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translate3d(0, 120%, 0) !important;
+  }
+}

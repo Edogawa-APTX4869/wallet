@@ -27,6 +27,12 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/firefly/api";
 import { companionFetch } from "@/lib/offline-sync";
+import { makeOfflineTempId } from "@/lib/offline-store";
+import {
+  applyOptimisticTransactionCreate,
+  applyOptimisticTransactionDelete,
+  findCachedTransactionGroupById,
+} from "@/lib/optimistic-transactions";
 import { suppressNativeAutoLock } from "@/lib/native-wallet";
 import type { NewSplit } from "@/lib/firefly/types";
 import type {
@@ -776,7 +782,24 @@ export function MagicChatPanel({
       split.destination_id = destAcc?.id;
     }
 
-    const createdGroup = await api.createTransaction([split]);
+    const tempId = makeOfflineTempId("opt-tx");
+    const optimistic = applyOptimisticTransactionCreate(qc, {
+      tempId,
+      splits: [split],
+    });
+    let createdGroup;
+    try {
+      createdGroup = await api.createTransaction([split]);
+    } catch (err) {
+      optimistic.rollback();
+      throw err;
+    }
+    const queuedOffline = Boolean(
+      (createdGroup as unknown as { __offlineQueued?: boolean })?.__offlineQueued,
+    );
+    if (!queuedOffline) {
+      optimistic.reconcile(createdGroup.data);
+    }
     if (matchedAcc?.id) pushRecentAccountId(matchedAcc.id);
     if (d.type !== "transfer" && d.category_name) recordCategoryUsage(d.category_name);
     const journalId =
@@ -845,7 +868,15 @@ export function MagicChatPanel({
 
   const undoDraftMut = useMutation({
     mutationFn: async ({ txId }: { msgId: string; draftId: string; txId: string }) => {
-      await api.deleteTransaction(txId);
+      const cached = findCachedTransactionGroupById(qc, txId);
+      const handle = cached ? applyOptimisticTransactionDelete(qc, cached) : null;
+      try {
+        await api.deleteTransaction(txId);
+        handle?.settle();
+      } catch (err) {
+        handle?.rollback();
+        throw err;
+      }
     },
     onSuccess: (_res, { msgId, draftId }) => {
       toast("Transaction undone", "info");
@@ -1973,6 +2004,7 @@ export function MagicChatbar({
       </ModalSheet>
 
       <div
+        data-ai-chatbar-pill="true"
         className={cn(
           "fixed right-4 bottom-[calc(8.625rem+env(safe-area-inset-bottom))] z-35 transition-all duration-150 md:right-8 md:bottom-[6.125rem]",
           !minimized && "md:pointer-events-none md:opacity-0 md:scale-95",

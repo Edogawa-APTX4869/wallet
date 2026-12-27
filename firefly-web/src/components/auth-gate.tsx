@@ -21,6 +21,7 @@ import { Button, ErrorBox } from "@/components/ui";
 export function AppAuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [status, setStatus] = useState<WalletSessionStatus | null>(null);
+  const [hasUnlockedOnce, setHasUnlockedOnce] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
   const [lockError, setLockError] = useState<string | null>(null);
   const promptAttemptedForLockRef = useRef(false);
@@ -30,7 +31,10 @@ export function AppAuthGate({ children }: { children: React.ReactNode }) {
     const next = await getWalletSessionStatus();
     setStatus(next);
     if (!next.connected) {
+      setHasUnlockedOnce(false);
       router.replace("/login");
+    } else if (!next.biometricLocked) {
+      setHasUnlockedOnce(true);
     }
     if (!next.biometricLocked) {
       promptAttemptedForLockRef.current = false;
@@ -75,7 +79,10 @@ export function AppAuthGate({ children }: { children: React.ReactNode }) {
         if (!active) return;
         setStatus(next);
         if (!next.connected) {
+          setHasUnlockedOnce(false);
           router.replace("/login");
+        } else if (!next.biometricLocked) {
+          setHasUnlockedOnce(true);
         }
         if (!next.biometricLocked) {
           promptAttemptedForLockRef.current = false;
@@ -136,6 +143,7 @@ export function AppAuthGate({ children }: { children: React.ReactNode }) {
   }, [status, handleUnlock]);
 
   async function handleSignOut() {
+    setHasUnlockedOnce(false);
     await resetAllOfflineData();
     await disconnectWalletSession();
     router.replace("/login");
@@ -154,65 +162,84 @@ export function AppAuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (status.biometricLocked) {
-    const cleanHost = (status.url ?? "").replace(/^https?:\/\//, "");
-    return (
-      <div
-        data-testid="biometric-lock-screen"
-        className="flex min-h-dvh items-center justify-center bg-bg p-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
-      >
-        <div className="w-full max-w-sm rounded-3xl border border-border bg-surface p-6 shadow-xl">
-          <div className="mb-6 flex flex-col items-center gap-3 text-center">
-            <div className="relative flex size-16 items-center justify-center rounded-2xl bg-primary text-primary-fg shadow-lg">
-              <Fingerprint className="size-8" aria-hidden />
-              <span className="absolute -right-1.5 -bottom-1.5 flex size-6 items-center justify-center rounded-full border-2 border-surface bg-success text-white">
-                <ShieldCheck className="size-3.5" aria-hidden />
-              </span>
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-fg">Wallet Locked</h1>
-              <p className="mt-1 text-xs text-muted">
-                Verify with your fingerprint or screen lock to open{" "}
-                {cleanHost ? <span className="font-medium text-fg">{cleanHost}</span> : "Wallet"}.
-              </p>
-            </div>
+  const cleanHost = (status.url ?? "").replace(/^https?:\/\//, "");
+  const lockOverlay = status.biometricLocked ? (
+    <div
+      data-testid="biometric-lock-screen"
+      className={
+        hasUnlockedOnce
+          ? "fixed inset-0 z-[9999] flex min-h-dvh items-center justify-center bg-bg p-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+          : "flex min-h-dvh items-center justify-center bg-bg p-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+      }
+    >
+      <div className="w-full max-w-sm rounded-3xl border border-border bg-surface p-6 shadow-xl">
+        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+          <div className="relative flex size-16 items-center justify-center rounded-2xl bg-primary text-primary-fg shadow-lg">
+            <Fingerprint className="size-8" aria-hidden />
+            <span className="absolute -right-1.5 -bottom-1.5 flex size-6 items-center justify-center rounded-full border-2 border-surface bg-success text-white">
+              <ShieldCheck className="size-3.5" aria-hidden />
+            </span>
           </div>
-
-          <div className="flex flex-col gap-3">
-            <ErrorBox error={lockError} />
-
-            <Button
-              type="button"
-              size="lg"
-              loading={unlocking}
-              onClick={() => void handleUnlock()}
-              className="w-full"
-            >
-              {status.biometryType === "device_credential" ? (
-                <>
-                  <KeyRound className="size-4" aria-hidden /> Unlock with Screen Lock
-                </>
-              ) : (
-                <>
-                  <Fingerprint className="size-4" aria-hidden /> Unlock with Fingerprint
-                </>
-              )}
-            </Button>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => void handleSignOut()}
-              className="text-muted hover:text-danger"
-            >
-              <LogOut className="size-4" aria-hidden /> Disconnect &amp; Change Account
-            </Button>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-fg">Wallet Locked</h1>
+            <p className="mt-1 text-xs text-muted">
+              Verify with your fingerprint or screen lock to open{" "}
+              {cleanHost ? <span className="font-medium text-fg">{cleanHost}</span> : "Wallet"}.
+            </p>
           </div>
         </div>
+
+        <div className="flex flex-col gap-3">
+          <ErrorBox error={lockError} />
+
+          <Button
+            type="button"
+            size="lg"
+            loading={unlocking}
+            onClick={() => void handleUnlock()}
+            className="w-full"
+          >
+            {status.biometryType === "device_credential" ? (
+              <>
+                <KeyRound className="size-4" aria-hidden /> Unlock with Screen Lock
+              </>
+            ) : (
+              <>
+                <Fingerprint className="size-4" aria-hidden /> Unlock with Fingerprint
+              </>
+            )}
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void handleSignOut()}
+            className="text-muted hover:text-danger"
+          >
+            <LogOut className="size-4" aria-hidden /> Disconnect &amp; Change Account
+          </Button>
+        </div>
       </div>
-    );
+    </div>
+  ) : null;
+
+  // Cold launch while locked: mount zero financial data until first unlock completes
+  if (status.biometricLocked && !hasUnlockedOnce) {
+    return lockOverlay;
   }
 
-  return <AppShell serverUrl={status.url ?? ""}>{children}</AppShell>;
+  // Subsequent re-lock (e.g. after checking SMS): keep AppShell mounted behind an opaque lock overlay
+  // so form inputs, active modals, and scroll position survive completely intact.
+  return (
+    <>
+      <div
+        aria-hidden={status.biometricLocked || undefined}
+        className={status.biometricLocked ? "invisible pointer-events-none select-none" : undefined}
+      >
+        <AppShell serverUrl={status.url ?? ""}>{children}</AppShell>
+      </div>
+      {lockOverlay}
+    </>
+  );
 }

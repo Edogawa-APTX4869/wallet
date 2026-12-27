@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/firefly/api";
+import type { Resource, TransactionGroup } from "@/lib/firefly/types";
+import {
+  applyOptimisticTransactionDelete,
+  findCachedTransactionGroupById,
+  type OptimisticDeleteHandle,
+} from "@/lib/optimistic-transactions";
 import { useToast } from "@/components/providers";
 
 export interface UseUndoableDeleteOptions {
@@ -14,7 +20,8 @@ export interface UseUndoableDeleteOptions {
 
 /**
  * Buffers transaction deletions behind a 5-second Undo toast before committing the
- * API delete request, flushing any pending deletions cleanly on unmount.
+ * API delete request, immediately reversing balances & hiding rows locally via
+ * optimistic cache updates and flushing cleanly on unmount.
  */
 export function useUndoableDeleteTransaction(options?: UseUndoableDeleteOptions) {
   const qc = useQueryClient();
@@ -27,28 +34,38 @@ export function useUndoableDeleteTransaction(options?: UseUndoableDeleteOptions)
 
   const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set());
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const optimisticHandlesRef = useRef<Map<string, OptimisticDeleteHandle>>(new Map());
 
   const delMut = useMutation({
     mutationFn: (id: string) => api.deleteTransaction(id),
     onSuccess: (_res, id) => {
+      const handle = optimisticHandlesRef.current.get(id);
+      optimisticHandlesRef.current.delete(id);
+      if (handle) {
+        handle.settle();
+      } else {
+        qc.invalidateQueries({ queryKey: ["transactions"] });
+        qc.invalidateQueries({ queryKey: ["accounts"] });
+        qc.invalidateQueries({ queryKey: ["dashboard"] });
+        qc.invalidateQueries({ queryKey: ["budgets"] });
+        qc.invalidateQueries({ queryKey: ["budget-limits"] });
+        qc.invalidateQueries({ queryKey: ["tags"] });
+        qc.invalidateQueries({ queryKey: ["tags-list"] });
+      }
       setPendingDeleteIds((prev) => {
         if (!prev.has(id)) return prev;
         const next = new Set(prev);
         next.delete(id);
         return next;
       });
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["accounts"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      qc.invalidateQueries({ queryKey: ["budgets"] });
-      qc.invalidateQueries({ queryKey: ["budget-limits"] });
-      qc.invalidateQueries({ queryKey: ["tags"] });
-      qc.invalidateQueries({ queryKey: ["tags-list"] });
       for (const key of extraKeysRef.current ?? []) {
         qc.invalidateQueries({ queryKey: [...key] });
       }
     },
     onError: (e, id) => {
+      const handle = optimisticHandlesRef.current.get(id);
+      optimisticHandlesRef.current.delete(id);
+      handle?.rollback();
       setPendingDeleteIds((prev) => {
         if (!prev.has(id)) return prev;
         const next = new Set(prev);
@@ -77,8 +94,15 @@ export function useUndoableDeleteTransaction(options?: UseUndoableDeleteOptions)
   }, []);
 
   const scheduleDelete = useCallback(
-    (id: string) => {
+    (idOrGroup: string | Resource<TransactionGroup>) => {
+      const id = typeof idOrGroup === "string" ? idOrGroup : idOrGroup.id;
       if (timersRef.current.has(id)) return;
+      const group =
+        typeof idOrGroup === "string" ? findCachedTransactionGroupById(qc, id) : idOrGroup;
+      if (group) {
+        const handle = applyOptimisticTransactionDelete(qc, group);
+        optimisticHandlesRef.current.set(id, handle);
+      }
       setPendingDeleteIds((prev) => new Set(prev).add(id));
       const timer = setTimeout(() => {
         timersRef.current.delete(id);
@@ -93,6 +117,9 @@ export function useUndoableDeleteTransaction(options?: UseUndoableDeleteOptions)
           if (activeTimer) {
             clearTimeout(activeTimer);
             timersRef.current.delete(id);
+            const handle = optimisticHandlesRef.current.get(id);
+            optimisticHandlesRef.current.delete(id);
+            handle?.rollback();
             setPendingDeleteIds((prev) => {
               const next = new Set(prev);
               next.delete(id);
@@ -103,7 +130,7 @@ export function useUndoableDeleteTransaction(options?: UseUndoableDeleteOptions)
         },
       });
     },
-    [delayMs, toast],
+    [delayMs, qc, toast],
   );
 
   return {
