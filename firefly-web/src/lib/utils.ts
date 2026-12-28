@@ -21,9 +21,9 @@ export function formatMoney(
   code?: string | null,
   decimals?: number | null,
   symbol?: string | null,
-  opts: { signed?: boolean; skipCurrency?: boolean } = {},
+  opts: { signed?: boolean; skipCurrency?: boolean; ignorePrivacy?: boolean } = {},
 ): string {
-  if (isPrivacyMode()) return PRIVACY_MASK;
+  if (isPrivacyMode() && !opts.ignorePrivacy) return PRIVACY_MASK;
   let n: number;
   try {
     n = new Decimal(amount ?? 0).toNumber();

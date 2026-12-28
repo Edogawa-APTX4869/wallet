@@ -1427,12 +1427,16 @@ export function DashboardClient() {
     liquidBalance: selectedBalancePrimary,
   };
 
-  // Sync live balance & 30d summary snapshot to native Android Home Screen Widgets
+  // Sync live balance, 30d & 7d summary snapshot to native Android Home Screen Widgets
   const widgetSummary30 = computeMetricsForPeriod(30);
-  const widgetTotalText = formatMoney(selectedBalancePrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals);
-  const widgetEarnedText = formatMoney(widgetSummary30.incomeSum.toFixed(primaryDecimals), primaryCode, primaryDecimals);
-  const widgetSpentText = formatMoney(widgetSummary30.expenseSum.toFixed(primaryDecimals), primaryCode, primaryDecimals);
-  const widgetNetText = formatMoney(widgetSummary30.netCashflow.toFixed(primaryDecimals), primaryCode, primaryDecimals, undefined, { signed: true });
+  const widgetSummary7 = computeMetricsForPeriod(7);
+  const widgetTotalText = formatMoney(selectedBalancePrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals, primary?.symbol, { ignorePrivacy: true });
+  const widgetEarnedText = formatMoney(widgetSummary30.incomeSum.toFixed(primaryDecimals), primaryCode, primaryDecimals, primary?.symbol, { ignorePrivacy: true });
+  const widgetSpentText = formatMoney(widgetSummary30.expenseSum.toFixed(primaryDecimals), primaryCode, primaryDecimals, primary?.symbol, { ignorePrivacy: true });
+  const widgetNetText = formatMoney(widgetSummary30.netCashflow.toFixed(primaryDecimals), primaryCode, primaryDecimals, primary?.symbol, { signed: true, ignorePrivacy: true });
+  const widgetEarned7Text = formatMoney(widgetSummary7.incomeSum.toFixed(primaryDecimals), primaryCode, primaryDecimals, primary?.symbol, { ignorePrivacy: true });
+  const widgetSpent7Text = formatMoney(widgetSummary7.expenseSum.toFixed(primaryDecimals), primaryCode, primaryDecimals, primary?.symbol, { ignorePrivacy: true });
+  const widgetNet7Text = formatMoney(widgetSummary7.netCashflow.toFixed(primaryDecimals), primaryCode, primaryDecimals, primary?.symbol, { signed: true, ignorePrivacy: true });
   const hasAccountsData = Boolean(accountsQ.data && accountsQ.data.length > 0);
   useEffect(() => {
     if (!hasAccountsData) return;
@@ -1445,9 +1449,22 @@ export function DashboardClient() {
       earned30dText: widgetEarnedText,
       spent30dText: widgetSpentText,
       net30dText: widgetNetText,
+      earned7dText: widgetEarned7Text,
+      spent7dText: widgetSpent7Text,
+      net7dText: widgetNet7Text,
       updatedAtLabel: `Updated ${hh}:${mm}`,
     });
-  }, [hasAccountsData, primaryCode, widgetTotalText, widgetEarnedText, widgetSpentText, widgetNetText]);
+  }, [
+    hasAccountsData,
+    primaryCode,
+    widgetTotalText,
+    widgetEarnedText,
+    widgetSpentText,
+    widgetNetText,
+    widgetEarned7Text,
+    widgetSpent7Text,
+    widgetNet7Text,
+  ]);
 
   const showAttentionStrip =
     !alertsStripDismissed && (dueSoonBills.length > 0 || dashboardBudgetAlerts.length > 0);

@@ -328,6 +328,32 @@ function WalletCalculatorForm({
   const latestDraftRef = useRef<NewTransactionDraft | null>(null);
   const lastSubmitAtRef = useRef(0);
 
+  const widgetDeepLinkSig = [
+    searchParams.get("type") ?? "",
+    searchParams.get("foreignCode") ?? "",
+    searchParams.get("amount") ?? "",
+    searchParams.get("sourceId") ?? "",
+    searchParams.get("destId") ?? "",
+    searchParams.get("sharedText") ?? "",
+  ].join("|");
+  const [lastWidgetDeepLinkSig, setLastWidgetDeepLinkSig] = useState(widgetDeepLinkSig);
+  if (widgetDeepLinkSig !== lastWidgetDeepLinkSig) {
+    setLastWidgetDeepLinkSig(widgetDeepLinkSig);
+    const nextForeign = searchParams.get("foreignCode");
+    const nextAmount = searchParams.get("amount");
+    const nextSourceId = searchParams.get("sourceId");
+    const nextDestId = searchParams.get("destId");
+    if (nextForeign !== null) setForeignCode(nextForeign);
+    else if (searchParams.get("type")) setForeignCode("");
+    if (nextSourceId) setAssetId(nextSourceId);
+    if (nextDestId) setDestId(nextDestId);
+    if (nextAmount) {
+      setSeededUrlAmount(false);
+    } else if (nextForeign) {
+      setExpr("");
+    }
+  }
+
   if (type !== lastType) {
     setModeDir(MODE_ORDER[type] > MODE_ORDER[lastType] ? "next" : "prev");
     setLastType(type);

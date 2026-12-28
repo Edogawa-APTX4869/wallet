@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
@@ -35,13 +35,19 @@ import { evaluateCalcExpression } from "@/lib/math-expr";
 import {
   buildEffectiveWatchlist,
   convertWithRate,
+  fetchMarketReferenceRates,
   formatConvertedAmount,
   loadConverterPrefs,
   loadPinnedPairs,
+  loadRecentForeignCurrencies,
+  loadTravelCurrency,
   normalizeExchangeCurrencies,
+  recordRecentForeignCurrency,
+  resolveMarketRate,
   resolveRateFromList,
   saveConverterPrefs,
   smartQuickAmountsForRate,
+  subscribeWatchlistPrefs,
 } from "@/lib/exchange";
 import {
   buildSmartDigestItems,
@@ -1013,6 +1019,14 @@ function CurrencyConverterWidget({ ctx }: { ctx: ExtraCardContext }) {
     staleTime: 60_000,
   });
 
+  const marketQ = useQuery({
+    queryKey: ["market-fx-rates", ctx.primaryCode],
+    queryFn: () => fetchMarketReferenceRates(ctx.primaryCode),
+    enabled: currencies.length > 1,
+    staleTime: 30 * 60_000,
+    retry: false,
+  });
+
   const [saved] = useState(() => loadConverterPrefs());
   const [fromState, setFromState] = useState(() => saved?.from || ctx.primaryCode);
   const [toState, setToState] = useState(() => saved?.to || "");
@@ -1030,15 +1044,17 @@ function CurrencyConverterWidget({ ctx }: { ctx: ExtraCardContext }) {
 
   const toMeta = currencies.find((c) => c.code === toCode);
   const storedRates = ratesQ.data ?? [];
-  const resolved = resolveRateFromList(storedRates, fromCode, toCode, ctx.primaryCode);
+  const storedResolved = resolveRateFromList(storedRates, fromCode, toCode, ctx.primaryCode);
+  const marketRate = !storedResolved ? resolveMarketRate(marketQ.data, fromCode, toCode) : null;
+  const effectiveRate = storedResolved?.rate ?? marketRate ?? null;
   const evaluated = amountExpr.trim()
     ? /[+\-*/()]/.test(amountExpr)
       ? evaluateCalcExpression(amountExpr)
       : parseAmount(amountExpr)
     : "";
   const converted =
-    resolved && evaluated ? convertWithRate(evaluated, resolved.rate, toMeta?.decimals ?? 2) : "";
-  const chips = smartQuickAmountsForRate(resolved?.rate ?? null).slice(0, 4);
+    effectiveRate && evaluated ? convertWithRate(evaluated, effectiveRate, toMeta?.decimals ?? 2) : "";
+  const chips = smartQuickAmountsForRate(effectiveRate).slice(0, 4);
 
   const updatePrefs = (nextFrom: string, nextTo: string, nextAmt: string) => {
     saveConverterPrefs({ from: nextFrom, to: nextTo, amount: nextAmt });
@@ -1068,6 +1084,7 @@ function CurrencyConverterWidget({ ctx }: { ctx: ExtraCardContext }) {
             onChange={(e) => {
               setFromState(e.target.value);
               updatePrefs(e.target.value, toCode, amountExpr);
+              recordRecentForeignCurrency(e.target.value, ctx.primaryCode);
             }}
             className="h-9 text-base md:text-xs"
           >
@@ -1098,6 +1115,7 @@ function CurrencyConverterWidget({ ctx }: { ctx: ExtraCardContext }) {
             onChange={(e) => {
               setToState(e.target.value);
               updatePrefs(fromCode, e.target.value, amountExpr);
+              recordRecentForeignCurrency(e.target.value, ctx.primaryCode);
             }}
             className="h-9 text-base md:text-xs"
           >
@@ -1154,8 +1172,8 @@ function CurrencyConverterWidget({ ctx }: { ctx: ExtraCardContext }) {
             <span className="text-xs font-bold text-primary">{toCode}</span>
           </div>
           <p className="mt-0.5 truncate font-mono text-[11px] text-muted tabular">
-            {resolved
-              ? `1 ${fromCode} = ${formatRate(resolved.rate)} ${toCode}`
+            {effectiveRate
+              ? `1 ${fromCode} = ${formatRate(effectiveRate)} ${toCode}${marketRate && !storedResolved ? " · Live" : ""}`
               : "Add or sync a rate in Exchange"}
           </p>
         </div>
@@ -1190,7 +1208,11 @@ function ExchangeRatesWatchlistWidget({
 }) {
   const currenciesQ = useCurrencies();
   const [flipped, setFlipped] = useState(false);
-  const [pinned] = useState(() => loadPinnedPairs());
+  const [prefsRev, setPrefsRev] = useState(0);
+
+  useEffect(() => {
+    return subscribeWatchlistPrefs(() => setPrefsRev((v) => v + 1));
+  }, []);
 
   const enabledCodes = useMemo(() => {
     const list = normalizeExchangeCurrencies(currenciesQ.data, ctx.primaryCode)
@@ -1209,12 +1231,32 @@ function ExchangeRatesWatchlistWidget({
     staleTime: 60_000,
   });
 
+  const marketQ = useQuery({
+    queryKey: ["market-fx-rates", ctx.primaryCode],
+    queryFn: () => fetchMarketReferenceRates(ctx.primaryCode),
+    enabled: enabledCodes.length > 1,
+    staleTime: 30 * 60_000,
+    retry: false,
+  });
+
+  const { pinned, travelCurrency, recentForeignCodes } = useMemo(
+    () => ({
+      pinned: loadPinnedPairs(),
+      travelCurrency: loadTravelCurrency(),
+      recentForeignCodes: loadRecentForeignCurrencies(),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prefsRev],
+  );
+
   const storedRates = ratesQ.data ?? [];
   const watchlist = buildEffectiveWatchlist({
     pinnedPairs: pinned,
     primaryCode: ctx.primaryCode,
     enabledCodes,
     storedRates,
+    travelCurrency,
+    recentForeignCodes,
     limit,
   });
 
@@ -1222,7 +1264,9 @@ function ExchangeRatesWatchlistWidget({
     const f = flipped ? p.to : p.from;
     const t = flipped ? p.from : p.to;
     const resolved = resolveRateFromList(storedRates, f, t, ctx.primaryCode);
-    return { from: f, to: t, resolved };
+    const marketRate = !resolved ? resolveMarketRate(marketQ.data, f, t) : null;
+    const rate = resolved?.rate ?? marketRate ?? null;
+    return { from: f, to: t, rate, date: resolved?.date, isMarket: Boolean(!resolved && marketRate) };
   });
 
   return (
@@ -1230,7 +1274,7 @@ function ExchangeRatesWatchlistWidget({
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold tracking-wider text-muted uppercase">
-            Watched pairs
+            Watched pairs{travelCurrency ? ` · ${travelCurrency}` : ""}
           </span>
           <button
             type="button"
@@ -1259,14 +1303,18 @@ function ExchangeRatesWatchlistWidget({
                     <Badge tone="primary" className="shrink-0">
                       {r.from} → {r.to}
                     </Badge>
-                    {r.resolved?.date && (
-                      <span className="truncate text-[11px] text-muted">
-                        {formatDate(r.resolved.date)}
-                      </span>
+                    {r.isMarket ? (
+                      <span className="truncate text-[11px] text-primary">Live</span>
+                    ) : (
+                      r.date && (
+                        <span className="truncate text-[11px] text-muted">
+                          {formatDate(r.date)}
+                        </span>
+                      )
                     )}
                   </div>
                   <span className="shrink-0 font-mono text-xs font-bold tabular text-fg">
-                    {r.resolved ? `${formatRate(r.resolved.rate)} ${r.to}` : "—"}
+                    {r.rate ? `${formatRate(r.rate)} ${r.to}` : "—"}
                   </span>
                 </Link>
               </li>

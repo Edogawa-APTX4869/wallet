@@ -52,6 +52,12 @@ export interface MarketRatesSnapshot {
 export interface NativeWidgetRateEntry {
   from: string;
   to: string;
+  foreignCode: string;
+  source: "Firefly" | "Market";
+  rateNum: string;
+  invRateNum: string;
+  fromDecimals: number;
+  toDecimals: number;
   rateText: string;
   inverseText: string;
   date: string;
@@ -59,14 +65,21 @@ export interface NativeWidgetRateEntry {
   quick50: string;
   quick100: string;
   quickRefText?: string;
+  quickRefAltText?: string;
+  invQuickRefText?: string;
+  invQuickRefAltText?: string;
 }
 
 export interface NativeWidgetSnapshot {
   primaryCode: string;
+  travelCurrency?: string | null;
   totalBalanceText: string;
   earned30dText: string;
   spent30dText: string;
   net30dText: string;
+  earned7dText?: string;
+  spent7dText?: string;
+  net7dText?: string;
   updatedAtLabel: string;
   hideBalances?: boolean;
   topForeignCode: string;
@@ -76,6 +89,9 @@ export interface NativeWidgetSnapshot {
 const WATCHLIST_KEY = "wallet_fx_watchlist_v1";
 const CONVERTER_PREFS_KEY = "wallet_fx_converter_prefs_v1";
 const MARKET_CACHE_KEY = "wallet_market_fx_cache_v1";
+const TRAVEL_CURRENCY_KEY = "wallet_fx_travel_currency_v1";
+const RECENT_CURRENCIES_KEY = "wallet_fx_recent_currencies_v1";
+const WATCHLIST_EVENT = "wallet-fx-watchlist-change";
 const MARKET_CACHE_TTL_MS = 30 * 60 * 1000;
 
 function hasLocalStorage(): boolean {
@@ -363,6 +379,101 @@ export function computeMarketSpreadPct(storedRate: Decimal, marketRate: Decimal)
   return Number(storedRate.minus(marketRate).div(marketRate).mul(100).toFixed(2));
 }
 
+function notifyWatchlistPrefsChanged(): void {
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    try {
+      window.dispatchEvent(new Event(WATCHLIST_EVENT));
+    } catch {
+      /* ignore in stub environments */
+    }
+  }
+}
+
+export function subscribeWatchlistPrefs(listener: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    return () => {};
+  }
+  const onStorage = (e: StorageEvent) => {
+    if (
+      !e.key ||
+      e.key === WATCHLIST_KEY ||
+      e.key === TRAVEL_CURRENCY_KEY ||
+      e.key === RECENT_CURRENCIES_KEY
+    ) {
+      listener();
+    }
+  };
+  window.addEventListener(WATCHLIST_EVENT, listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(WATCHLIST_EVENT, listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function loadTravelCurrency(): string | null {
+  if (!hasLocalStorage()) return null;
+  try {
+    const raw = window.localStorage.getItem(TRAVEL_CURRENCY_KEY);
+    const code = normCode(raw);
+    return code || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveTravelCurrency(code: string | null): string | null {
+  const clean = normCode(code);
+  const val = clean || null;
+  if (hasLocalStorage()) {
+    try {
+      if (val) {
+        window.localStorage.setItem(TRAVEL_CURRENCY_KEY, val);
+      } else {
+        window.localStorage.removeItem(TRAVEL_CURRENCY_KEY);
+      }
+      notifyWatchlistPrefsChanged();
+    } catch {
+      /* ignore */
+    }
+  }
+  return val;
+}
+
+export function loadRecentForeignCurrencies(): string[] {
+  if (!hasLocalStorage()) return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_CURRENCIES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x): x is string => typeof x === "string")
+      .map((x) => normCode(x))
+      .filter(Boolean)
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentForeignCurrency(code: string, primaryCode?: string | null): string[] {
+  const clean = normCode(code);
+  const primary = normCode(primaryCode);
+  const prev = loadRecentForeignCurrencies();
+  if (!clean || (primary && clean === primary)) return prev;
+  const next = [clean, ...prev.filter((c) => c !== clean)].slice(0, 6);
+  if (hasLocalStorage()) {
+    try {
+      window.localStorage.setItem(RECENT_CURRENCIES_KEY, JSON.stringify(next));
+      notifyWatchlistPrefsChanged();
+    } catch {
+      /* ignore */
+    }
+  }
+  return next;
+}
+
 export function loadPinnedPairs(): ExchangePair[] {
   if (!hasLocalStorage()) return [];
   try {
@@ -397,6 +508,7 @@ export function savePinnedPairs(pairs: ExchangePair[]): void {
       clean.push({ from, to });
     }
     window.localStorage.setItem(WATCHLIST_KEY, JSON.stringify(clean.slice(0, 12)));
+    notifyWatchlistPrefsChanged();
   } catch {
     /* ignore quota errors */
   }
@@ -414,6 +526,22 @@ export function togglePinnedPair(
   const next = exists
     ? current.filter((p) => !(p.from === f && p.to === t))
     : [{ from: f, to: t }, ...current].slice(0, 12);
+  savePinnedPairs(next);
+  return next;
+}
+
+export function promotePinnedPair(
+  current: ExchangePair[],
+  from: string,
+  to: string,
+): ExchangePair[] {
+  const f = normCode(from);
+  const t = normCode(to);
+  if (!f || !t || f === t) return current;
+  const next = [
+    { from: f, to: t },
+    ...current.filter((p) => !(p.from === f && p.to === t)),
+  ].slice(0, 12);
   savePinnedPairs(next);
   return next;
 }
@@ -445,51 +573,100 @@ export function saveConverterPrefs(prefs: ConverterPrefs): void {
 }
 
 /**
- * Builds the default ordered watchlist of currency pairs combining user-pinned pairs,
- * active Firefly III stored pairs, and enabled foreign currencies paired against primary.
+ * Builds the default ordered watchlist of currency pairs combining active travel currency,
+ * user-pinned pairs, recent activity, deduplicated stored Firefly III pairs, and remaining enabled currencies.
  */
 export function buildEffectiveWatchlist(params: {
   pinnedPairs: ReadonlyArray<ExchangePair>;
   primaryCode: string;
   enabledCodes: ReadonlyArray<string>;
   storedRates: ReadonlyArray<RateLike>;
+  travelCurrency?: string | null;
+  recentForeignCodes?: ReadonlyArray<string>;
   limit?: number;
 }): ExchangePair[] {
   const primary = normCode(params.primaryCode) || "USD";
-  const max = params.limit ?? 8;
-  const seen = new Set<string>();
+  const max = params.limit ?? 9;
+  const seenExact = new Set<string>();
+  const seenCanonical = new Set<string>();
   const out: ExchangePair[] = [];
 
-  const push = (from: string, to: string) => {
+  const canonicalKey = (a: string, b: string) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+  const pushPinned = (from: string, to: string) => {
     const f = normCode(from);
     const t = normCode(to);
     if (!f || !t || f === t) return;
-    const key = `${f}:${t}`;
-    if (seen.has(key) || out.length >= max) return;
-    seen.add(key);
+    const exact = `${f}:${t}`;
+    if (seenExact.has(exact) || out.length >= max) return;
+    seenExact.add(exact);
+    seenCanonical.add(canonicalKey(f, t));
     out.push({ from: f, to: t });
   };
 
-  for (const p of params.pinnedPairs) push(p.from, p.to);
+  const pushUnique = (from: string, to: string) => {
+    const f = normCode(from);
+    const t = normCode(to);
+    if (!f || !t || f === t) return;
+    const exact = `${f}:${t}`;
+    const canon = canonicalKey(f, t);
+    if (seenExact.has(exact) || seenCanonical.has(canon) || out.length >= max) return;
+    seenExact.add(exact);
+    seenCanonical.add(canon);
+    out.push({ from: f, to: t });
+  };
 
-  // Recent stored rates sorted newest first
+  // 1. Active travel currency takes top spot when explicitly selected
+  const travel = normCode(params.travelCurrency);
+  if (travel && travel !== primary) {
+    pushUnique(primary, travel);
+  }
+
+  // 2. Explicit user-pinned pairs in priority order
+  for (const p of params.pinnedPairs) pushPinned(p.from, p.to);
+
+  // 3. Recently used foreign currencies (if enabled or referenced in stored rates)
+  const knownCodes = new Set<string>();
+  for (const c of params.enabledCodes) {
+    const nc = normCode(c);
+    if (nc) knownCodes.add(nc);
+  }
+  for (const r of params.storedRates) {
+    const rf = normCode(rateFrom(r));
+    const rt = normCode(rateTo(r));
+    if (rf) knownCodes.add(rf);
+    if (rt) knownCodes.add(rt);
+  }
+  for (const code of params.recentForeignCodes ?? []) {
+    const nc = normCode(code);
+    if (nc && nc !== primary && (knownCodes.size === 0 || knownCodes.has(nc))) {
+      pushUnique(primary, nc);
+    }
+  }
+
+  // 4. Recent stored rates involving primary, deduplicated canonically & oriented as primary -> foreign
   const sortedRates = [...params.storedRates].sort((a, b) =>
     normDate(b.attributes.date).localeCompare(normDate(a.attributes.date)),
   );
   for (const r of sortedRates) {
     const rf = normCode(rateFrom(r));
     const rt = normCode(rateTo(r));
-    if (rf === primary || rt === primary) {
-      push(rf, rt);
+    if (rf === primary && rt) {
+      pushUnique(primary, rt);
+    } else if (rt === primary && rf) {
+      pushUnique(primary, rf);
     }
   }
+
+  // 5. Cross-currency stored pairs
   for (const r of sortedRates) {
-    push(rateFrom(r), rateTo(r));
+    pushUnique(rateFrom(r), rateTo(r));
   }
 
+  // 6. Remaining enabled foreign currencies paired against primary (with market fallback on widget)
   for (const code of params.enabledCodes) {
     const c = normCode(code);
-    if (c && c !== primary) push(primary, c);
+    if (c && c !== primary) pushUnique(primary, c);
   }
 
   return out;
@@ -562,8 +739,44 @@ export async function fetchMarketReferenceRates(
   }
 }
 
+export function buildQuickRefPairText(
+  fromCode: string,
+  toCode: string,
+  rate: Decimal,
+  toDecimals: number,
+): { standard: string; alt: string } {
+  const [stdTiers, altTiers] = rate.lt(0.01)
+    ? ([
+        [1000, 5000, 10000],
+        [25000, 50000, 100000],
+      ] as const)
+    : rate.lt(0.08)
+      ? ([
+          [100, 500, 1000],
+          [2500, 5000, 10000],
+        ] as const)
+      : ([
+          [10, 50, 100],
+          [250, 500, 1000],
+        ] as const);
+
+  const fmtLine = (tiers: readonly [number, number, number]) => {
+    const [t0, t1, t2] = tiers;
+    const q0 = formatConvertedAmount(convertWithRate(t0, rate, toDecimals));
+    const q1 = formatConvertedAmount(convertWithRate(t1, rate, toDecimals));
+    const q2 = formatConvertedAmount(convertWithRate(t2, rate, toDecimals));
+    return `${formatConvertedAmount(String(t0))} ${fromCode} = ${q0} ${toCode}  ·  ${formatConvertedAmount(String(t1))} = ${q1} ${toCode}  ·  ${formatConvertedAmount(String(t2))} = ${q2} ${toCode}`;
+  };
+
+  return {
+    standard: fmtLine(stdTiers),
+    alt: fmtLine(altTiers),
+  };
+}
+
 /**
- * Builds the top 3 native Android widget rate rows from the effective watchlist + stored/market rates.
+ * Builds up to 9 native Android widget rate rows (supporting paging & in-place flip)
+ * from the effective watchlist + stored Firefly III / live market rates.
  */
 export function buildNativeWidgetRates(params: {
   watchlist: ReadonlyArray<ExchangePair>;
@@ -571,18 +784,21 @@ export function buildNativeWidgetRates(params: {
   currencies: ReadonlyArray<ExchangeCurrency>;
   primaryCode: string;
   marketSnapshot?: MarketRatesSnapshot | null;
+  maxCount?: number;
 }): NativeWidgetRateEntry[] {
+  const primary = normCode(params.primaryCode) || "USD";
   const decByCode = new Map<string, number>();
   for (const c of params.currencies) decByCode.set(c.code, c.decimals);
 
+  const maxRows = params.maxCount ?? 9;
   const out: NativeWidgetRateEntry[] = [];
   for (const pair of params.watchlist) {
-    if (out.length >= 3) break;
+    if (out.length >= maxRows) break;
     const resolved = resolveRateFromList(
       params.storedRates,
       pair.from,
       pair.to,
-      params.primaryCode,
+      primary,
     );
     const marketRate = !resolved
       ? resolveMarketRate(params.marketSnapshot, pair.from, pair.to)
@@ -590,28 +806,31 @@ export function buildNativeWidgetRates(params: {
     const rate = resolved?.rate ?? marketRate;
     if (!rate || rate.lte(0)) continue;
 
+    const fromDec = decByCode.get(pair.from) ?? 2;
     const toDec = decByCode.get(pair.to) ?? 2;
     const invRate = new Decimal(1).div(rate);
-    const smartTiers = rate.lt(0.01)
-      ? [1000, 5000, 10000]
-      : rate.lt(0.08)
-        ? [100, 500, 1000]
-        : [10, 50, 100];
-    const [t0, t1, t2] = smartTiers;
-    const q0 = formatConvertedAmount(convertWithRate(t0, rate, toDec));
-    const q1 = formatConvertedAmount(convertWithRate(t1, rate, toDec));
-    const q2 = formatConvertedAmount(convertWithRate(t2, rate, toDec));
-    const quickRefText = `${formatConvertedAmount(String(t0))} ${pair.from} = ${q0} ${pair.to}  ·  ${formatConvertedAmount(String(t1))} = ${q1} ${pair.to}  ·  ${formatConvertedAmount(String(t2))} = ${q2} ${pair.to}`;
+    const fwdQuick = buildQuickRefPairText(pair.from, pair.to, rate, toDec);
+    const invQuick = buildQuickRefPairText(pair.to, pair.from, invRate, fromDec);
+    const foreignCode = pair.from !== primary ? pair.from : pair.to;
     out.push({
       from: pair.from,
       to: pair.to,
+      foreignCode,
+      source: resolved ? "Firefly" : "Market",
+      rateNum: rate.toSignificantDigits(10).toFixed(),
+      invRateNum: invRate.toSignificantDigits(10).toFixed(),
+      fromDecimals: fromDec,
+      toDecimals: toDec,
       rateText: `1 ${pair.from} = ${formatRate(rate)} ${pair.to}`,
       inverseText: `1 ${pair.to} = ${formatRate(invRate)} ${pair.from}`,
       date: resolved?.date || (marketRate ? "Market" : ""),
       quick10: `${formatConvertedAmount(convertWithRate(10, rate, toDec))} ${pair.to}`,
       quick50: `${formatConvertedAmount(convertWithRate(50, rate, toDec))} ${pair.to}`,
       quick100: `${formatConvertedAmount(convertWithRate(100, rate, toDec))} ${pair.to}`,
-      quickRefText,
+      quickRefText: fwdQuick.standard,
+      quickRefAltText: fwdQuick.alt,
+      invQuickRefText: invQuick.standard,
+      invQuickRefAltText: invQuick.alt,
     });
   }
   return out;

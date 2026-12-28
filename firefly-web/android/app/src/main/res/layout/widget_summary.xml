@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_card_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="13dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -13,26 +13,64 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Wallet Balance"
-            android:textColor="@color/widget_text_muted"
-            android:textSize="12sp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Wallet Balance"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_summary_updated"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Tap to open"
+                android:textColor="@color/widget_text_muted"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_summary_period_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/widget_surface_pill"
+            android:gravity="center"
+            android:paddingLeft="9dp"
+            android:paddingTop="5dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="5dp"
+            android:text="30d"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_summary_updated"
+            android:id="@+id/widget_summary_privacy_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Tap to open"
-            android:textColor="@color/widget_text_muted"
-            android:textSize="11sp" />
+            android:background="@drawable/widget_accent_soft_pill"
+            android:gravity="center"
+            android:paddingLeft="10dp"
+            android:paddingTop="5dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="5dp"
+            android:text="Hide"
+            android:textColor="@color/widget_accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <TextView
@@ -47,10 +85,20 @@
         android:textSize="23sp"
         android:textStyle="bold" />
 
+    <TextView
+        android:id="@+id/widget_summary_net"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_text_muted"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="7dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -63,11 +111,12 @@
             android:background="@drawable/widget_success_pill"
             android:orientation="vertical"
             android:paddingLeft="10dp"
-            android:paddingTop="8dp"
+            android:paddingTop="7dp"
             android:paddingRight="10dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="7dp">
 
             <TextView
+                android:id="@+id/widget_summary_earned_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Earned (30d)"
@@ -95,11 +144,12 @@
             android:background="@drawable/widget_danger_pill"
             android:orientation="vertical"
             android:paddingLeft="10dp"
-            android:paddingTop="8dp"
+            android:paddingTop="7dp"
             android:paddingRight="10dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="7dp">
 
             <TextView
+                android:id="@+id/widget_summary_spent_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Spent (30d)"
@@ -124,7 +174,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="7dp"
         android:orientation="horizontal">
 
         <TextView
@@ -138,9 +188,9 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingLeft="6dp"
-            android:paddingTop="10dp"
+            android:paddingTop="9dp"
             android:paddingRight="6dp"
-            android:paddingBottom="10dp"
+            android:paddingBottom="9dp"
             android:text="+ Expense"
             android:textColor="@color/widget_accent_fg"
             android:textSize="12sp"
@@ -157,9 +207,9 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingLeft="6dp"
-            android:paddingTop="10dp"
+            android:paddingTop="9dp"
             android:paddingRight="6dp"
-            android:paddingBottom="10dp"
+            android:paddingBottom="9dp"
             android:text="Transfer"
             android:textColor="@color/widget_text_primary"
             android:textSize="12sp"
@@ -175,9 +225,9 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingLeft="6dp"
-            android:paddingTop="10dp"
+            android:paddingTop="9dp"
             android:paddingRight="6dp"
-            android:paddingBottom="10dp"
+            android:paddingBottom="9dp"
             android:text="Exchange"
             android:textColor="@color/widget_accent"
             android:textSize="12sp"

@@ -46,7 +46,6 @@ import { evaluateCalcExpression } from "@/lib/math-expr";
 import {
   buildCheatSheetRows,
   buildEffectiveWatchlist,
-  buildNativeWidgetRates,
   buildRateHistorySeries,
   computeMarketSpreadPct,
   convertWithRate,
@@ -54,11 +53,17 @@ import {
   formatConvertedAmount,
   loadConverterPrefs,
   loadPinnedPairs,
+  loadRecentForeignCurrencies,
+  loadTravelCurrency,
   normalizeExchangeCurrencies,
+  promotePinnedPair,
+  recordRecentForeignCurrency,
   resolveMarketRate,
   resolveRateFromList,
   saveConverterPrefs,
+  saveTravelCurrency,
   smartQuickAmountsForRate,
+  subscribeWatchlistPrefs,
   togglePinnedPair,
   type ExchangePair,
 } from "@/lib/exchange";
@@ -73,7 +78,6 @@ import { companionFetch } from "@/lib/offline-sync";
 import {
   isNativeStandalone,
   requestPinNativeWidget,
-  syncNativeWidgetSnapshot,
   type NativeAndroidWidgetKind,
 } from "@/lib/native-wallet";
 import { triggerNativeHaptic } from "@/components/capacitor-bridge";
@@ -157,7 +161,21 @@ export function ExchangeClient() {
   const [editingCustomRate, setEditingCustomRate] = useState(false);
   const [cheatFlipped, setCheatFlipped] = useState(false);
 
+  const urlSig = `${urlFrom}|${urlTo}|${urlAmount}`;
+  const [lastUrlSig, setLastUrlSig] = useState(urlSig);
+  if (urlSig !== lastUrlSig) {
+    setLastUrlSig(urlSig);
+    if (urlFrom) setFromCodeState(urlFrom);
+    if (urlTo) setToCodeState(urlTo);
+    if (urlAmount) setAmountExpr(urlAmount);
+    setCustomRateStr("");
+  }
+
   const [pinnedPairs, setPinnedPairs] = useState<ExchangePair[]>(() => loadPinnedPairs());
+  const [travelCurrency, setTravelCurrency] = useState<string | null>(() => loadTravelCurrency());
+  const [recentForeignCodes, setRecentForeignCodes] = useState<string[]>(() =>
+    loadRecentForeignCurrencies(),
+  );
   const [showAddRate, setShowAddRate] = useState(false);
   const [newRateFrom, setNewRateFrom] = useState("");
   const [newRateTo, setNewRateTo] = useState("");
@@ -167,6 +185,14 @@ export function ExchangeClient() {
   const [rateFilter, setRateFilter] = useState<string | null>(null);
   const [rateToDelete, setRateToDelete] = useState<{ id: string; label: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeWatchlistPrefs(() => {
+      setPinnedPairs(loadPinnedPairs());
+      setTravelCurrency(loadTravelCurrency());
+      setRecentForeignCodes(loadRecentForeignCurrencies());
+    });
+  }, []);
 
   const fallbackForeign =
     enabledCurrencies.find((c) => c.code !== primaryCode)?.code ??
@@ -278,44 +304,12 @@ export function ExchangeClient() {
         primaryCode,
         enabledCodes: enabledCurrencies.map((c) => c.code),
         storedRates,
-        limit: 8,
+        travelCurrency,
+        recentForeignCodes,
+        limit: 9,
       }),
-    [pinnedPairs, primaryCode, enabledCurrencies, storedRates],
+    [pinnedPairs, primaryCode, enabledCurrencies, storedRates, travelCurrency, recentForeignCodes],
   );
-
-  // Keep native Android home-screen widgets synced with the latest watchlist + rates
-  useEffect(() => {
-    if (!ratesQ.data && !marketQ.data) return;
-    const widgetRates = buildNativeWidgetRates({
-      watchlist: effectiveWatchlist,
-      storedRates,
-      currencies: enabledCurrencies,
-      primaryCode,
-      marketSnapshot: marketQ.data,
-    });
-    if (widgetRates.length === 0) return;
-    const topForeign =
-      widgetRates[0]?.from === primaryCode
-        ? widgetRates[0].to
-        : widgetRates[0]?.from || fallbackForeign;
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    void syncNativeWidgetSnapshot({
-      primaryCode,
-      topForeignCode: topForeign,
-      rates: widgetRates,
-      updatedAtLabel: `Updated ${hh}:${mm}`,
-    });
-  }, [
-    effectiveWatchlist,
-    storedRates,
-    enabledCurrencies,
-    primaryCode,
-    marketQ.data,
-    ratesQ.data,
-    fallbackForeign,
-  ]);
 
   // Multi-currency board: convert current amount into all enabled currencies
   const multiBoardRows = useMemo(() => {
@@ -577,6 +571,7 @@ export function ExchangeClient() {
                   onChange={(e) => {
                     setFromCodeState(e.target.value);
                     setCustomRateStr("");
+                    recordRecentForeignCurrency(e.target.value, primaryCode);
                   }}
                 >
                   {enabledCurrencies.map((c) => (
@@ -609,6 +604,7 @@ export function ExchangeClient() {
                   onChange={(e) => {
                     setToCodeState(e.target.value);
                     setCustomRateStr("");
+                    recordRecentForeignCurrency(e.target.value, primaryCode);
                   }}
                 >
                   {enabledCurrencies.map((c) => (
@@ -1086,7 +1082,11 @@ export function ExchangeClient() {
             </EmptyState>
           ) : (
             <ul className="divide-y divide-border/70">
-              {multiBoardRows.map((row) => (
+              {multiBoardRows.map((row) => {
+                const pairPinned = pinnedPairs.some(
+                  (p) => p.from === fromCode && p.to === row.currency.code,
+                );
+                return (
                 <li
                   key={row.currency.code}
                   className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
@@ -1097,6 +1097,7 @@ export function ExchangeClient() {
                     onClick={() => {
                       setToCodeState(row.currency.code);
                       setCustomRateStr("");
+                      recordRecentForeignCurrency(row.currency.code, primaryCode);
                     }}
                     className="flex min-w-0 flex-1 items-center gap-2.5 text-left transition hover:text-primary"
                   >
@@ -1125,7 +1126,7 @@ export function ExchangeClient() {
                     </div>
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1">
                     <div className="text-right">
                       <p className="font-mono text-sm font-bold tabular text-fg">
                         {row.converted ? formatConvertedAmount(row.converted) : "—"}
@@ -1138,6 +1139,43 @@ export function ExchangeClient() {
                             : row.currency.code}
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      data-compact-control="true"
+                      onClick={() => {
+                        void triggerNativeHaptic();
+                        const next = togglePinnedPair(pinnedPairs, fromCode, row.currency.code);
+                        setPinnedPairs(next);
+                        toast(
+                          pairPinned
+                            ? `Unpinned ${fromCode} → ${row.currency.code}`
+                            : `Pinned ${fromCode} → ${row.currency.code} to widget`,
+                          "info",
+                        );
+                      }}
+                      aria-label={
+                        pairPinned
+                          ? `Unpin ${fromCode} to ${row.currency.code}`
+                          : `Pin ${fromCode} to ${row.currency.code} to widget`
+                      }
+                      title={
+                        pairPinned
+                          ? `Unpin ${fromCode} → ${row.currency.code}`
+                          : `Pin ${fromCode} → ${row.currency.code} to widget`
+                      }
+                      className={cn(
+                        "flex size-8 items-center justify-center rounded-lg transition",
+                        pairPinned
+                          ? "bg-primary-soft text-primary"
+                          : "text-muted hover:bg-surface-2 hover:text-fg",
+                      )}
+                    >
+                      {pairPinned ? (
+                        <PinOff className="size-3.5" aria-hidden />
+                      ) : (
+                        <Pin className="size-3.5" aria-hidden />
+                      )}
+                    </button>
                     {row.converted && (
                       <button
                         type="button"
@@ -1157,7 +1195,8 @@ export function ExchangeClient() {
                     )}
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </Card>
@@ -1376,6 +1415,103 @@ export function ExchangeClient() {
           </div>
         </div>
 
+        {/* Active Travel Currency + Live Widget Slots Control */}
+        <div className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-surface-2/40 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-fg">Travel / Priority Currency</p>
+              <p className="text-[11px] text-muted">
+                Locks your top home-screen slot & Quick Bar expense currency (e.g., GEL while traveling).
+              </p>
+            </div>
+            {travelCurrency && (
+              <Badge tone="primary">Active: {travelCurrency}</Badge>
+            )}
+          </div>
+          <div className="-mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <button
+              type="button"
+              data-compact-control="true"
+              onClick={() => {
+                void triggerNativeHaptic();
+                setTravelCurrency(saveTravelCurrency(null));
+                toast("Travel currency cleared (auto priority)", "info");
+              }}
+              className={cn(
+                "shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                !travelCurrency
+                  ? "border-primary/40 bg-primary-soft text-primary"
+                  : "border-border bg-surface text-muted hover:text-fg",
+              )}
+            >
+              Auto
+            </button>
+            {enabledCurrencies
+              .filter((c) => c.code !== primaryCode)
+              .map((c) => {
+                const active = travelCurrency === c.code;
+                return (
+                  <button
+                    key={c.code}
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => {
+                      void triggerNativeHaptic();
+                      const next = saveTravelCurrency(active ? null : c.code);
+                      setTravelCurrency(next);
+                      if (next) {
+                        setPinnedPairs(promotePinnedPair(pinnedPairs, primaryCode, c.code));
+                        toast(`Travel currency set to ${c.code} (Slot #1)`, "success");
+                      } else {
+                        toast("Travel currency cleared", "info");
+                      }
+                    }}
+                    className={cn(
+                      "shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors",
+                      active
+                        ? "border-primary bg-primary text-primary-fg"
+                        : "border-border bg-surface text-fg hover:border-primary/40",
+                    )}
+                  >
+                    {c.code}
+                  </button>
+                );
+              })}
+          </div>
+
+          {effectiveWatchlist.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
+              <span className="text-[11px] font-medium text-muted">
+                Widget Page 1:
+              </span>
+              {effectiveWatchlist.slice(0, 3).map((pair, idx) => (
+                <button
+                  key={`${pair.from}-${pair.to}`}
+                  type="button"
+                  data-compact-control="true"
+                  onClick={() => {
+                    setFromCodeState(pair.from);
+                    setToCodeState(pair.to);
+                    setCustomRateStr("");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-fg hover:border-primary/40 hover:text-primary"
+                >
+                  <span className="text-muted">#{idx + 1}</span>
+                  <span>
+                    {pair.from} → {pair.to}
+                  </span>
+                </button>
+              ))}
+              {effectiveWatchlist.length > 3 && (
+                <span className="text-[11px] text-muted">
+                  +{effectiveWatchlist.length - 3} more across widget pages
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Android Phone Home Screen Widgets */}
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -1389,18 +1525,18 @@ export function ExchangeClient() {
             {[
               {
                 kind: "exchange" as const,
-                title: "Currency Exchange (4×2)",
-                desc: "Pinned rates, 10/50/100 reference & 1-tap converter",
+                title: "Currency Exchange (4×2+)",
+                desc: "Tap any row to switch currency, flip ⇄, page 1/3 ›, tap quick amounts, or refresh ↻ live rates right from Home.",
               },
               {
                 kind: "summary" as const,
                 title: "Balance & Summary (4×2)",
-                desc: "Total balance, 30d earned/spent & quick actions",
+                desc: "Total balance & net cashflow with in-place 30d/7d toggle, Hide/Show privacy button & fast entry.",
               },
               {
                 kind: "quick_actions" as const,
                 title: "Quick Actions Bar (4×1)",
-                desc: "1-tap Expense, Income, Transfer & Exchange dock",
+                desc: "1-tap Expense (tracks active Travel Currency), Income, Transfer & Exchange dock.",
               },
             ].map((w) => (
               <div

@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_card_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="13dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -14,8 +14,10 @@
         android:orientation="horizontal">
 
         <LinearLayout
+            android:id="@+id/widget_exchange_header_info"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -26,7 +28,7 @@
                 android:maxLines="1"
                 android:text="Currency Exchange"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="15sp"
+                android:textSize="14.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -35,20 +37,54 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Tap to convert"
+                android:text="Tap rows to select"
                 android:textColor="@color/widget_text_muted"
-                android:textSize="11sp" />
+                android:textSize="10.5sp" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_exchange_flip_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/widget_surface_pill"
+            android:gravity="center"
+            android:minWidth="32dp"
+            android:paddingLeft="9dp"
+            android:paddingTop="6dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="6dp"
+            android:text="⇄"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_exchange_refresh_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/widget_surface_pill"
+            android:gravity="center"
+            android:minWidth="32dp"
+            android:paddingLeft="9dp"
+            android:paddingTop="6dp"
+            android:paddingRight="9dp"
+            android:paddingBottom="6dp"
+            android:text="↻"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_exchange_open_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_accent_soft_pill"
-            android:paddingLeft="14dp"
-            android:paddingTop="7dp"
-            android:paddingRight="14dp"
-            android:paddingBottom="7dp"
+            android:paddingLeft="11dp"
+            android:paddingTop="6dp"
+            android:paddingRight="11dp"
+            android:paddingBottom="6dp"
             android:text="Convert"
             android:textColor="@color/widget_accent"
             android:textSize="12sp"
@@ -73,16 +109,16 @@
         android:id="@+id/widget_rate_row_1"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="7dp"
         android:layout_weight="1"
         android:background="@drawable/widget_surface_pill"
         android:gravity="center_vertical"
-        android:minHeight="36dp"
+        android:minHeight="34dp"
         android:orientation="horizontal"
         android:paddingLeft="12dp"
-        android:paddingTop="6dp"
+        android:paddingTop="5dp"
         android:paddingRight="12dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="5dp"
         android:visibility="gone">
 
         <TextView
@@ -90,7 +126,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:text="BHD → USD"
+            android:text="BHD → GEL"
             android:textColor="@color/widget_accent"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -103,9 +139,9 @@
             android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
-            android:text="1 BHD = 2.65 USD"
+            android:text="1 BHD = 7.21 GEL"
             android:textColor="@color/widget_text_primary"
-            android:textSize="14sp"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -113,16 +149,16 @@
         android:id="@+id/widget_rate_row_2"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:layout_weight="1"
         android:background="@drawable/widget_surface_pill"
         android:gravity="center_vertical"
-        android:minHeight="36dp"
+        android:minHeight="34dp"
         android:orientation="horizontal"
         android:paddingLeft="12dp"
-        android:paddingTop="6dp"
+        android:paddingTop="5dp"
         android:paddingRight="12dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="5dp"
         android:visibility="gone">
 
         <TextView
@@ -145,7 +181,7 @@
             android:maxLines="1"
             android:text="1 BHD = 1,032 AMD"
             android:textColor="@color/widget_text_primary"
-            android:textSize="14sp"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -153,16 +189,16 @@
         android:id="@+id/widget_rate_row_3"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:layout_weight="1"
         android:background="@drawable/widget_surface_pill"
         android:gravity="center_vertical"
-        android:minHeight="36dp"
+        android:minHeight="34dp"
         android:orientation="horizontal"
         android:paddingLeft="12dp"
-        android:paddingTop="6dp"
+        android:paddingTop="5dp"
         android:paddingRight="12dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="5dp"
         android:visibility="gone">
 
         <TextView
@@ -170,7 +206,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
-            android:text="BHD → EUR"
+            android:text="BHD → USD"
             android:textColor="@color/widget_accent"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -183,9 +219,89 @@
             android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
+            android:text="1 BHD = 2.65 USD"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/widget_rate_row_4"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_surface_pill"
+        android:gravity="center_vertical"
+        android:minHeight="34dp"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingTop="5dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="5dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widget_rate_pair_4"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="BHD → EUR"
+            android:textColor="@color/widget_accent"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_rate_val_4"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="1"
             android:text="1 BHD = 2.44 EUR"
             android:textColor="@color/widget_text_primary"
-            android:textSize="14sp"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/widget_rate_row_5"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_surface_pill"
+        android:gravity="center_vertical"
+        android:minHeight="34dp"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingTop="5dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="5dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widget_rate_pair_5"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:text="BHD → SAR"
+            android:textColor="@color/widget_accent"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_rate_val_5"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="1"
+            android:text="1 BHD = 9.95 SAR"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -197,51 +313,73 @@
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
         android:textColor="@color/widget_text_muted"
-        android:textSize="12sp"
+        android:textSize="11.5sp"
         android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/widget_exchange_btn_expense"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1.15"
             android:background="@drawable/widget_primary_pill"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
             android:paddingLeft="8dp"
-            android:paddingTop="10dp"
+            android:paddingTop="9dp"
             android:paddingRight="8dp"
-            android:paddingBottom="10dp"
+            android:paddingBottom="9dp"
             android:text="+ Expense"
             android:textColor="@color/widget_accent_fg"
-            android:textSize="13sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_exchange_btn_transfer"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_weight="0.85"
             android:background="@drawable/widget_surface_pill"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
             android:paddingLeft="8dp"
-            android:paddingTop="10dp"
+            android:paddingTop="9dp"
             android:paddingRight="8dp"
-            android:paddingBottom="10dp"
+            android:paddingBottom="9dp"
             android:text="Transfer"
             android:textColor="@color/widget_text_primary"
-            android:textSize="13sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_exchange_page_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_accent_soft_pill"
+            android:gravity="center"
+            android:maxLines="1"
+            android:minWidth="48dp"
+            android:paddingLeft="10dp"
+            android:paddingTop="9dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="9dp"
+            android:text="1/2 ›"
+            android:textColor="@color/widget_accent"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

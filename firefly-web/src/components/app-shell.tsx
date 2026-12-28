@@ -43,6 +43,7 @@ import { focusPageSearchInput } from "@/lib/keyboard";
 import { Eye, EyeOff, Keyboard, Search } from "lucide-react";
 import { ModalSheet } from "@/components/ui";
 import { PageTransition } from "@/components/page-transition";
+import { NativeWidgetSyncer } from "@/components/native-widget-sync";
 
 interface NavChild {
   href: string;
@@ -782,6 +783,7 @@ export function AppShellInner({ children, serverUrl }: { children: React.ReactNo
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
+      <NativeWidgetSyncer />
       {/* Mobile top bar (hidden on full-bleed overlay routes like /new which render their own header) */}
       {!isFullBleedOverlayRoute && (
         <MobileTopHeader
