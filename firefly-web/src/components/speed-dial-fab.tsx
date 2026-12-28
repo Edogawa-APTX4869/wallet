@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Landmark, Plus, Wand2 } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Globe, Landmark, Plus, Wand2 } from "lucide-react";
 import type { TransactionTemplateRow } from "@/lib/server/db";
 import { ICON_CATALOG } from "@/components/resource-icon";
 import { useAiAssistantConfig } from "@/components/magic-chatbar";
@@ -246,6 +246,21 @@ export function SpeedDialFab({
                 <span>AI Magic Chatbar</span>
               </button>
             )}
+
+            <Link
+              href="/exchange"
+              onClick={() => setOpen(false)}
+              style={{ animationDelay: isClosing ? "0ms" : "120ms" }}
+              className={cn(
+                "interactive-tap flex min-h-[48px] items-center gap-2.5 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-md transition-colors hover:bg-surface-2 active:scale-[0.97]",
+                isClosing ? "fab-pill-out pointer-events-none" : "fab-pill-in pointer-events-auto",
+              )}
+            >
+              <span className="flex size-6 items-center justify-center rounded-full bg-primary-soft text-primary">
+                <Globe className="size-3.5" aria-hidden />
+              </span>
+              <span>Currency exchange</span>
+            </Link>
 
             <Link
               href="/accounts?create=1"

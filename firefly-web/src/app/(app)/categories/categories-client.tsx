@@ -651,7 +651,7 @@ export function CategoriesClient() {
                     required
                     autoComplete="off"
                     autoCorrect="on"
-                    autoCapitalize="words"
+                    autoCapitalize="sentences"
                     spellCheck={true}
                     autoFocus
                   />
@@ -673,7 +673,7 @@ export function CategoriesClient() {
                   placeholder="e.g. Groceries, Restaurants, Rent"
                   autoComplete="off"
                   autoCorrect="on"
-                  autoCapitalize="words"
+                  autoCapitalize="sentences"
                   spellCheck={true}
                 />
               )}

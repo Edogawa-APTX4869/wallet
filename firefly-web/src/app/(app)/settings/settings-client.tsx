@@ -1434,26 +1434,34 @@ export function SettingsClient() {
               </p>
             </div>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant={showAddRate ? "secondary" : "primary"}
-            data-compact-control="true"
-            className="shrink-0"
-            onClick={() => setShowAddRate((v) => !v)}
-          >
-            {showAddRate ? (
-              <>
-                <X className="size-3.5" aria-hidden />
-                <span>Close</span>
-              </>
-            ) : (
-              <>
-                <Plus className="size-3.5" aria-hidden />
-                <span>Add rate</span>
-              </>
-            )}
-          </Button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              href="/exchange"
+              className="inline-flex h-9 items-center gap-1 rounded-xl border border-border bg-surface-2 px-2.5 text-xs font-semibold text-fg transition hover:border-primary/40 hover:text-primary active:scale-95"
+            >
+              <span>Converter</span>
+            </Link>
+            <Button
+              type="button"
+              size="sm"
+              variant={showAddRate ? "secondary" : "primary"}
+              data-compact-control="true"
+              className="shrink-0"
+              onClick={() => setShowAddRate((v) => !v)}
+            >
+              {showAddRate ? (
+                <>
+                  <X className="size-3.5" aria-hidden />
+                  <span>Close</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="size-3.5" aria-hidden />
+                  <span>Add rate</span>
+                </>
+              )}
+            </Button>
+          </div>
         </div>
 
         {showAddRate && (

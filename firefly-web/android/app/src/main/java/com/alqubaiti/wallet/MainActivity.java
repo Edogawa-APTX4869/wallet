@@ -86,7 +86,8 @@ public class MainActivity extends BridgeActivity {
     "function revealWidgetDots(target){" +
     "if(!target||!target.closest)return;" +
     "var card=target.closest('.swipeable-card');" +
-    "var dots=card&&card.parentElement?card.parentElement.querySelector('[aria-label=\"View pagination\"]'):target.closest('[aria-label=\"View pagination\"]');" +
+    "var root=card&&(card.closest('[data-swipe-root]')||card.parentElement);" +
+    "var dots=root?root.querySelector('[aria-label=\"View pagination\"]'):target.closest('[aria-label=\"View pagination\"]');" +
     "if(!dots)return;" +
     "dots.classList.add('wallet-dots-visible');" +
     "var prev=dotTimers.get(dots);" +
@@ -134,8 +135,10 @@ public class MainActivity extends BridgeActivity {
     "if(!t||!t.closest)return;" +
     "if(t.closest('input,select,textarea,[data-no-swipe],[data-pagination-dot],[aria-label=\"View pagination\"]'))return;" +
     "var card=t.closest('.swipeable-card:not([data-swipe-v2])');" +
-    "if(!card||!card.parentElement)return;" +
-    "var dots=card.parentElement.querySelector('[aria-label=\"View pagination\"]');" +
+    "if(!card)return;" +
+    "var root=card.closest('[data-swipe-root]')||card.parentElement;" +
+    "if(!root)return;" +
+    "var dots=root.querySelector('[aria-label=\"View pagination\"]');" +
     "var tabs=dots?dots.querySelectorAll('[role=\"tab\"]'):null;" +
     "if(!tabs||tabs.length<=1)return;" +
     "var activeIdx=0;" +

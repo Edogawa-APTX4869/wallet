@@ -433,7 +433,7 @@ export function CategoryCascadeSelect({
                   placeholder="e.g. Food, Housing, Transport"
                   autoComplete="off"
                   autoCorrect="on"
-                  autoCapitalize="words"
+                  autoCapitalize="sentences"
                   spellCheck={true}
                   className="flex-1"
                 />
@@ -481,7 +481,7 @@ export function CategoryCascadeSelect({
                   disabled={!parsed.parent}
                   autoComplete="off"
                   autoCorrect="on"
-                  autoCapitalize="words"
+                  autoCapitalize="sentences"
                   spellCheck={true}
                 />
                 <datalist id={`${id}-sub-list`}>

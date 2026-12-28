@@ -26,6 +26,7 @@ export const STATIC_PALETTE_ITEMS: PaletteItem[] = [
   { id: "go-liabilities", label: "Loans & liabilities", group: "Pages", href: "/accounts?tab=liabilities" },
   { id: "go-transactions", label: "Transactions", group: "Pages", href: "/transactions" },
   { id: "go-reports", label: "Reports", group: "Pages", href: "/reports" },
+  { id: "go-exchange", label: "Currency exchange & converter", group: "Pages", href: "/exchange" },
   { id: "go-budgets", label: "Budgets", group: "Pages", href: "/budgets" },
   { id: "go-categories", label: "Categories", group: "Pages", href: "/categories" },
   { id: "go-tags", label: "Tags", group: "Pages", href: "/tags" },
@@ -198,6 +199,7 @@ export function CommandPalette({
             inputMode="search"
             enterKeyHint="search"
             autoCorrect="on"
+            autoCapitalize="sentences"
             spellCheck={true}
             className="h-14 flex-1 bg-transparent text-base text-fg outline-none placeholder:text-muted"
           />

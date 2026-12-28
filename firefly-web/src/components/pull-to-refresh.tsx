@@ -69,7 +69,7 @@ export function PullToRefresh({ disabled = false }: { disabled?: boolean }) {
       const target = e.target as HTMLElement | null;
       if (
         target?.closest(
-          'input, textarea, select, [role="dialog"], .swipeable-card, [data-no-pull-refresh]',
+          'input, textarea, select, [role="dialog"], .swipeable-card, [data-no-pull-refresh], .touch-none, [data-drag-handle]',
         )
       ) {
         return;
@@ -119,6 +119,20 @@ export function PullToRefresh({ disabled = false }: { disabled?: boolean }) {
       }
     }
 
+    function cancelTouch() {
+      startRef.current.active = false;
+      pullRef.current = 0;
+      if (!refreshingRef.current) {
+        setPullPx(0);
+      }
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden") {
+        cancelTouch();
+      }
+    }
+
     async function finishTouch() {
       const s = startRef.current;
       if (!s.active) return;
@@ -147,12 +161,17 @@ export function PullToRefresh({ disabled = false }: { disabled?: boolean }) {
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchmove", onTouchMove, { passive: true });
     window.addEventListener("touchend", finishTouch, { passive: true });
-    window.addEventListener("touchcancel", finishTouch, { passive: true });
+    window.addEventListener("touchcancel", cancelTouch, { passive: true });
+    window.addEventListener("blur", cancelTouch);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("touchend", finishTouch);
-      window.removeEventListener("touchcancel", finishTouch);
+      window.removeEventListener("touchcancel", cancelTouch);
+      window.removeEventListener("blur", cancelTouch);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      cancelTouch();
     };
   }, [disabled, hasOverlay, qc, sync.isOnline, sync.queue.length, toast]);
 

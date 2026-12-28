@@ -77,11 +77,15 @@ describe("Swipe Physics & Dynamic Depth Effects", () => {
         <div>Panel Content</div>
       </SwipeableWidget>,
     );
+    expect(html).toContain('data-swipe-root="true"');
     expect(html).toContain("swipeable-card");
     expect(html).toContain("touch-pan-y");
     expect(html).toContain('data-swipe-v2="true"');
     expect(html).toContain("cursor-grab");
     expect(html).toContain("Panel Content");
+    expect(html).toMatch(
+      /class="relative flex flex-1 flex-col min-h-0 overflow-hidden"><div[^>]*data-swipe-v2="true"/,
+    );
   });
 
   it("computes edge-resize swipe physics with elastic stretching, rubber-banding, and dynamic blur", () => {
@@ -102,5 +106,61 @@ describe("Swipe Physics & Dynamic Depth Effects", () => {
     expect(shrink.effectiveDx).toBeLessThan(0);
     expect(shrink.scaleX).toBeLessThan(1);
     expect(shrink.blurPx).toBeGreaterThan(0);
+  });
+});
+
+describe("App-wide swipe safety contracts", () => {
+  it("resolves pagination dots via [data-swipe-root] in MainActivity.java", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const java = fs.readFileSync(
+      path.resolve(process.cwd(), "android/app/src/main/java/com/alqubaiti/wallet/MainActivity.java"),
+      "utf8",
+    );
+    expect(java).toContain("card.closest('[data-swipe-root]')||card.parentElement");
+    expect((java.match(/card\.closest\('\[data-swipe-root\]'\)\|\|card\.parentElement/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("upgrades TransactionRow swipe to native non-passive listeners with edge guard, click suppression, and cancel separation", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const src = fs.readFileSync(path.resolve(process.cwd(), "src/components/transaction-row.tsx"), "utf8");
+    expect(src).toContain('el.addEventListener("touchmove", onTouchMove, { passive: false })');
+    expect(src).toContain('el.addEventListener("touchcancel", resetSwipe, { passive: true })');
+    expect(src).toContain("isEdgeSwipeZone(");
+    expect(src).toContain("suppressClickRef");
+    expect(src).toContain("onClickCapture=");
+    expect(src).not.toContain("onTouchStart=");
+    expect(src).not.toContain("onTouchMove=");
+    expect(src).not.toContain("onTouchEnd=");
+  });
+
+  it("hardens /new swipe, Most Frequent category swipe, ModalSheet swipe-down, PullToRefresh, and CashFlowTableCard", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+
+    const newTx = fs.readFileSync(path.resolve(process.cwd(), "src/app/(app)/new/new-transaction.tsx"), "utf8");
+    expect(newTx).toContain("isEdgeSwipeZone(");
+    expect(newTx).toContain("hasHorizontalScrollableAncestor(");
+    expect(newTx).toContain("onTouchCancel=");
+
+    const picker = fs.readFileSync(path.resolve(process.cwd(), "src/components/wallet-selection-views.tsx"), "utf8");
+    expect(picker).toContain("Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY) * 1.35");
+    expect(picker).toContain("isEdgeSwipeZone(");
+    expect(picker).toContain("freqSuppressClickRef");
+    expect(picker).toContain("onTouchCancel=");
+
+    const ui = fs.readFileSync(path.resolve(process.cwd(), "src/components/ui.tsx"), "utf8");
+    expect(ui).toContain("onTouchCancel={handleHeaderTouchCancel}");
+    expect(ui).not.toContain("onTouchCancel={handleHeaderTouchEnd}");
+
+    const ptr = fs.readFileSync(path.resolve(process.cwd(), "src/components/pull-to-refresh.tsx"), "utf8");
+    expect(ptr).toContain(".touch-none");
+    expect(ptr).toContain("[data-drag-handle]");
+    expect(ptr).toContain('window.addEventListener("touchcancel", cancelTouch, { passive: true })');
+    expect(ptr).not.toContain('window.addEventListener("touchcancel", finishTouch');
+
+    const dash = fs.readFileSync(path.resolve(process.cwd(), "src/app/(app)/dashboard-client.tsx"), "utf8");
+    expect(dash).toContain('<div data-no-swipe="true" className="overflow-x-auto">');
   });
 });

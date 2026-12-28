@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, FolderTree, PiggyBank, Plus, Search, Settings, Wallet, X } from "lucide-react";
 import type { Account, Budget, Category, Resource } from "@/lib/firefly/types";
 import { cn } from "@/lib/utils";
@@ -14,7 +14,7 @@ import {
   useResourceMeta,
 } from "@/components/resource-icon";
 import { Badge, Money } from "@/components/ui";
-import { SwipePaginationDots } from "@/components/swipeable-widget";
+import { isEdgeSwipeZone, SwipePaginationDots } from "@/components/swipeable-widget";
 
 function CircularEntityIcon({
   entityType,
@@ -229,6 +229,7 @@ export function FullScreenAccountSelectView({
             inputMode="search"
             enterKeyHint="search"
             autoCorrect="on"
+            autoCapitalize="sentences"
             spellCheck={true}
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
@@ -396,7 +397,15 @@ export function FullScreenCategorySelectView({
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [freqPage, setFreqPage] = useState(0);
   const [freqAnimDir, setFreqAnimDir] = useState<"none" | "next" | "prev">("none");
-  const [freqTouchX, setFreqTouchX] = useState<number | null>(null);
+  const freqTouchRef = useRef<{ x: number; y: number } | null>(null);
+  const freqSuppressClickRef = useRef(false);
+  const freqSuppressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (freqSuppressTimerRef.current) clearTimeout(freqSuppressTimerRef.current);
+    };
+  }, []);
 
   const resolvedOrder = useMemo(() => {
     if (categoryOrder && categoryOrder.length > 0) return categoryOrder;
@@ -661,6 +670,7 @@ export function FullScreenCategorySelectView({
             inputMode="search"
             enterKeyHint="search"
             autoCorrect="on"
+            autoCapitalize="sentences"
             spellCheck={true}
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus
@@ -830,22 +840,50 @@ export function FullScreenCategorySelectView({
                   MOST FREQUENT
                 </div>
                 <div
-                  className="border-b border-border bg-surface px-3 py-4 overflow-hidden"
+                  data-no-swipe="true"
+                  className="border-b border-border bg-surface px-3 py-4 overflow-hidden touch-pan-y"
                   onTouchStart={(e) => {
-                    if (freqPages <= 1) return;
-                    setFreqTouchX(e.touches[0]?.clientX ?? null);
+                    if (freqPages <= 1 || e.touches.length !== 1) {
+                      freqTouchRef.current = null;
+                      return;
+                    }
+                    const t = e.touches[0];
+                    if (!t || (typeof window !== "undefined" && isEdgeSwipeZone(t.clientX, window.innerWidth))) {
+                      freqTouchRef.current = null;
+                      return;
+                    }
+                    freqTouchRef.current = { x: t.clientX, y: t.clientY };
                   }}
                   onTouchEnd={(e) => {
-                    if (freqTouchX === null || freqPages <= 1) return;
-                    const deltaX = (e.changedTouches[0]?.clientX ?? freqTouchX) - freqTouchX;
-                    setFreqTouchX(null);
-                    if (Math.abs(deltaX) > 40) {
+                    const start = freqTouchRef.current;
+                    freqTouchRef.current = null;
+                    if (!start || freqPages <= 1) return;
+                    const t = e.changedTouches[0];
+                    if (!t) return;
+                    const deltaX = t.clientX - start.x;
+                    const deltaY = t.clientY - start.y;
+                    if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY) * 1.35) {
+                      freqSuppressClickRef.current = true;
+                      if (freqSuppressTimerRef.current) clearTimeout(freqSuppressTimerRef.current);
+                      freqSuppressTimerRef.current = setTimeout(() => {
+                        freqSuppressClickRef.current = false;
+                      }, 180);
                       const nextIdx =
                         deltaX < 0
                           ? (safeFreqPage + 1) % freqPages
                           : (safeFreqPage - 1 + freqPages) % freqPages;
                       setFreqAnimDir(deltaX < 0 ? "next" : "prev");
                       setFreqPage(nextIdx);
+                    }
+                  }}
+                  onTouchCancel={() => {
+                    freqTouchRef.current = null;
+                  }}
+                  onClickCapture={(e) => {
+                    if (freqSuppressClickRef.current) {
+                      freqSuppressClickRef.current = false;
+                      e.preventDefault();
+                      e.stopPropagation();
                     }
                   }}
                 >
@@ -1151,7 +1189,7 @@ export function FullScreenCounterpartySelectView({
           }
           enterKeyHint="done"
           autoCorrect="on"
-          autoCapitalize="words"
+          autoCapitalize="sentences"
           spellCheck={true}
           className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
           autoFocus
@@ -1495,6 +1533,7 @@ export function FullScreenBudgetSelectView({
             inputMode="search"
             enterKeyHint="search"
             autoCorrect="on"
+            autoCapitalize="sentences"
             spellCheck={true}
             className="flex-1 bg-transparent text-base md:text-sm text-fg outline-none placeholder:text-muted"
             autoFocus

@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import {
+  ArrowLeftRight,
+  ArrowUpRight,
   CalendarClock,
   ChevronRight,
   Flame,
@@ -25,16 +28,31 @@ import {
 } from "recharts";
 import type { Account, Bill, PiggyBank, Resource, TransactionGroup } from "@/lib/firefly/types";
 import type { DashboardCardConfig } from "@/lib/dashboard-cards";
+import { api } from "@/lib/firefly/api";
+import { useCurrencies } from "@/lib/hooks";
+import { formatRate } from "@/lib/fx/resolve";
+import { evaluateCalcExpression } from "@/lib/math-expr";
+import {
+  buildEffectiveWatchlist,
+  convertWithRate,
+  formatConvertedAmount,
+  loadConverterPrefs,
+  loadPinnedPairs,
+  normalizeExchangeCurrencies,
+  resolveRateFromList,
+  saveConverterPrefs,
+  smartQuickAmountsForRate,
+} from "@/lib/exchange";
 import {
   buildSmartDigestItems,
   type BudgetAlertItem,
   type DueSoonBillItem,
 } from "@/lib/insights";
-import { cn, formatDate, isoDate } from "@/lib/utils";
+import { cn, formatDate, isoDate, parseAmount } from "@/lib/utils";
 import { EditTransactionModal } from "@/components/edit-transaction-modal";
 import { ResourceIconBadge } from "@/components/resource-icon";
 import { accountHref } from "@/lib/native-wallet";
-import { Badge, EmptyState, Money, Progress } from "@/components/ui";
+import { Badge, EmptyState, Input, Money, Progress, Select } from "@/components/ui";
 
 export interface ExtraCardContext {
   transactions: Array<Resource<TransactionGroup>>;
@@ -955,7 +973,316 @@ export function ExtraCard({ card, ctx }: { card: DashboardCardConfig; ctx: Extra
       );
     }
 
+    case "currency_converter":
+      return <CurrencyConverterWidget ctx={ctx} />;
+
+    case "exchange_rates":
+      return <ExchangeRatesWatchlistWidget ctx={ctx} limit={card.recordLimit || 5} />;
+
     default:
       return null;
   }
+}
+
+function CurrencyConverterWidget({ ctx }: { ctx: ExtraCardContext }) {
+  const currenciesQ = useCurrencies();
+  const currencies = useMemo(() => {
+    const normalized = normalizeExchangeCurrencies(currenciesQ.data, ctx.primaryCode).filter(
+      (c) => c.enabled,
+    );
+    if (normalized.length > 0) return normalized;
+    const codes = new Map<string, number>();
+    codes.set(ctx.primaryCode, ctx.primaryDecimals);
+    for (const b of ctx.balancesByCurrency) codes.set(b.code, b.decimals);
+    return [...codes.entries()].map(([code, decimals]) => ({
+      code,
+      name: code,
+      symbol: code,
+      decimals,
+      enabled: true,
+      primary: code === ctx.primaryCode,
+    }));
+  }, [currenciesQ.data, ctx.primaryCode, ctx.primaryDecimals, ctx.balancesByCurrency]);
+
+  const enabledCodesKey = currencies.map((c) => c.code).join(",");
+  const ratesQ = useQuery({
+    queryKey: ["exchange-rates", enabledCodesKey, ctx.primaryCode],
+    queryFn: () =>
+      api.exchangeRates(enabledCodesKey ? enabledCodesKey.split(",") : [], ctx.primaryCode),
+    enabled: currencies.length > 1,
+    staleTime: 60_000,
+  });
+
+  const [saved] = useState(() => loadConverterPrefs());
+  const [fromState, setFromState] = useState(() => saved?.from || ctx.primaryCode);
+  const [toState, setToState] = useState(() => saved?.to || "");
+  const [amountExpr, setAmountExpr] = useState(() => saved?.amount || "100");
+
+  const fallbackForeign =
+    currencies.find((c) => c.code !== ctx.primaryCode)?.code ?? ctx.primaryCode;
+  const fromCode = currencies.some((c) => c.code === fromState) ? fromState : ctx.primaryCode;
+  const toCode =
+    toState && currencies.some((c) => c.code === toState) && toState !== fromCode
+      ? toState
+      : fromCode === ctx.primaryCode
+        ? fallbackForeign
+        : ctx.primaryCode;
+
+  const toMeta = currencies.find((c) => c.code === toCode);
+  const storedRates = ratesQ.data ?? [];
+  const resolved = resolveRateFromList(storedRates, fromCode, toCode, ctx.primaryCode);
+  const evaluated = amountExpr.trim()
+    ? /[+\-*/()]/.test(amountExpr)
+      ? evaluateCalcExpression(amountExpr)
+      : parseAmount(amountExpr)
+    : "";
+  const converted =
+    resolved && evaluated ? convertWithRate(evaluated, resolved.rate, toMeta?.decimals ?? 2) : "";
+  const chips = smartQuickAmountsForRate(resolved?.rate ?? null).slice(0, 4);
+
+  const updatePrefs = (nextFrom: string, nextTo: string, nextAmt: string) => {
+    saveConverterPrefs({ from: nextFrom, to: nextTo, amount: nextAmt });
+  };
+
+  const expenseHref = (() => {
+    const p = new URLSearchParams({ type: "withdrawal" });
+    if (fromCode !== ctx.primaryCode && evaluated) {
+      p.set("amount", evaluated);
+      p.set("foreignCode", fromCode);
+    } else if (toCode !== ctx.primaryCode && converted) {
+      p.set("amount", converted);
+      p.set("foreignCode", toCode);
+    } else if (evaluated) {
+      p.set("amount", evaluated);
+    }
+    return `/new?${p.toString()}`;
+  })();
+
+  return (
+    <div data-no-swipe="true" className="flex flex-1 flex-col justify-between gap-3">
+      <div className="flex flex-col gap-2.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
+          <Select
+            aria-label="Convert from currency"
+            value={fromCode}
+            onChange={(e) => {
+              setFromState(e.target.value);
+              updatePrefs(e.target.value, toCode, amountExpr);
+            }}
+            className="h-9 text-base md:text-xs"
+          >
+            {currencies.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code}
+              </option>
+            ))}
+          </Select>
+
+          <button
+            type="button"
+            data-compact-control="true"
+            aria-label="Swap converter currencies"
+            onClick={() => {
+              setFromState(toCode);
+              setToState(fromCode);
+              updatePrefs(toCode, fromCode, amountExpr);
+            }}
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-2 text-muted transition hover:text-primary active:scale-95"
+          >
+            <ArrowLeftRight className="size-3.5" aria-hidden />
+          </button>
+
+          <Select
+            aria-label="Convert to currency"
+            value={toCode}
+            onChange={(e) => {
+              setToState(e.target.value);
+              updatePrefs(fromCode, e.target.value, amountExpr);
+            }}
+            className="h-9 text-base md:text-xs"
+          >
+            {currencies.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        <div className="relative">
+          <Input
+            aria-label="Amount to convert"
+            type="text"
+            inputMode="decimal"
+            autoCapitalize="none"
+            enterKeyHint="done"
+            value={amountExpr}
+            onChange={(e) => {
+              setAmountExpr(e.target.value);
+              updatePrefs(fromCode, toCode, e.target.value);
+            }}
+            placeholder="100"
+            className="tabular h-10 pr-14 text-base font-semibold"
+          />
+          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[11px] font-bold text-muted">
+            {fromCode}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {chips.map((amt) => (
+            <button
+              key={amt}
+              type="button"
+              data-compact-control="true"
+              onClick={() => {
+                setAmountExpr(String(amt));
+                updatePrefs(fromCode, toCode, String(amt));
+              }}
+              className="rounded-lg border border-border bg-surface-2/70 px-2 py-0.5 text-[11px] font-semibold text-fg tabular transition hover:border-primary/40 hover:text-primary active:scale-95"
+            >
+              {formatConvertedAmount(String(amt))}
+            </button>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-primary/20 bg-primary-soft/35 px-3 py-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="tabular text-xl font-bold text-fg">
+              {converted ? formatConvertedAmount(converted) : "—"}
+            </span>
+            <span className="text-xs font-bold text-primary">{toCode}</span>
+          </div>
+          <p className="mt-0.5 truncate font-mono text-[11px] text-muted tabular">
+            {resolved
+              ? `1 ${fromCode} = ${formatRate(resolved.rate)} ${toCode}`
+              : "Add or sync a rate in Exchange"}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <Link
+          href={expenseHref}
+          className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-fg transition hover:opacity-95 active:scale-95"
+        >
+          <ArrowUpRight className="size-3.5" aria-hidden />
+          <span>Log Expense</span>
+        </Link>
+        <Link
+          href={`/exchange?from=${encodeURIComponent(fromCode)}&to=${encodeURIComponent(toCode)}${evaluated ? `&amount=${encodeURIComponent(evaluated)}` : ""}`}
+          className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline"
+        >
+          <span>Full Hub</span>
+          <ChevronRight className="size-3.5" aria-hidden />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function ExchangeRatesWatchlistWidget({
+  ctx,
+  limit,
+}: {
+  ctx: ExtraCardContext;
+  limit: number;
+}) {
+  const currenciesQ = useCurrencies();
+  const [flipped, setFlipped] = useState(false);
+  const [pinned] = useState(() => loadPinnedPairs());
+
+  const enabledCodes = useMemo(() => {
+    const list = normalizeExchangeCurrencies(currenciesQ.data, ctx.primaryCode)
+      .filter((c) => c.enabled)
+      .map((c) => c.code);
+    if (list.length > 0) return list;
+    return [ctx.primaryCode, ...ctx.balancesByCurrency.map((b) => b.code)];
+  }, [currenciesQ.data, ctx.primaryCode, ctx.balancesByCurrency]);
+
+  const enabledCodesKey = enabledCodes.join(",");
+  const ratesQ = useQuery({
+    queryKey: ["exchange-rates", enabledCodesKey, ctx.primaryCode],
+    queryFn: () =>
+      api.exchangeRates(enabledCodesKey ? enabledCodesKey.split(",") : [], ctx.primaryCode),
+    enabled: enabledCodes.length > 1,
+    staleTime: 60_000,
+  });
+
+  const storedRates = ratesQ.data ?? [];
+  const watchlist = buildEffectiveWatchlist({
+    pinnedPairs: pinned,
+    primaryCode: ctx.primaryCode,
+    enabledCodes,
+    storedRates,
+    limit,
+  });
+
+  const rows = watchlist.map((p) => {
+    const f = flipped ? p.to : p.from;
+    const t = flipped ? p.from : p.to;
+    const resolved = resolveRateFromList(storedRates, f, t, ctx.primaryCode);
+    return { from: f, to: t, resolved };
+  });
+
+  return (
+    <div className="flex flex-1 flex-col justify-between gap-2.5">
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold tracking-wider text-muted uppercase">
+            Watched pairs
+          </span>
+          <button
+            type="button"
+            data-compact-control="true"
+            onClick={() => setFlipped((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-fg transition hover:border-primary/40 hover:text-primary active:scale-95"
+          >
+            <ArrowLeftRight className="size-3" aria-hidden />
+            <span>Flip</span>
+          </button>
+        </div>
+
+        {rows.length === 0 ? (
+          <EmptyState title="No foreign currencies yet">
+            Enable another currency or save a rate in Currency Exchange.
+          </EmptyState>
+        ) : (
+          <ul className="divide-y divide-border/70">
+            {rows.map((r) => (
+              <li key={`${r.from}-${r.to}`} className="py-2 first:pt-0 last:pb-0">
+                <Link
+                  href={`/exchange?from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}`}
+                  className="flex items-center justify-between gap-2 transition hover:text-primary"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Badge tone="primary">
+                      {r.from} → {r.to}
+                    </Badge>
+                    {r.resolved?.date && (
+                      <span className="truncate text-[11px] text-muted">
+                        {formatDate(r.resolved.date)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="shrink-0 font-mono text-xs font-bold tabular text-fg">
+                    {r.resolved ? formatRate(r.resolved.rate) : "—"}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between pt-0.5">
+        <Link
+          href="/exchange"
+          className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-2 px-3 py-1 text-xs font-semibold text-fg transition hover:bg-surface-3 active:scale-95"
+        >
+          <span>Open Exchange Hub</span>
+        </Link>
+      </div>
+    </div>
+  );
 }

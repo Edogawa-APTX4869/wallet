@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   BarChart3,
   Bell,
   ChevronDown,
@@ -107,6 +108,13 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/reports?tab=outlook", label: "30-Day Outlook", matchPath: "/reports", matchQuery: { tab: "outlook" } },
       { href: "/reports?tab=debt", label: "Credit & Debt", matchPath: "/reports", matchQuery: { tab: "debt" } },
     ],
+  },
+  {
+    key: "exchange",
+    href: "/exchange",
+    label: "Currency Exchange",
+    icon: ArrowLeftRight,
+    matchPrefixes: ["/exchange"],
   },
   {
     key: "automation",

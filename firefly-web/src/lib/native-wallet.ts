@@ -77,6 +77,10 @@ export interface WalletNativePlugin {
     overrideUrl?: string;
     overrideToken?: string;
   }): Promise<NativeHttpResponse>;
+  syncWidgetData?(options: { payloadJson: string }): Promise<{ ok: boolean }>;
+  requestPinWidget?(options: {
+    widget: "exchange" | "summary" | "quick_actions";
+  }): Promise<{ supported: boolean; requested: boolean; message?: string }>;
   addListener(
     eventName: "lockStateChanged",
     listenerFunc: (event: { locked: boolean; connected: boolean }) => void,
@@ -891,3 +895,79 @@ export async function localCompanionRequest<T = unknown>(
 
   throw new Error(`Unsupported local companion route: ${pathname}`);
 }
+
+export type NativeAndroidWidgetKind = "exchange" | "summary" | "quick_actions";
+
+const NATIVE_WIDGET_SNAPSHOT_KEY = "wallet_native_widget_snapshot_v1";
+
+/**
+ * Merges a partial widget snapshot with the last stored snapshot and pushes it to
+ * Android Home Screen AppWidgets via WalletNative.syncWidgetData().
+ * Safe no-op on web browsers.
+ */
+export async function syncNativeWidgetSnapshot(
+  patch: Record<string, unknown>,
+): Promise<void> {
+  if (typeof window === "undefined") return;
+  let merged: Record<string, unknown> = {};
+  try {
+    const prev = window.localStorage.getItem(NATIVE_WIDGET_SNAPSHOT_KEY);
+    if (prev) {
+      const parsed = JSON.parse(prev);
+      if (parsed && typeof parsed === "object") {
+        merged = parsed as Record<string, unknown>;
+      }
+    }
+  } catch {
+    /* ignore corrupt cache */
+  }
+  merged = { ...merged, ...patch };
+  try {
+    window.localStorage.setItem(NATIVE_WIDGET_SNAPSHOT_KEY, JSON.stringify(merged));
+  } catch {
+    /* ignore quota errors */
+  }
+
+  if (!isNativeStandalone()) return;
+  const p = plugin();
+  if (typeof p.syncWidgetData !== "function") return;
+  try {
+    await p.syncWidgetData({ payloadJson: JSON.stringify(merged) });
+  } catch {
+    /* non-fatal on older native shells */
+  }
+}
+
+/**
+ * Opens Android's native "Add to Home Screen" confirmation dialog for one of Wallet's
+ * launcher widgets (Android 8.0+ / Samsung OneUI). Returns supported=false on web.
+ */
+export async function requestPinNativeWidget(
+  widget: NativeAndroidWidgetKind,
+): Promise<{ supported: boolean; requested: boolean; message?: string }> {
+  if (!isNativeStandalone()) {
+    return {
+      supported: false,
+      requested: false,
+      message: "Pin to phone home screen is available inside the Android app.",
+    };
+  }
+  const p = plugin();
+  if (typeof p.requestPinWidget !== "function") {
+    return {
+      supported: false,
+      requested: false,
+      message: "Long-press your Android home screen → Widgets → Wallet to add this widget.",
+    };
+  }
+  try {
+    return await p.requestPinWidget({ widget });
+  } catch (e) {
+    return {
+      supported: false,
+      requested: false,
+      message: e instanceof Error ? e.message : "Could not request widget pin.",
+    };
+  }
+}
+

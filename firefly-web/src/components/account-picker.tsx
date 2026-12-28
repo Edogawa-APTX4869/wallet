@@ -231,6 +231,7 @@ export function AccountPicker({
               inputMode="search"
               enterKeyHint="search"
               autoCorrect="on"
+              autoCapitalize="sentences"
               spellCheck={true}
               className="h-11 flex-1 bg-transparent text-base outline-none md:text-sm"
             />

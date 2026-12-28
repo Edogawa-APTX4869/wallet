@@ -288,6 +288,7 @@ export function SwipeableWidget({
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClickRef = useRef(false);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rubberBandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const revealDotsBriefly = useCallback(() => {
     if (!dotsVisibleRef.current) {
@@ -305,6 +306,7 @@ export function SwipeableWidget({
     return () => {
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
       if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+      if (rubberBandTimerRef.current) clearTimeout(rubberBandTimerRef.current);
     };
   }, []);
 
@@ -340,7 +342,7 @@ export function SwipeableWidget({
     if (!el || typeof el.closest !== "function") return false;
     if (
       el.closest(
-        'input, select, textarea, [data-no-swipe], [data-pagination-dot], [aria-label="View pagination"], .recharts-wrapper, .recharts-surface',
+        'input, select, textarea, [contenteditable="true"], [data-drag-handle], [data-no-swipe], [data-pagination-dot], [aria-label="View pagination"], .recharts-wrapper, .recharts-surface',
       )
     ) {
       return true;
@@ -354,10 +356,13 @@ export function SwipeableWidget({
     el.classList.remove("is-dragging");
     el.style.removeProperty("--swipe-x");
     el.style.removeProperty("--swipe-scale");
+    el.style.removeProperty("--swipe-blur");
+    el.style.removeProperty("--swipe-content-blur");
     el.style.removeProperty("--swipe-opacity");
     el.style.removeProperty("--swipe-shadow");
     el.style.removeProperty("--incoming-scale");
     el.style.removeProperty("--incoming-opacity");
+    el.style.removeProperty("--incoming-blur");
   }, []);
 
   const beginGesture = useCallback(
@@ -368,6 +373,10 @@ export function SwipeableWidget({
       }
       revealDotsBriefly();
       if (isIgnoredTarget(target)) return;
+      if (rubberBandTimerRef.current) {
+        clearTimeout(rubberBandTimerRef.current);
+        rubberBandTimerRef.current = null;
+      }
 
       const rect = containerRef.current?.getBoundingClientRect();
       gestureRef.current = {
@@ -498,10 +507,26 @@ export function SwipeableWidget({
         }
       } else {
         setDragState({ isDragging: false, isRubberBanding: true, physics: null });
+        if (rubberBandTimerRef.current) clearTimeout(rubberBandTimerRef.current);
+        rubberBandTimerRef.current = setTimeout(() => {
+          rubberBandTimerRef.current = null;
+          setDragState((prev) =>
+            prev.isRubberBanding ? { ...prev, isRubberBanding: false } : prev,
+          );
+        }, 240);
       }
     },
     [activeIndex, canSwipeNext, canSwipePrev, onIndexChange, revealDotsBriefly, clearContainerDragVars, incomingPreview],
   );
+
+  const gestureHandlersRef = useRef({
+    beginGesture,
+    moveGesture,
+    finishGesture,
+  });
+  useEffect(() => {
+    gestureHandlersRef.current = { beginGesture, moveGesture, finishGesture };
+  }, [beginGesture, moveGesture, finishGesture]);
 
   // Attach native non-passive touch listeners so Android WebView / mobile Safari never
   // fire pointercancel mid-swipe when the user drags horizontally.
@@ -509,17 +534,37 @@ export function SwipeableWidget({
     const el = containerRef.current;
     if (!el || disabled || totalViews <= 1) return;
 
+    const resetActiveGesture = () => {
+      const g = gestureRef.current;
+      const wasDragging = g.wasDragging;
+      g.active = false;
+      g.wasDragging = false;
+      g.lockedAxis = null;
+      g.source = null;
+      if (rubberBandTimerRef.current) {
+        clearTimeout(rubberBandTimerRef.current);
+        rubberBandTimerRef.current = null;
+      }
+      clearContainerDragVars();
+      if (wasDragging) {
+        setDragState({ isDragging: false, isRubberBanding: false, physics: null });
+      }
+    };
+
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
+      if (e.touches.length !== 1) {
+        if (gestureRef.current.active) resetActiveGesture();
+        return;
+      }
       const t = e.touches[0];
-      beginGesture(t.clientX, t.clientY, "touch", e.target);
+      gestureHandlersRef.current.beginGesture(t.clientX, t.clientY, "touch", e.target);
     };
 
     const onTouchMove = (e: TouchEvent) => {
       const g = gestureRef.current;
       if (!g.active || g.source !== "touch" || e.touches.length !== 1) return;
       const t = e.touches[0];
-      moveGesture(t.clientX, t.clientY, () => {
+      gestureHandlersRef.current.moveGesture(t.clientX, t.clientY, () => {
         if (e.cancelable) e.preventDefault();
       });
     };
@@ -528,25 +573,37 @@ export function SwipeableWidget({
       const g = gestureRef.current;
       if (!g.active || g.source !== "touch") return;
       const t = e.changedTouches[0];
-      finishGesture(t ? t.clientX : g.lastX);
+      gestureHandlersRef.current.finishGesture(t ? t.clientX : g.lastX);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        resetActiveGesture();
+      }
     };
 
     el.addEventListener("touchstart", onTouchStart, { passive: true });
     el.addEventListener("touchmove", onTouchMove, { passive: false });
     el.addEventListener("touchend", onTouchEnd, { passive: true });
     el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    window.addEventListener("blur", resetActiveGesture);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       el.removeEventListener("touchstart", onTouchStart);
       el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("touchend", onTouchEnd);
       el.removeEventListener("touchcancel", onTouchEnd);
+      window.removeEventListener("blur", resetActiveGesture);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      resetActiveGesture();
     };
-  }, [beginGesture, moveGesture, finishGesture, disabled, totalViews]);
+  }, [disabled, totalViews, clearContainerDragVars]);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.pointerType === "touch") return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       beginGesture(e.clientX, e.clientY, "pointer", e.target);
     },
     [beginGesture],
@@ -606,38 +663,41 @@ export function SwipeableWidget({
 
   return (
     <div
+      data-swipe-root="true"
       className={cn("group/swipe flex flex-col gap-0.5", className)}
       onPointerEnter={revealDotsBriefly}
     >
-      <div
-        ref={containerRef}
-        data-swipe-v2="true"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
-        onClickCapture={handleClickCapture}
-        style={cssVars}
-        className={cn(
-          "swipeable-card relative select-none touch-pan-y overflow-hidden",
-          totalViews > 1 && !disabled && "cursor-grab active:cursor-grabbing",
-          dragState.isDragging && "is-dragging",
-          dragState.isRubberBanding && "is-rubber-banding",
-        )}
-      >
-        {incomingPreview && dragState.isDragging && (
-          <div
-            aria-hidden="true"
-            className="swipeable-incoming-view is-dragging pointer-events-none absolute inset-0 -z-10"
-          >
-            {incomingPreview}
-          </div>
-        )}
+      <div className="relative flex flex-1 flex-col min-h-0 overflow-hidden">
         <div
-          ref={stageRef}
-          className="flex-1 flex flex-col min-h-0"
+          ref={containerRef}
+          data-swipe-v2="true"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onClickCapture={handleClickCapture}
+          style={cssVars}
+          className={cn(
+            "swipeable-card relative select-none touch-pan-y overflow-hidden",
+            totalViews > 1 && !disabled && "cursor-grab active:cursor-grabbing",
+            dragState.isDragging && "is-dragging",
+            dragState.isRubberBanding && "is-rubber-banding",
+          )}
         >
-          {children}
+          {incomingPreview && dragState.isDragging && (
+            <div
+              aria-hidden="true"
+              className="swipeable-incoming-view is-dragging pointer-events-none absolute inset-0 -z-10"
+            >
+              {incomingPreview}
+            </div>
+          )}
+          <div
+            ref={stageRef}
+            className="flex-1 flex flex-col min-h-0"
+          >
+            {children}
+          </div>
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Copy, Pencil, Trash2 } from "lucide-react";
@@ -9,6 +9,7 @@ import { cn, formatDateTime, formatTime } from "@/lib/utils";
 import { ICON_CATALOG, inferCategoryDefaultStyle, useResourceMeta } from "@/components/resource-icon";
 import { accountHref, budgetHref } from "@/lib/native-wallet";
 import { computeSwipeAction, type SwipeAction } from "@/lib/swipe-row";
+import { isEdgeSwipeZone } from "@/components/swipeable-widget";
 import { triggerNativeHaptic } from "@/components/capacitor-bridge";
 import { Badge, Money } from "@/components/ui";
 import { isLiabilityTypeName } from "@/lib/liability-actions";
@@ -266,64 +267,150 @@ export function TransactionRow({
   const meta = useResourceMeta();
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [armedAction, setArmedAction] = useState<SwipeAction>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const liRef = useRef<HTMLLIElement | null>(null);
   const armedRef = useRef<SwipeAction>(null);
+  const swipeGestureRef = useRef<{
+    active: boolean;
+    x: number;
+    y: number;
+    lockedAxis: "x" | "y" | null;
+    movedX: boolean;
+  }>({ active: false, x: 0, y: 0, lockedAxis: null, movedX: false });
+  const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swipeCtxRef = useRef({ onEdit, onDelete, group });
+
+  useEffect(() => {
+    swipeCtxRef.current = { onEdit, onDelete, group };
+  }, [onEdit, onDelete, group]);
+
+  useEffect(() => {
+    return () => {
+      if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+    };
+  }, []);
 
   const splits = group.attributes.transactions;
   const rawFirst = splits[0];
-  if (!rawFirst) return null;
+  const canEdit = Boolean(onEdit);
+  const canDelete = Boolean(onDelete);
   const isSplit = splits.length > 1;
   const isOfflinePending = Boolean((group as { __offlinePending?: boolean }).__offlinePending);
   const isOptimisticSaving =
     Boolean((group as { __optimistic?: boolean }).__optimistic) ||
     String(group.id).startsWith("opt-tx-");
-  const swipeEnabled = !selectable && !isOptimisticSaving && Boolean(onEdit || onDelete);
+  const swipeEnabled = Boolean(rawFirst) && !selectable && !isOptimisticSaving && (canEdit || canDelete);
 
-  const handleTouchStart = (e: React.TouchEvent<HTMLLIElement>) => {
-    if (!swipeEnabled || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    touchStartRef.current = { x: t.clientX, y: t.clientY };
-    armedRef.current = null;
-  };
+  useEffect(() => {
+    const el = liRef.current;
+    if (!el || !swipeEnabled) return;
 
-  const handleTouchMove = (e: React.TouchEvent<HTMLLIElement>) => {
-    if (!swipeEnabled || !touchStartRef.current || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - touchStartRef.current.x;
-    const dy = t.clientY - touchStartRef.current.y;
-    const res = computeSwipeAction(dx, dy, {
-      canEdit: Boolean(onEdit),
-      canDelete: Boolean(onDelete),
-    });
-    if (!res.isHorizontal) {
-      if (swipeOffset !== 0) {
-        setSwipeOffset(0);
-        setArmedAction(null);
-        armedRef.current = null;
+    const resetSwipe = () => {
+      swipeGestureRef.current.active = false;
+      swipeGestureRef.current.lockedAxis = null;
+      swipeGestureRef.current.movedX = false;
+      armedRef.current = null;
+      setSwipeOffset(0);
+      setArmedAction(null);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        resetSwipe();
+        return;
       }
-      return;
-    }
-    if (res.armedAction && res.armedAction !== armedRef.current) {
-      void triggerNativeHaptic();
-    }
-    armedRef.current = res.armedAction;
-    setSwipeOffset(res.offsetX);
-    setArmedAction(res.armedAction);
-  };
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      const t = e.touches[0];
+      if (!t || (typeof window !== "undefined" && isEdgeSwipeZone(t.clientX, window.innerWidth))) {
+        return;
+      }
+      swipeGestureRef.current = {
+        active: true,
+        x: t.clientX,
+        y: t.clientY,
+        lockedAxis: null,
+        movedX: false,
+      };
+      armedRef.current = null;
+    };
 
-  const handleTouchEnd = () => {
-    if (!touchStartRef.current) return;
-    const finalAction = armedRef.current;
-    touchStartRef.current = null;
-    armedRef.current = null;
-    setSwipeOffset(0);
-    setArmedAction(null);
-    if (finalAction === "edit" && onEdit) {
-      onEdit(group);
-    } else if (finalAction === "delete" && onDelete) {
-      onDelete(group.id);
-    }
-  };
+    const onTouchMove = (e: TouchEvent) => {
+      const g = swipeGestureRef.current;
+      if (!g.active || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - g.x;
+      const dy = t.clientY - g.y;
+
+      if (!g.lockedAxis) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          g.lockedAxis = "y";
+          g.active = false;
+          return;
+        }
+        g.lockedAxis = "x";
+      }
+
+      if (g.lockedAxis !== "x") return;
+
+      const res = computeSwipeAction(dx, dy, { canEdit, canDelete });
+      if (res.offsetX !== 0) {
+        g.movedX = true;
+        if (e.cancelable) e.preventDefault();
+      }
+      if (res.armedAction && res.armedAction !== armedRef.current) {
+        void triggerNativeHaptic();
+      }
+      armedRef.current = res.armedAction;
+      setSwipeOffset(res.offsetX);
+      setArmedAction(res.armedAction);
+    };
+
+    const onTouchEnd = () => {
+      const g = swipeGestureRef.current;
+      if (!g.active) return;
+      const finalAction = armedRef.current;
+      const movedX = g.movedX;
+      resetSwipe();
+      if (movedX) {
+        suppressClickRef.current = true;
+        if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 180);
+      }
+      const ctx = swipeCtxRef.current;
+      if (finalAction === "edit" && ctx.onEdit) {
+        ctx.onEdit(ctx.group);
+      } else if (finalAction === "delete" && ctx.onDelete) {
+        ctx.onDelete(ctx.group.id);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") resetSwipe();
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", resetSwipe, { passive: true });
+    window.addEventListener("blur", resetSwipe);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", resetSwipe);
+      window.removeEventListener("blur", resetSwipe);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      resetSwipe();
+    };
+  }, [swipeEnabled, canEdit, canDelete]);
+
+  if (!rawFirst) return null;
 
   const perspectiveSummary = perspectiveAccountId
     ? resolveAccountPerspectiveSplitSummary(
@@ -428,11 +515,20 @@ export function TransactionRow({
 
   return (
     <li
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
-      className={cn("relative overflow-hidden min-w-0", selected && "bg-primary-soft/40")}
+      ref={liRef}
+      data-no-swipe={swipeEnabled ? "true" : undefined}
+      onClickCapture={(e) => {
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className={cn(
+        "relative overflow-hidden min-w-0",
+        swipeEnabled && "touch-pan-y",
+        selected && "bg-primary-soft/40",
+      )}
     >
       {swipeEnabled && swipeOffset !== 0 && (
         <div

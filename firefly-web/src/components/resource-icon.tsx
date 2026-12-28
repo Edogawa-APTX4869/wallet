@@ -679,6 +679,7 @@ export function ResourceIconBadge({
                 inputMode="search"
                 enterKeyHint="search"
                 autoCorrect="on"
+                autoCapitalize="sentences"
                 spellCheck={true}
                 placeholder={`Search ${Object.keys(ICON_CATALOG).length} icons…`}
                 aria-label="Search icons"

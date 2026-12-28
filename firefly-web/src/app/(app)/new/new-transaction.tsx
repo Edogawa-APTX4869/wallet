@@ -103,6 +103,7 @@ import {
   FullScreenCounterpartySelectView,
 } from "@/components/wallet-selection-views";
 import { LinkedAmountFields, useLinkedAmounts, type CurrencyInfo } from "@/components/linked-amounts";
+import { hasHorizontalScrollableAncestor, isEdgeSwipeZone } from "@/components/swipeable-widget";
 import { inferAccountDefaultStyle, inferCategoryDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { TagMultiSelect } from "@/components/tag-multi-select";
 import { TimeInput24h } from "@/components/time-input-24h";
@@ -1377,7 +1378,15 @@ function WalletCalculatorForm({
           return;
         }
         const t = e.touches[0];
-        touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+        if (
+          !t ||
+          (typeof window !== "undefined" && isEdgeSwipeZone(t.clientX, window.innerWidth)) ||
+          hasHorizontalScrollableAncestor(target, e.currentTarget)
+        ) {
+          touchStartRef.current = null;
+          return;
+        }
+        touchStartRef.current = { x: t.clientX, y: t.clientY };
       }}
       onTouchEnd={(e) => {
         const start = touchStartRef.current;
@@ -1391,6 +1400,9 @@ function WalletCalculatorForm({
         if (Math.abs(deltaX) > 65 && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
           goToDetails(deltaX < 0);
         }
+      }}
+      onTouchCancel={() => {
+        touchStartRef.current = null;
       }}
     >
       {/* Top Bar + Mode Tabs + Saved Templates */}

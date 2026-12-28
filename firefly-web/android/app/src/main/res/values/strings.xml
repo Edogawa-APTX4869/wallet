@@ -12,4 +12,12 @@
     <string name="shortcut_transfer_long">Record transfer</string>
     <string name="shortcut_records_short">Transactions</string>
     <string name="shortcut_records_long">View transactions</string>
+    <string name="shortcut_exchange_short">Exchange</string>
+    <string name="shortcut_exchange_long">Currency exchange &amp; converter</string>
+    <string name="widget_exchange_label">Currency Exchange</string>
+    <string name="widget_exchange_desc">Pinned currency exchange rates, quick reference amounts, and 1-tap converter.</string>
+    <string name="widget_summary_label">Wallet Balance &amp; Summary</string>
+    <string name="widget_summary_desc">Total balance, 30-day earned &amp; spent summary, and quick actions.</string>
+    <string name="widget_quick_label">Wallet Quick Bar</string>
+    <string name="widget_quick_desc">Compact 1-tap bar for Expense, Income, Transfer, and Currency Exchange.</string>
 </resources>

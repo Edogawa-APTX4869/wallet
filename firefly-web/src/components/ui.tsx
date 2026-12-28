@@ -115,7 +115,9 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
       inputMode={effectiveInputMode}
       autoComplete={autoComplete}
       autoCorrect={autoCorrect ?? (isStructuredMode ? "off" : isNaturalText ? "on" : undefined)}
-      autoCapitalize={autoCapitalize ?? (isStructuredMode ? "none" : undefined)}
+      autoCapitalize={
+        autoCapitalize ?? (isStructuredMode ? "none" : isNaturalText ? "sentences" : undefined)
+      }
       spellCheck={spellCheck ?? (isStructuredMode ? false : isNaturalText ? true : undefined)}
       enterKeyHint={
         enterKeyHint ??
@@ -427,7 +429,14 @@ export function ModalSheet({
   const [rendered, setRendered] = useState(open);
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const dragStartYRef = useRef<number | null>(null);
+  const dragGestureRef = useRef<{
+    x: number;
+    y: number;
+    startTime: number;
+    lastY: number;
+    lockedAxis: "x" | "y" | null;
+  } | null>(null);
+  const dragYRef = useRef(0);
 
   if (open && !rendered) {
     setRendered(true);
@@ -446,27 +455,73 @@ export function ModalSheet({
 
   const isClosing = !open && rendered;
 
+  const resetHeaderDrag = () => {
+    dragGestureRef.current = null;
+    dragYRef.current = 0;
+    setIsDragging(false);
+    setDragY(0);
+  };
+
   const handleHeaderTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length !== 1) return;
-    dragStartYRef.current = e.touches[0].clientY;
-    setIsDragging(true);
+    if (e.touches.length !== 1) {
+      resetHeaderDrag();
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a, input, select, textarea")) return;
+    const t = e.touches[0];
+    if (
+      typeof window !== "undefined" &&
+      (t.clientX <= 24 || t.clientX >= window.innerWidth - 24)
+    ) {
+      return;
+    }
+    dragYRef.current = 0;
+    dragGestureRef.current = {
+      x: t.clientX,
+      y: t.clientY,
+      startTime: performance.now(),
+      lastY: t.clientY,
+      lockedAxis: null,
+    };
   };
 
   const handleHeaderTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (dragStartYRef.current === null || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - dragStartYRef.current;
-    setDragY(dy > 0 ? dy : 0);
+    const g = dragGestureRef.current;
+    if (!g || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - g.x;
+    const dy = t.clientY - g.y;
+    if (!g.lockedAxis) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        resetHeaderDrag();
+        return;
+      }
+      g.lockedAxis = "y";
+      setIsDragging(true);
+    }
+    const clamped = dy > 0 ? dy : 0;
+    g.lastY = t.clientY;
+    dragYRef.current = clamped;
+    setDragY(clamped);
   };
 
   const handleHeaderTouchEnd = () => {
-    if (dragStartYRef.current === null) return;
-    const finalDrag = dragY;
-    dragStartYRef.current = null;
-    setIsDragging(false);
-    setDragY(0);
-    if (finalDrag >= 84) {
+    const g = dragGestureRef.current;
+    if (!g) return;
+    const finalDrag = dragYRef.current;
+    const elapsed = Math.max(1, performance.now() - g.startTime);
+    const velY = finalDrag / elapsed;
+    resetHeaderDrag();
+    if (finalDrag >= 84 || (finalDrag >= 36 && velY > 0.45)) {
       onClose();
     }
+  };
+
+  const handleHeaderTouchCancel = () => {
+    if (!dragGestureRef.current && dragYRef.current === 0) return;
+    resetHeaderDrag();
   };
 
   const modalNode = (
@@ -500,7 +555,7 @@ export function ModalSheet({
           onTouchStart={handleHeaderTouchStart}
           onTouchMove={handleHeaderTouchMove}
           onTouchEnd={handleHeaderTouchEnd}
-          onTouchCancel={handleHeaderTouchEnd}
+          onTouchCancel={handleHeaderTouchCancel}
           className="touch-none select-none"
         >
           <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden>

@@ -51,4 +51,17 @@
             android:targetClass="com.alqubaiti.wallet.MainActivity"
             android:data="com.alqubaiti.wallet://app/transactions" />
     </shortcut>
+
+    <shortcut
+        android:shortcutId="currency_exchange"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_exchange_short"
+        android:shortcutLongLabel="@string/shortcut_exchange_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.alqubaiti.wallet"
+            android:targetClass="com.alqubaiti.wallet.MainActivity"
+            android:data="com.alqubaiti.wallet://app/exchange" />
+    </shortcut>
 </shortcuts>

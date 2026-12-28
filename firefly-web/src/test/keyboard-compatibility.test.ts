@@ -150,6 +150,7 @@ describe("mobile virtual keyboards & swipe-typing compatibility", () => {
   it("applies smart Input defaults for natural text, numeric, search, url, and caller overrides", () => {
     const plainHtml = renderToStaticMarkup(createElement(Input, { placeholder: "Description" }));
     expect(plainHtml).toContain('autoCorrect="on"');
+    expect(plainHtml).toContain('autoCapitalize="sentences"');
     expect(plainHtml).toContain('spellCheck="true"');
 
     const decimalHtml = renderToStaticMarkup(createElement(Input, { inputMode: "decimal" }));
@@ -161,15 +162,18 @@ describe("mobile virtual keyboards & swipe-typing compatibility", () => {
     const numberHtml = renderToStaticMarkup(createElement(Input, { type: "number" }));
     expect(numberHtml).toContain('inputMode="decimal"');
     expect(numberHtml).toContain('autoCorrect="off"');
+    expect(numberHtml).toContain('autoCapitalize="none"');
 
     const searchHtml = renderToStaticMarkup(createElement(Input, { type: "search" }));
     expect(searchHtml).toContain('inputMode="search"');
     expect(searchHtml).toContain('enterKeyHint="search"');
     expect(searchHtml).toContain('autoCorrect="on"');
+    expect(searchHtml).toContain('autoCapitalize="sentences"');
 
     const urlHtml = renderToStaticMarkup(createElement(Input, { type: "url" }));
     expect(urlHtml).toContain('inputMode="url"');
     expect(urlHtml).toContain('autoCorrect="off"');
+    expect(urlHtml).toContain('autoCapitalize="none"');
     expect(urlHtml).toContain('spellCheck="false"');
 
     const overrideHtml = renderToStaticMarkup(
@@ -208,6 +212,7 @@ describe("mobile virtual keyboards & swipe-typing compatibility", () => {
 
     const tagSrc = readSrc("components/tag-multi-select.tsx");
     expect(tagSrc).toContain('autoCorrect="on"');
+    expect(tagSrc).toContain('autoCapitalize="sentences"');
     expect(tagSrc).toContain("spellCheck={true}");
     expect(tagSrc).not.toContain('autoCorrect="off"');
 
@@ -232,5 +237,34 @@ describe("mobile virtual keyboards & swipe-typing compatibility", () => {
     );
     expect(capConfigSrc).toContain("captureInput: false");
     expect(capConfigSrc).not.toContain("captureInput: true");
+  });
+
+  it("enforces consistent sentence-case capitalization (no autoCapitalize=words anywhere)", () => {
+    const collectTsx = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectTsx(full));
+        else if (entry.name.endsWith(".tsx") && !entry.name.includes(".test.")) out.push(full);
+      }
+      return out;
+    };
+
+    const wordsOffenders: string[] = [];
+    for (const file of collectTsx(SRC_ROOT)) {
+      const src = fs.readFileSync(file, "utf8");
+      if (/autoCapitalize\s*=\s*["']words["']|autoCapitalize\s*=\s*\{[^}]*["']words["']/.test(src)) {
+        wordsOffenders.push(path.relative(SRC_ROOT, file));
+      }
+    }
+    expect(wordsOffenders).toEqual([]);
+
+    const selectionSrc = readSrc("components/wallet-selection-views.tsx");
+    expect((selectionSrc.match(/autoCapitalize="sentences"/g) ?? []).length).toBeGreaterThanOrEqual(4);
+    expect(readSrc("components/account-picker.tsx")).toContain('autoCapitalize="sentences"');
+    expect(readSrc("components/command-palette.tsx")).toContain('autoCapitalize="sentences"');
+    expect(readSrc("components/resource-icon.tsx")).toContain('autoCapitalize="sentences"');
+    expect(readSrc("components/tag-multi-select.tsx")).toContain('autoCapitalize="sentences"');
+    expect(readSrc("components/transactions-bulk-bar.tsx")).toContain('autoCapitalize="sentences"');
   });
 });

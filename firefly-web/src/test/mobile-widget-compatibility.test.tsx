@@ -203,7 +203,7 @@ describe("Mobile Widget Compatibility Suite", () => {
   });
 
   describe("Coarse-pointer compact control opt-out & nested button prevention", () => {
-    it("marks TransactionRow title and inline action buttons with data-compact-control", () => {
+    it("marks TransactionRow title and inline action buttons with data-compact-control and isolates row swipes", () => {
       const tx = makeTxGroup("t1", "Long Merchant Purchase Description", "42.500");
       const html = renderWithQuery(
         <ul>
@@ -213,6 +213,22 @@ describe("Mobile Widget Compatibility Suite", () => {
       const compactMatches = html.match(/data-compact-control="true"/g) ?? [];
       expect(compactMatches.length).toBeGreaterThanOrEqual(3);
       expect(html).toContain("size-8 sm:size-7");
+      expect(html).toContain('data-no-swipe="true"');
+      expect(html).toContain("touch-pan-y");
+
+      const selectableHtml = renderWithQuery(
+        <ul>
+          <TransactionRow group={tx} onEdit={() => {}} onDelete={() => {}} selectable />
+        </ul>,
+      );
+      expect(selectableHtml).not.toContain('data-no-swipe="true"');
+
+      const readOnlyHtml = renderWithQuery(
+        <ul>
+          <TransactionRow group={tx} />
+        </ul>,
+      );
+      expect(readOnlyHtml).not.toContain('data-no-swipe="true"');
     });
 
     it("renders ResourceIconBadge as non-button span when editable={false} and marks editable button compact", () => {

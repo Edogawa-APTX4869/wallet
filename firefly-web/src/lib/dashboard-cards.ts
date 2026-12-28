@@ -18,7 +18,9 @@ export type DashboardCardKey =
   | "upcoming_bills"
   | "piggy_banks"
   | "liabilities"
-  | "quick_stats";
+  | "quick_stats"
+  | "currency_converter"
+  | "exchange_rates";
 
 export type CardPeriod = 7 | 30 | 90;
 export type CardSpan = 1 | 2 | 3;
@@ -73,6 +75,7 @@ export const CARD_CATALOG: CardCatalogEntry[] = [
   { key: "gauges", title: "Financial Health", description: "Balance, cash flow, outlook, spending, credit & debt gauges", group: "overview", defaultSpan: 2, usesPeriod: true, usesLimit: false },
   { key: "smart_digest", title: "Smart Insights Digest", description: "Runway, budget pace warnings, upcoming cash lows, and spending shifts", group: "overview", defaultSpan: 2, usesPeriod: false, usesLimit: false },
   { key: "quick_stats", title: "Quick Stats", description: "Spent today, last 7 days, this period and daily average", group: "overview", defaultSpan: 2, usesPeriod: true, usesLimit: false },
+  { key: "currency_converter", title: "Currency Converter", description: "Instant multi-currency converter with 1-tap expense entry", group: "overview", defaultSpan: 1, usesPeriod: false, usesLimit: false },
   { key: "recent_records", title: "Last Records Overview", description: "Most recent transactions of selected accounts", group: "overview", defaultSpan: 1, usesPeriod: true, usesLimit: true },
   { key: "cashflow_table", title: "Cash Flow Table", description: "Income vs expenses: count, daily/record averages, totals", group: "overview", defaultSpan: 1, usesPeriod: true, usesLimit: false },
   { key: "top_categories", title: "Expenses by Category", description: "Where your money goes, ranked by category", group: "spending", defaultSpan: 1, usesPeriod: true, usesLimit: true },
@@ -83,6 +86,7 @@ export const CARD_CATALOG: CardCatalogEntry[] = [
   { key: "balance_trend", title: "Balance Trend", description: "Balance curve over the last 30 days", group: "charts", defaultSpan: 1, usesPeriod: false, usesLimit: false },
   { key: "income_expense_bars", title: "Income vs Expense (6 months)", description: "Monthly bars for the last 6 months", group: "charts", defaultSpan: 1, usesPeriod: false, usesLimit: false },
   { key: "balance_by_currency", title: "Balance by Currency", description: "Totals per currency with conversion to main currency", group: "charts", defaultSpan: 1, usesPeriod: false, usesLimit: false },
+  { key: "exchange_rates", title: "Exchange Rates Watchlist", description: "Pinned FX pairs with quick-convert and inverse flip", group: "charts", defaultSpan: 1, usesPeriod: false, usesLimit: true },
   { key: "budgets_goals", title: "Active Budgets", description: "Monthly budget limits and progress", group: "planning", defaultSpan: 1, usesPeriod: false, usesLimit: true },
   { key: "piggy_banks", title: "Savings Goals", description: "Piggy bank target progress", group: "planning", defaultSpan: 1, usesPeriod: false, usesLimit: true },
   { key: "upcoming_bills", title: "Planned Payments", description: "Active bills & subscriptions not yet paid", group: "planning", defaultSpan: 1, usesPeriod: false, usesLimit: true },

@@ -434,7 +434,7 @@ export function TagMultiSelect({
           placeholder={selected.length === 0 ? placeholder : "Add tag…"}
           autoComplete="off"
           autoCorrect="on"
-          autoCapitalize="none"
+          autoCapitalize="sentences"
           spellCheck={true}
           enterKeyHint="done"
           className="min-w-[8rem] flex-1 bg-transparent py-1 text-base text-fg outline-none placeholder:text-muted md:text-sm"

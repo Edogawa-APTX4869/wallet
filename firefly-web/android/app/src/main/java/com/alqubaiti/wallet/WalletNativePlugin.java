@@ -1,6 +1,8 @@
 package com.alqubaiti.wallet;
 
 import android.app.KeyguardManager;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
@@ -345,6 +347,8 @@ public class WalletNativePlugin extends Plugin {
                 .apply();
         sessionUnlocked = false;
         backgroundedAtMs = 0L;
+        WalletWidgetStore.clearSnapshot(getContext());
+        WalletWidgetStore.refreshAllWidgets(getContext());
         JSObject ret = new JSObject();
         ret.put("cleared", true);
         call.resolve(ret);
@@ -516,6 +520,66 @@ public class WalletNativePlugin extends Plugin {
             activity.runOnUiThread(task);
         } else {
             task.run();
+        }
+    }
+
+    @PluginMethod
+    public void syncWidgetData(final PluginCall call) {
+        String payloadJson = call.getString("payloadJson", "");
+        try {
+            if (payloadJson != null && !payloadJson.trim().isEmpty()) {
+                WalletWidgetStore.saveSnapshot(getContext(), payloadJson);
+            }
+            WalletWidgetStore.refreshAllWidgets(getContext());
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("message", e.getMessage());
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void requestPinWidget(final PluginCall call) {
+        String widget = call.getString("widget", "exchange");
+        JSObject ret = new JSObject();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            ret.put("supported", false);
+            ret.put("requested", false);
+            ret.put("message", "Long-press your Android home screen and open Widgets to add Wallet.");
+            call.resolve(ret);
+            return;
+        }
+        try {
+            AppWidgetManager manager = AppWidgetManager.getInstance(getContext());
+            if (manager == null || !manager.isRequestPinAppWidgetSupported()) {
+                ret.put("supported", false);
+                ret.put("requested", false);
+                ret.put("message", "Long-press your home screen -> Widgets -> Wallet to place this widget.");
+                call.resolve(ret);
+                return;
+            }
+            Class<?> providerClass;
+            if ("summary".equals(widget)) {
+                providerClass = WalletSummaryWidgetProvider.class;
+            } else if ("quick_actions".equals(widget)) {
+                providerClass = WalletQuickActionsWidgetProvider.class;
+            } else {
+                providerClass = WalletExchangeWidgetProvider.class;
+            }
+            ComponentName provider = new ComponentName(getContext(), providerClass);
+            boolean requested = manager.requestPinAppWidget(provider, null, null);
+            ret.put("supported", true);
+            ret.put("requested", requested);
+            call.resolve(ret);
+        } catch (Exception e) {
+            ret.put("supported", false);
+            ret.put("requested", false);
+            ret.put("message", e.getMessage());
+            call.resolve(ret);
         }
     }
 

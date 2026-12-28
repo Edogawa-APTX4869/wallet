@@ -231,7 +231,7 @@ export function TransactionsBulkBar({
                 placeholder={mode === "category" ? "Category name" : mode === "payee" ? "Merchant / payer name" : "Tag name"}
                 aria-label={mode === "category" ? "Category name" : mode === "payee" ? "Payee name" : "Tag name"}
                 autoCorrect="on"
-                autoCapitalize={mode === "tag" ? "none" : "words"}
+                autoCapitalize="sentences"
                 spellCheck={true}
                 enterKeyHint="done"
                 className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3 text-base"

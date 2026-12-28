@@ -65,7 +65,7 @@ import { ExtraCard, formatCompactAxisTick, inPeriod, isSystemContraAccount, type
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { companionFetch, useOfflineSync } from "@/lib/offline-sync";
-import { accountHref, budgetHref } from "@/lib/native-wallet";
+import { accountHref, budgetHref, syncNativeWidgetSnapshot } from "@/lib/native-wallet";
 import { paddedBudgetLimitRange, resolveBudgetPeriodRow } from "@/lib/budget-periods";
 import { computeBudgetAlerts, computeDueSoonBills, computeMonthOverMonthComparison } from "@/lib/insights";
 import { cn, formatMoney, isoDate, monthRange } from "@/lib/utils";
@@ -773,6 +773,32 @@ export function CardMiniPreview({ cardKey }: { cardKey: DashboardCardKey }) {
           </div>
         </div>
       );
+    case "currency_converter":
+      return (
+        <div className="flex flex-col gap-1 rounded-lg bg-primary-soft/35 p-2 text-[10px]">
+          <div className="flex items-center justify-between font-semibold">
+            <span className="text-fg">100 BHD ⇄ AMD</span>
+            <span className="text-primary">Swap</span>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <span className="font-mono text-xs font-bold text-fg">103,240</span>
+            <span className="text-[9px] text-muted">1 BHD = 1,032.4</span>
+          </div>
+        </div>
+      );
+    case "exchange_rates":
+      return (
+        <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 p-2 text-[10px]">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-primary">BHD → USD</span>
+            <span className="font-mono font-bold text-fg">2.6525</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-primary">BHD → AMD</span>
+            <span className="font-mono font-bold text-fg">1,032.40</span>
+          </div>
+        </div>
+      );
     case "budgets_goals":
       return (
         <div className="flex flex-col gap-1 rounded-lg bg-surface-2/60 p-2 text-[10px]">
@@ -1400,6 +1426,28 @@ export function DashboardClient() {
     dueSoonBills,
     liquidBalance: selectedBalancePrimary,
   };
+
+  // Sync live balance & 30d summary snapshot to native Android Home Screen Widgets
+  const widgetSummary30 = computeMetricsForPeriod(30);
+  const widgetTotalText = formatMoney(selectedBalancePrimary.toFixed(primaryDecimals), primaryCode, primaryDecimals);
+  const widgetEarnedText = formatMoney(widgetSummary30.incomeSum.toFixed(primaryDecimals), primaryCode, primaryDecimals);
+  const widgetSpentText = formatMoney(widgetSummary30.expenseSum.toFixed(primaryDecimals), primaryCode, primaryDecimals);
+  const widgetNetText = formatMoney(widgetSummary30.netCashflow.toFixed(primaryDecimals), primaryCode, primaryDecimals, undefined, { signed: true });
+  const hasAccountsData = Boolean(accountsQ.data && accountsQ.data.length > 0);
+  useEffect(() => {
+    if (!hasAccountsData) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    void syncNativeWidgetSnapshot({
+      primaryCode,
+      totalBalanceText: widgetTotalText,
+      earned30dText: widgetEarnedText,
+      spent30dText: widgetSpentText,
+      net30dText: widgetNetText,
+      updatedAtLabel: `Updated ${hh}:${mm}`,
+    });
+  }, [hasAccountsData, primaryCode, widgetTotalText, widgetEarnedText, widgetSpentText, widgetNetText]);
 
   const showAttentionStrip =
     !alertsStripDismissed && (dueSoonBills.length > 0 || dashboardBudgetAlerts.length > 0);
@@ -3007,7 +3055,7 @@ const CashFlowTableCard = React.memo(function CashFlowTableCard({
           <p className="text-[11px] font-semibold tracking-wider text-muted uppercase">Last {periodDays} days</p>
           <span className="text-[11px] text-muted">In {primaryCode}</span>
         </div>
-        <div className="overflow-x-auto">
+        <div data-no-swipe="true" className="overflow-x-auto">
           <table className="w-full text-[11px] sm:text-xs">
             <thead>
               <tr className="text-muted">

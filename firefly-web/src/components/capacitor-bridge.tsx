@@ -16,6 +16,7 @@ const ALLOWED_DEEP_LINK_PREFIXES = [
   "/transactions",
   "/accounts",
   "/reports",
+  "/exchange",
   "/budgets",
   "/categories",
   "/tags",
