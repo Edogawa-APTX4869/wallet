@@ -73,13 +73,18 @@ public class WalletExchangeWidgetProvider extends AppWidgetProvider {
                     );
 
                     if (shown == 0) {
-                        String q10 = item.optString("quick10", "");
-                        String q50 = item.optString("quick50", "");
-                        String q100 = item.optString("quick100", "");
-                        if (!q10.isEmpty() && !q100.isEmpty()) {
-                            quickRefText = "10 " + from + " = " + q10
-                                    + (q50.isEmpty() ? "" : "  \u00b7  50 = " + q50)
-                                    + "  \u00b7  100 = " + q100;
+                        String smartQuick = item.optString("quickRefText", "").trim();
+                        if (!smartQuick.isEmpty()) {
+                            quickRefText = smartQuick;
+                        } else {
+                            String q10 = item.optString("quick10", "");
+                            String q50 = item.optString("quick50", "");
+                            String q100 = item.optString("quick100", "");
+                            if (!q10.isEmpty() && !q100.isEmpty()) {
+                                quickRefText = "10 " + from + " = " + q10
+                                        + (q50.isEmpty() ? "" : "  \u00b7  50 = " + q50)
+                                        + "  \u00b7  100 = " + q100;
+                            }
                         }
                     }
                     shown++;

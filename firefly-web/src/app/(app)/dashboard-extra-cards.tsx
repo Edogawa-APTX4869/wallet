@@ -1250,13 +1250,13 @@ function ExchangeRatesWatchlistWidget({
         ) : (
           <ul className="divide-y divide-border/70">
             {rows.map((r) => (
-              <li key={`${r.from}-${r.to}`} className="py-2 first:pt-0 last:pb-0">
+              <li key={`${r.from}-${r.to}`} className="py-1 first:pt-0 last:pb-0">
                 <Link
                   href={`/exchange?from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}`}
-                  className="flex items-center justify-between gap-2 transition hover:text-primary"
+                  className="interactive-row flex min-h-[40px] items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 transition-all duration-150 hover:bg-surface-2 active:scale-[0.98]"
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <Badge tone="primary">
+                    <Badge tone="primary" className="shrink-0">
                       {r.from} → {r.to}
                     </Badge>
                     {r.resolved?.date && (
@@ -1266,7 +1266,7 @@ function ExchangeRatesWatchlistWidget({
                     )}
                   </div>
                   <span className="shrink-0 font-mono text-xs font-bold tabular text-fg">
-                    {r.resolved ? formatRate(r.resolved.rate) : "—"}
+                    {r.resolved ? `${formatRate(r.resolved.rate)} ${r.to}` : "—"}
                   </span>
                 </Link>
               </li>

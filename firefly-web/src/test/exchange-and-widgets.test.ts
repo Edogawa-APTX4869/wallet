@@ -127,6 +127,7 @@ describe("Currency Exchange FX engine", () => {
       });
       expect(widgetRates).toHaveLength(3);
       expect(widgetRates[0].rateText).toBe("1 BHD = 2.6525 USD");
+      expect(widgetRates[0].quickRefText).toContain("10 BHD =");
       expect(widgetRates[1].quick100).toBe("103,240.00 AMD");
       expect(widgetRates[2]).toMatchObject({ from: "EUR", to: "USD" });
     } finally {

@@ -58,6 +58,7 @@ export interface NativeWidgetRateEntry {
   quick10: string;
   quick50: string;
   quick100: string;
+  quickRefText?: string;
 }
 
 export interface NativeWidgetSnapshot {
@@ -591,6 +592,16 @@ export function buildNativeWidgetRates(params: {
 
     const toDec = decByCode.get(pair.to) ?? 2;
     const invRate = new Decimal(1).div(rate);
+    const smartTiers = rate.lt(0.01)
+      ? [1000, 5000, 10000]
+      : rate.lt(0.08)
+        ? [100, 500, 1000]
+        : [10, 50, 100];
+    const [t0, t1, t2] = smartTiers;
+    const q0 = formatConvertedAmount(convertWithRate(t0, rate, toDec));
+    const q1 = formatConvertedAmount(convertWithRate(t1, rate, toDec));
+    const q2 = formatConvertedAmount(convertWithRate(t2, rate, toDec));
+    const quickRefText = `${formatConvertedAmount(String(t0))} ${pair.from} = ${q0} ${pair.to}  ·  ${formatConvertedAmount(String(t1))} = ${q1} ${pair.to}  ·  ${formatConvertedAmount(String(t2))} = ${q2} ${pair.to}`;
     out.push({
       from: pair.from,
       to: pair.to,
@@ -600,6 +611,7 @@ export function buildNativeWidgetRates(params: {
       quick10: `${formatConvertedAmount(convertWithRate(10, rate, toDec))} ${pair.to}`,
       quick50: `${formatConvertedAmount(convertWithRate(50, rate, toDec))} ${pair.to}`,
       quick100: `${formatConvertedAmount(convertWithRate(100, rate, toDec))} ${pair.to}`,
+      quickRefText,
     });
   }
   return out;
