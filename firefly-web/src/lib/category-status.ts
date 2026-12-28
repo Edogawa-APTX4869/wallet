@@ -60,7 +60,7 @@ export function resolveEffectiveInactiveCategoryIds(
 /**
  * Returns true if the category has any non-zero spent or earned entries.
  * Intended to be called with categories fetched over an all-time date range
- * (e.g. `1970-01-02` to `2099-12-31`). Note: transfers may not always appear
+ * (e.g. `1970-01-03` to `2037-12-31`). Note: transfers may not always appear
  * in spent/earned aggregates, so deletes should also perform a live transaction check.
  */
 export function isCategoryUsed(

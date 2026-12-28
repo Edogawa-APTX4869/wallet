@@ -239,6 +239,10 @@ describe("Categories screen integration contract", () => {
     expect(src).toContain("MergeCategoriesModal");
     expect(src).toContain("isCategoryUsed(");
     expect(src).toContain("ALL_TIME_START");
+    const match = src.match(/ALL_TIME_START\s*=\s*"(\d{4}-\d{2}-\d{2})"/);
+    expect(match?.[1]).toBeDefined();
+    expect(match![1] > "1970-01-02").toBe(true);
+    expect(src).toContain("err.status === 422");
     expect(src).toContain("toggleActiveMut");
     expect(src).toContain("api.categoryTransactions(");
   });

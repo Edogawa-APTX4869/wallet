@@ -19,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api } from "@/lib/firefly/api";
+import { api, FireflyError } from "@/lib/firefly/api";
 import { getPresetDateRange } from "@/lib/filter-presets";
 import { buildCategoryTree, formatCategoryName } from "@/components/category-cascade";
 import { MergeCategoriesModal } from "@/components/merge-categories-modal";
@@ -45,8 +45,9 @@ import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
 
 const CATEGORY_ORDER_STORAGE_KEY = "wallet_categories_order";
-const ALL_TIME_START = "1970-01-02";
-const ALL_TIME_END = "2099-12-31";
+// Firefly III validates `start` as `date|after:1970-01-02`, so start must be >= 1970-01-03.
+const ALL_TIME_START = "1970-01-03";
+const ALL_TIME_END = "2037-12-31";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -76,8 +77,17 @@ export function CategoriesClient() {
 
   // Fetch categories across all time purely to detect used vs unused status (no monthly totals clutter)
   const categoriesQ = useQuery({
-    queryKey: ["categories", "all-time"],
-    queryFn: () => api.categories(ALL_TIME_START, ALL_TIME_END),
+    queryKey: ["categories", "all-time", ALL_TIME_START, ALL_TIME_END],
+    queryFn: async () => {
+      try {
+        return await api.categories(ALL_TIME_START, ALL_TIME_END);
+      } catch (err) {
+        if (err instanceof FireflyError && err.status === 422) {
+          return api.categories();
+        }
+        throw err;
+      }
+    },
   });
 
   const budgetsQ = useQuery({

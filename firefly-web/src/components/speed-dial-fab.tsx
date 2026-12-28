@@ -198,7 +198,7 @@ export function SpeedDialFab({
         {showSpeedDial && (
           <div
             ref={actionsRef}
-            className="pointer-events-none flex max-h-[calc(100dvh-9rem)] flex-col items-end gap-2 overflow-y-auto no-scrollbar"
+            className="pointer-events-none -mr-4 -mb-3 flex max-h-[calc(100dvh-9rem)] flex-col items-end gap-2 overflow-y-auto px-4 pt-4 pb-4 no-scrollbar"
           >
             {templates.map((t, tIdx) => {
               const IconComp = ICON_CATALOG[t.icon] ?? Copy;

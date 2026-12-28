@@ -73,6 +73,7 @@ describe("SpeedDialFab outside-click dismissal markup", () => {
     expect(html).toContain("select-none cursor-pointer touch-none");
     expect(html).toContain("drawer-backdrop-in");
     expect(html).toContain("pointer-events-none fixed right-4");
+    expect(html).toContain("px-4 pt-4 pb-4");
     expect(html).toContain("fab-pill-in pointer-events-auto");
     expect(html).toContain("pointer-events-auto flex size-14");
   });
