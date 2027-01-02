@@ -1,6 +1,17 @@
 import Decimal from "decimal.js";
-import type { Bill, NewSplit, Resource, Rule, RulePayload, TransactionGroup } from "@/lib/firefly/types";
+import type {
+  Bill,
+  BillCreatePayload,
+  BillUpdatePayload,
+  NewSplit,
+  Resource,
+  Rule,
+  RuleGroup,
+  RulePayload,
+  TransactionGroup,
+} from "@/lib/firefly/types";
 import { isLoanPrincipalOrForgivenessSplit } from "@/lib/budget-analytics";
+import { parseAmount } from "@/lib/utils";
 
 /**
  * Finds if an existing automatic rule is linked to a bill by name.
@@ -27,23 +38,50 @@ export interface BillRuleConfig {
   category?: string;
   budgetId?: string;
   tag?: string;
+  existingRule?: Resource<Rule>;
 }
 
+const MANAGED_BILL_ACTION_TYPES = new Set([
+  "link_to_bill",
+  "set_category",
+  "set_budget",
+  "add_tag",
+]);
+
 /**
- * Builds the payload for creating an automated rule linked to a bill.
+ * Builds the payload for creating or updating an automated rule linked to a bill.
+ * When `existingRule` is supplied, preserves its metadata, extra triggers, and non-managed actions.
  */
 export function buildBillRulePayload(config: BillRuleConfig): RulePayload {
   const cleanName = config.billName.trim();
   const keyword = config.keyword?.trim() || cleanName;
   const matchType = config.matchType || "description_contains";
+  const existing = config.existingRule?.attributes;
 
-  const triggers = [
-    {
-      type: matchType,
-      value: keyword,
-      active: true,
-    },
-  ];
+  const firstExistingTrigger = existing?.triggers?.[0];
+  const primaryTrigger = firstExistingTrigger
+    ? {
+        type: matchType,
+        value: keyword,
+        prohibited: Boolean(firstExistingTrigger.prohibited),
+        active: firstExistingTrigger.active ?? true,
+        stop_processing: firstExistingTrigger.stop_processing ?? false,
+      }
+    : {
+        type: matchType,
+        value: keyword,
+        active: true,
+      };
+
+  const extraTriggers = (existing?.triggers?.slice(1) ?? []).map((t) => ({
+    type: t.type,
+    value: t.value,
+    prohibited: Boolean(t.prohibited),
+    active: t.active ?? true,
+    stop_processing: t.stop_processing ?? false,
+  }));
+
+  const triggers = [primaryTrigger, ...extraTriggers];
 
   const actions: RulePayload["actions"] = [
     {
@@ -77,13 +115,28 @@ export function buildBillRulePayload(config: BillRuleConfig): RulePayload {
     });
   }
 
+  if (existing) {
+    for (const act of existing.actions ?? []) {
+      if (MANAGED_BILL_ACTION_TYPES.has(act.type)) continue;
+      actions.push({
+        type: act.type,
+        value: act.value,
+        active: act.active ?? true,
+        stop_processing: act.stop_processing ?? false,
+      });
+    }
+  }
+
+  const desc = existing?.description?.trim();
+
   return {
     title: config.title?.trim() || `Auto-match bill: ${cleanName}`,
+    ...(desc ? { description: desc } : {}),
     rule_group_id: String(config.ruleGroupId),
-    trigger: "store-journal",
-    strict: true,
-    stop_processing: false,
-    active: true,
+    trigger: existing?.trigger ?? "store-journal",
+    strict: existing?.strict ?? true,
+    stop_processing: existing?.stop_processing ?? false,
+    active: existing?.active ?? true,
     triggers,
     actions,
   };
@@ -376,4 +429,147 @@ export function detectUntrackedSubscriptions(params: {
     })
     .slice(0, maxItems);
 }
+
+export interface BillFormInput {
+  name: string;
+  amountMin: string;
+  amountMax: string;
+  currencyCode: string;
+  date: string;
+  endDate: string;
+  extensionDate: string;
+  repeatFreq: Bill["repeat_freq"];
+  skip: string;
+  active: boolean;
+  notes: string;
+}
+
+const BILL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function validateBillForm(input: BillFormInput): string | null {
+  if (!input.name.trim()) {
+    return "Enter a bill or subscription name.";
+  }
+  const min = parseAmount(input.amountMin);
+  if (!min) {
+    return "Enter a valid minimum expected amount.";
+  }
+  let minDec: Decimal;
+  try {
+    minDec = new Decimal(min);
+  } catch {
+    return "Enter a valid minimum expected amount.";
+  }
+  if (minDec.lte(0)) {
+    return "Minimum expected amount must be greater than zero.";
+  }
+
+  const maxRaw = input.amountMax.trim() || min;
+  const max = parseAmount(maxRaw);
+  if (!max) {
+    return "Enter a valid maximum expected amount.";
+  }
+  let maxDec: Decimal;
+  try {
+    maxDec = new Decimal(max);
+  } catch {
+    return "Enter a valid maximum expected amount.";
+  }
+  if (maxDec.lt(minDec)) {
+    return "Maximum expected amount must be greater than or equal to the minimum.";
+  }
+
+  const date = input.date.trim();
+  if (!BILL_DATE_RE.test(date) || date <= "1970-01-02" || date >= "2038-01-17") {
+    return "Select a valid bill date between 1970-01-03 and 2038-01-16.";
+  }
+
+  const skipRaw = input.skip.trim();
+  const skipNum = skipRaw === "" ? 0 : Number(skipRaw);
+  if (!Number.isInteger(skipNum) || skipNum < 0 || skipNum > 31) {
+    return "Skip periods must be a whole number between 0 and 31.";
+  }
+
+  const endDate = input.endDate.trim();
+  if (endDate) {
+    if (!BILL_DATE_RE.test(endDate) || endDate <= date || endDate >= "2038-01-17") {
+      return "End date must be after the bill date.";
+    }
+  }
+
+  const extDate = input.extensionDate.trim();
+  if (extDate) {
+    if (!BILL_DATE_RE.test(extDate) || extDate <= date || extDate >= "2038-01-17") {
+      return "Renewal / extension date must be after the bill date.";
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Builds a Firefly III BillCreatePayload or BillUpdatePayload.
+ * Omits `end_date` and `extension_date` whenever blank because Firefly III PUT rejects null/empty strings.
+ * Uses `notes: null` on edit to clear notes and omits empty `notes` on create.
+ */
+export function buildBillPayload(
+  input: BillFormInput,
+  mode: "create",
+): BillCreatePayload;
+export function buildBillPayload(
+  input: BillFormInput,
+  mode: "edit",
+): BillUpdatePayload;
+export function buildBillPayload(
+  input: BillFormInput,
+  mode: "create" | "edit",
+): BillCreatePayload | BillUpdatePayload {
+  const min = parseAmount(input.amountMin) ?? input.amountMin.trim();
+  const max = parseAmount(input.amountMax.trim() || min) ?? min;
+  const skipNum = Math.max(0, Math.min(31, Number.parseInt(input.skip.trim(), 10) || 0));
+  const endDate = input.endDate.trim();
+  const extDate = input.extensionDate.trim();
+  const notes = input.notes.trim();
+  const currencyCode = input.currencyCode.trim().toUpperCase();
+
+  return {
+    name: input.name.trim(),
+    amount_min: min,
+    amount_max: max,
+    ...(currencyCode ? { currency_code: currencyCode } : {}),
+    date: input.date.trim(),
+    ...(endDate ? { end_date: endDate } : {}),
+    ...(extDate ? { extension_date: extDate } : {}),
+    repeat_freq: input.repeatFreq,
+    skip: skipNum,
+    active: input.active,
+    ...(mode === "edit" ? { notes: notes || null } : notes ? { notes } : {}),
+  };
+}
+
+export function formatBillCadence(freq: Bill["repeat_freq"], skip = 0): string {
+  const interval = Math.max(0, Number(skip) || 0) + 1;
+  switch (freq) {
+    case "weekly":
+      return interval === 1 ? "Weekly" : `Every ${interval} weeks`;
+    case "monthly":
+      return interval === 1 ? "Monthly" : `Every ${interval} months`;
+    case "quarterly":
+      return interval === 1 ? "Quarterly" : `Every ${interval * 3} months`;
+    case "half-year":
+      return interval === 1 ? "Every 6 months" : `Every ${interval * 6} months`;
+    case "yearly":
+      return interval === 1 ? "Yearly" : `Every ${interval} years`;
+    default:
+      return String(freq);
+  }
+}
+
+export function resolvePreferredBillRuleGroupId(
+  groups: Resource<RuleGroup>[],
+): string | undefined {
+  const preferred = groups.find((g) => /bill|subscription/i.test(g.attributes.title));
+  return preferred ? String(preferred.id) : groups[0] ? String(groups[0].id) : undefined;
+}
+
 

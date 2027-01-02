@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/firefly/api";
 import type { Account } from "@/lib/firefly/types";
+import { getEnabledCurrencies } from "@/lib/currency-settings";
 import { useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
 import { cn, isoDate } from "@/lib/utils";
 import { Button, Field, Input, ModalSheet, Select } from "@/components/ui";
@@ -79,11 +80,11 @@ function CreateAccountModalContent({
   const toast = useToast();
   const primaryQ = usePrimaryCurrency();
   const currenciesQ = useCurrencies();
-  const currencies = currenciesQ.data ?? [];
+  const primaryCode = primaryQ.data?.code;
+  const currencies = getEnabledCurrencies(currenciesQ.data, primaryCode);
 
   const [accountType, setAccountType] = useState<CreatableAccountType>(() => normalizeType(initialType));
   const [name, setName] = useState("");
-  const primaryCode = primaryQ.data?.code;
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
   const currencyCode = selectedCurrency ?? primaryCode ?? currencies?.[0]?.attributes.code ?? "USD";
   const [accountRole, setAccountRole] = useState(initialRole || "defaultAsset");

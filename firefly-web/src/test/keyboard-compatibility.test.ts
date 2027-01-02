@@ -200,10 +200,19 @@ describe("mobile virtual keyboards & swipe-typing compatibility", () => {
     const outlookSrc = readSrc("app/(app)/reports/components/outlook-tab.tsx");
     expect((outlookSrc.match(/type="number"\s+inputMode="decimal"/g) ?? []).length).toBe(2);
 
-    const rulesSrc = readSrc("app/(app)/rules/rules-client.tsx");
-    expect(rulesSrc).toContain('inputMode={isAmountTrigger ? "decimal" : undefined}');
-    expect(rulesSrc).toContain('inputMode={freq === "monthly" || freq === "weekly" ? "numeric" : undefined}');
-    expect(rulesSrc).toContain('type="number" inputMode="numeric" min={0} max={12}');
+    const ruleModalsSrc = readSrc("app/(app)/rules/rule-modals.tsx");
+    expect(ruleModalsSrc).toContain('inputMode={isAmountTrigger ? "decimal" : undefined}');
+    expect(ruleModalsSrc).toContain('inputMode={isAmountAction ? "decimal" : undefined}');
+
+    const recModalsSrc = readSrc("app/(app)/rules/recurrence-modals.tsx");
+    expect(recModalsSrc).toContain('inputMode="decimal"');
+    expect(recModalsSrc).toMatch(/type="number"\s+inputMode="numeric"\s+min=\{1\}\s+max=\{31\}/);
+    expect(recModalsSrc).toMatch(/type="number"\s+inputMode="numeric"\s+min=\{0\}\s+max=\{31\}/);
+    expect(recModalsSrc).toMatch(/type="number"\s+inputMode="numeric"\s+min=\{1\}\s+max=\{255\}/);
+
+    const billModalsSrc = readSrc("app/(app)/rules/bill-modals.tsx");
+    expect(billModalsSrc).toContain('inputMode="decimal"');
+    expect(billModalsSrc).toMatch(/type="number"\s+inputMode="numeric"\s+min=\{0\}\s+max=\{31\}/);
 
     const settingsSrc = readSrc("app/(app)/settings/settings-client.tsx");
     expect(settingsSrc).toMatch(/value=\{llmEndpoint\}|placeholder=\{llmConfigQ\.data\?\.endpoint/);

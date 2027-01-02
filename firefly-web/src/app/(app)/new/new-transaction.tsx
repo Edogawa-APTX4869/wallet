@@ -57,6 +57,7 @@ import {
   resolveEffectiveCategoryBudgetMap,
   resolveLinkedBudgetId,
 } from "@/lib/category-budget-links";
+import { getEnabledCurrencies } from "@/lib/currency-settings";
 import { accountCurrency, ASSET_LIKE, useAccounts, useCurrencies } from "@/lib/hooks";
 import { formatRate } from "@/lib/fx/resolve";
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
@@ -2164,8 +2165,8 @@ function WalletCalculatorForm({
                     }}
                   >
                     <option value="">{assetCur ? `${assetCur.code} (Account currency)` : "Account currency"}</option>
-                    {currenciesQ.data
-                      ?.filter((c) => c.attributes.enabled !== false && c.attributes.code !== assetCur?.code)
+                    {getEnabledCurrencies(currenciesQ.data, assetCur?.code)
+                      .filter((c) => c.attributes.code !== assetCur?.code)
                       .map((c) => (
                         <option key={c.id} value={c.attributes.code}>
                           {c.attributes.code} · {c.attributes.name}
@@ -2495,8 +2496,8 @@ function WalletCalculatorForm({
                     }}
                   >
                     <option value="">{assetCur ? `${assetCur.code} (account currency)` : "Account currency"}</option>
-                    {currenciesQ.data
-                      ?.filter((c) => c.attributes.enabled !== false && c.attributes.code !== assetCur?.code)
+                    {getEnabledCurrencies(currenciesQ.data, assetCur?.code)
+                      .filter((c) => c.attributes.code !== assetCur?.code)
                       .map((c) => (
                         <option key={c.id} value={c.attributes.code}>
                           {c.attributes.code} · {c.attributes.name}

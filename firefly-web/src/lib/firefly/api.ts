@@ -7,6 +7,8 @@ import type {
   AvailableBudget,
   BasicSummary,
   Bill,
+  BillCreatePayload,
+  BillUpdatePayload,
   Budget,
   BudgetLimit,
   Category,
@@ -20,6 +22,8 @@ import type {
   NewSplit,
   PiggyBank,
   Recurrence,
+  RecurrenceStorePayload,
+  RecurrenceUpdatePayload,
   Resource,
   Rule,
   RuleGroup,
@@ -691,41 +695,36 @@ export const api = {
 
   // ---------- Recurring Transactions & Bills ----------
   recurrences: () => getAll<Recurrence>("recurrences"),
-  createRecurrence: (payload: unknown) => ff.post<SingleResponse<Recurrence>>("recurrences", payload),
-  triggerRecurrence: (id: string, date?: string) =>
-    ff.post<unknown>(`recurrences/${id}/trigger${qs(date ? { date } : undefined)}`, {}),
-  deleteRecurrence: (id: string) => ff.del(`recurrences/${id}`),
+  recurrence: (id: string) =>
+    ff.get<SingleResponse<Recurrence>>(`recurrences/${encodeURIComponent(id)}`).then((r) => r.data),
+  createRecurrence: (payload: RecurrenceStorePayload) =>
+    ff.post<SingleResponse<Recurrence>>("recurrences", payload),
+  updateRecurrence: (id: string, payload: RecurrenceUpdatePayload) =>
+    ff.put<SingleResponse<Recurrence>>(`recurrences/${encodeURIComponent(id)}`, payload),
+  triggerRecurrence: (id: string, date: string) => {
+    const clean = date?.trim();
+    if (!clean) {
+      return Promise.reject(new Error("Select an upcoming occurrence date to trigger."));
+    }
+    return ff.post<ListResponse<TransactionGroup>>(
+      `recurrences/${encodeURIComponent(id)}/trigger${qs({ date: clean })}`,
+      {},
+    );
+  },
+  recurrenceTransactions: (id: string, params?: { start?: string; end?: string }) =>
+    getAll<TransactionGroup>(`recurrences/${encodeURIComponent(id)}/transactions`, params),
+  deleteRecurrence: (id: string) => ff.del(`recurrences/${encodeURIComponent(id)}`),
 
   bills: (start?: string, end?: string) => getAll<Bill>("bills", { start, end }),
-  billRules: (id: string) => getAll<Rule>(`bills/${id}/rules`),
+  bill: (id: string) =>
+    ff.get<SingleResponse<Bill>>(`bills/${encodeURIComponent(id)}`).then((r) => r.data),
+  billRules: (id: string) => getAll<Rule>(`bills/${encodeURIComponent(id)}/rules`),
   billTransactions: (id: string, params?: { start?: string; end?: string }) =>
-    getAll<TransactionGroup>(`bills/${id}/transactions`, params),
-  createBill: (payload: {
-    name: string;
-    amount_min: string;
-    amount_max: string;
-    currency_code?: string;
-    date: string;
-    repeat_freq: Bill["repeat_freq"];
-    skip?: number;
-    active?: boolean;
-    notes?: string;
-  }) => ff.post<SingleResponse<Bill>>("bills", payload),
-  updateBill: (
-    id: string,
-    payload: {
-      name: string;
-      amount_min: string;
-      amount_max: string;
-      currency_code?: string;
-      date: string;
-      repeat_freq: Bill["repeat_freq"];
-      skip?: number;
-      active?: boolean;
-      notes?: string | null;
-    },
-  ) => ff.put<SingleResponse<Bill>>(`bills/${encodeURIComponent(id)}`, payload),
-  deleteBill: (id: string) => ff.del(`bills/${id}`),
+    getAll<TransactionGroup>(`bills/${encodeURIComponent(id)}/transactions`, params),
+  createBill: (payload: BillCreatePayload) => ff.post<SingleResponse<Bill>>("bills", payload),
+  updateBill: (id: string, payload: BillUpdatePayload) =>
+    ff.put<SingleResponse<Bill>>(`bills/${encodeURIComponent(id)}`, payload),
+  deleteBill: (id: string) => ff.del(`bills/${encodeURIComponent(id)}`),
 
   // ---------- Server Configuration, Currencies & Webhooks ----------
   configuration: () =>

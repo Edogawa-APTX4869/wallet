@@ -325,16 +325,65 @@ export interface RecurrenceTransaction {
   currency_code?: string;
   currency_symbol?: string;
   currency_decimal_places?: number;
+  foreign_currency_id?: string | null;
   foreign_currency_code?: string | null;
+  foreign_currency_symbol?: string | null;
+  foreign_currency_decimal_places?: number | null;
   source_id?: string;
   source_name?: string;
+  source_type?: string;
   destination_id?: string;
   destination_name?: string;
+  destination_type?: string;
+  category_id?: string | null;
   category_name?: string | null;
   budget_id?: string | null;
   budget_name?: string | null;
+  piggy_bank_id?: string | null;
+  piggy_bank_name?: string | null;
+  bill_id?: string | null;
+  bill_name?: string | null;
   tags?: string[] | null;
 }
+
+export interface RecurrenceRepetitionPayload {
+  type: RecurrenceRepetition["type"];
+  moment: string;
+  skip: number;
+  weekend: 1 | 2 | 3 | 4;
+}
+
+export interface RecurrenceTransactionPayload {
+  id?: string;
+  description: string;
+  amount: string;
+  currency_code?: string;
+  foreign_amount?: string | null;
+  foreign_currency_code?: string;
+  source_id?: string | number;
+  destination_id?: string | number;
+  category_id?: string | number | null;
+  budget_id?: string | number | null;
+  piggy_bank_id?: string | number | null;
+  bill_id?: string | number | null;
+  tags?: string[];
+}
+
+export interface RecurrenceStorePayload {
+  type: Recurrence["type"];
+  title: string;
+  description?: string;
+  first_date: string;
+  repeat_until?: string | null;
+  nr_of_repetitions?: number;
+  apply_rules: boolean;
+  active: boolean;
+  notes?: string;
+  repetitions: RecurrenceRepetitionPayload[];
+  transactions: RecurrenceTransactionPayload[];
+}
+
+export type RecurrenceUpdatePayload = Omit<Partial<RecurrenceStorePayload>, "type">;
 
 export interface Recurrence {
   type: "withdrawal" | "deposit" | "transfer";
@@ -360,12 +409,46 @@ export interface Bill {
   currency_decimal_places?: number;
   date: string;
   end_date?: string | null;
+  extension_date?: string | null;
   repeat_freq: "weekly" | "monthly" | "quarterly" | "half-year" | "yearly";
   skip?: number;
   active: boolean;
   notes?: string | null;
+  object_group_id?: string | null;
+  object_group_title?: string | null;
+  order?: number;
   next_expected_match?: string | null;
   paid_dates?: Array<{ transaction_group_id?: string; date: string }>;
+}
+
+export interface BillCreatePayload {
+  name: string;
+  amount_min: string;
+  amount_max: string;
+  currency_code?: string;
+  date: string;
+  end_date?: string;
+  extension_date?: string;
+  repeat_freq: Bill["repeat_freq"];
+  skip?: number;
+  active?: boolean;
+  notes?: string;
+  object_group_title?: string;
+}
+
+export interface BillUpdatePayload {
+  name: string;
+  amount_min: string;
+  amount_max: string;
+  currency_code?: string;
+  date: string;
+  end_date?: string;
+  extension_date?: string;
+  repeat_freq: Bill["repeat_freq"];
+  skip?: number;
+  active?: boolean;
+  notes?: string | null;
+  object_group_title?: string;
 }
 
 export interface ConfigEntry {

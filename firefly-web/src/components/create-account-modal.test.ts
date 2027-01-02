@@ -101,4 +101,66 @@ describe("CreateAccountModal markup and liability_direction", () => {
     expect(html).not.toContain("Liability direction");
     expect(html).not.toContain("Account role");
   });
+
+  it("shows only enabled currencies sorted with primary first", () => {
+    const qc = createQc();
+    qc.setQueryData(["currency", "primary"], {
+      code: "BHD",
+      name: "Bahraini Dinar",
+      symbol: "BD",
+      decimal_places: 3,
+      enabled: true,
+      primary: true,
+    });
+    qc.setQueryData(["currencies"], [
+      {
+        id: "1",
+        type: "currencies",
+        attributes: { code: "GEL", name: "Georgian Lari", symbol: "₾", decimal_places: 2, enabled: false },
+      },
+      {
+        id: "2",
+        type: "currencies",
+        attributes: { code: "USD", name: "US Dollar", symbol: "$", decimal_places: 2, enabled: true },
+      },
+      {
+        id: "3",
+        type: "currencies",
+        attributes: { code: "JPY", name: "Japanese Yen", symbol: "¥", decimal_places: 0, enabled: false },
+      },
+      {
+        id: "4",
+        type: "currencies",
+        attributes: { code: "BHD", name: "Bahraini Dinar", symbol: "BD", decimal_places: 3, enabled: true },
+      },
+      {
+        id: "5",
+        type: "currencies",
+        attributes: { code: "EUR", name: "Euro", symbol: "€", decimal_places: 2, enabled: true },
+      },
+    ]);
+
+    const html = renderToStaticMarkup(
+      React.createElement(
+        QueryClientProvider,
+        { client: qc },
+        React.createElement(CreateAccountModal, {
+          open: true,
+          onClose: () => {},
+          initialType: "asset",
+        }),
+      ),
+    );
+
+    expect(html).toContain("BHD (BD) — Bahraini Dinar");
+    expect(html).toContain("EUR (€) — Euro");
+    expect(html).toContain("USD ($) — US Dollar");
+    expect(html).not.toContain("GEL");
+    expect(html).not.toContain("Georgian Lari");
+    expect(html).not.toContain("JPY");
+    expect(html).not.toContain("Japanese Yen");
+    // Primary first, then enabled A-Z
+    expect(html.indexOf('value="BHD"')).toBeLessThan(html.indexOf('value="EUR"'));
+    expect(html.indexOf('value="EUR"')).toBeLessThan(html.indexOf('value="USD"'));
+  });
 });

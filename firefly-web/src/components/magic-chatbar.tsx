@@ -50,6 +50,13 @@ import {
   recordCategoryUsage,
   resolveDefaultAccountForList,
 } from "@/lib/recent-selections";
+import { buildBillPayload, validateBillForm } from "@/lib/bill-automation";
+import {
+  buildRecurrencePayload,
+  resolveOrCreateAccountByName,
+  resolveOrCreateCategoryId,
+  validateRecurrenceForm,
+} from "@/lib/recurrence-automation";
 import { paddedBudgetLimitRange } from "@/lib/budget-periods";
 import { cn, formatTime, isoDate, isoDateTimeWithOffset, isoTime, monthRange, normalizePathname, sumDecimal } from "@/lib/utils";
 import {
@@ -625,20 +632,24 @@ export function MagicChatPanel({
 
     if (kind === "bill") {
       const billName = (d.bill_name || d.description || "").trim();
-      if (!billName || new Decimal(d.amount || 0).lte(0)) throw new Error("Enter bill name and amount.");
       const billFreq: "weekly" | "monthly" | "quarterly" | "half-year" | "yearly" =
         d.repeat_freq && d.repeat_freq !== "daily" ? d.repeat_freq : "monthly";
-      await api.createBill({
+      const billInput = {
         name: billName,
-        amount_min: d.amount,
-        amount_max: d.amount,
-        currency_code: d.currency_code || defaultCurrency,
+        amountMin: d.amount,
+        amountMax: d.amount,
+        currencyCode: d.currency_code || defaultCurrency,
         date: d.date || isoDate(),
-        repeat_freq: billFreq,
-        skip: 0,
+        endDate: "",
+        extensionDate: "",
+        repeatFreq: billFreq,
+        skip: "0",
         active: true,
-        notes: d.notes || undefined,
-      });
+        notes: d.notes || "",
+      };
+      const billErr = validateBillForm(billInput);
+      if (billErr) throw new Error(billErr);
+      await api.createBill(buildBillPayload(billInput, "create"));
       return;
     }
 
@@ -647,37 +658,92 @@ export function MagicChatPanel({
         assetAccounts.find((a) => a.attributes.name.toLowerCase() === (d.source_name || "").toLowerCase()) ||
         defaultAsset;
       if (!matchedAcc) throw new Error("Choose an account.");
-      const repType = d.repeat_freq === "daily" || d.repeat_freq === "weekly" || d.repeat_freq === "yearly"
-        ? d.repeat_freq
-        : "monthly";
-      const tx: Record<string, unknown> = {
-        description: d.description.trim() || "Recurring Payment",
-        amount: d.amount,
-        currency_code: d.currency_code || matchedAcc.attributes.currency_code || defaultCurrency,
-        category_name: d.category_name || undefined,
-      };
-      if (d.type === "deposit") {
-        tx.destination_id = matchedAcc.id;
-        tx.source_name = d.description || "Income";
-      } else if (d.type === "transfer") {
-        tx.source_id = matchedAcc.id;
-        tx.destination_id =
+      const repType: "daily" | "weekly" | "monthly" | "yearly" =
+        d.repeat_freq === "daily" || d.repeat_freq === "weekly" || d.repeat_freq === "yearly"
+          ? d.repeat_freq
+          : "monthly";
+      const todayStr = isoDate();
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const tomorrowStr = isoDate(tomorrow);
+      const firstDate = d.date && d.date > todayStr ? d.date : tomorrowStr;
+
+      const recType: "withdrawal" | "deposit" | "transfer" =
+        d.type === "deposit" || d.type === "transfer" ? d.type : "withdrawal";
+      const recTitle = d.description.trim() || "Recurring Payment";
+      let resolvedSourceId = "";
+      let resolvedDestId = "";
+
+      if (recType === "deposit") {
+        resolvedDestId = String(matchedAcc.id);
+        const cp = await resolveOrCreateAccountByName({
+          accounts: accountsQ.data ?? [],
+          accountType: "revenue",
+          selectedId: "",
+          customName: d.source_name || recTitle,
+          createAccount: (p) => api.createAccount(p),
+        });
+        resolvedSourceId = cp.id ?? "";
+      } else if (recType === "transfer") {
+        resolvedSourceId = String(matchedAcc.id);
+        resolvedDestId = String(
           assetAccounts.find((a) => a.attributes.name.toLowerCase() === (d.destination_name || "").toLowerCase())?.id ||
-          assetAccounts.find((a) => a.id !== matchedAcc.id)?.id;
+            assetAccounts.find((a) => a.id !== matchedAcc.id)?.id ||
+            "",
+        );
       } else {
-        tx.source_id = matchedAcc.id;
-        tx.destination_name = d.destination_name || d.description;
+        resolvedSourceId = String(matchedAcc.id);
+        const cp = await resolveOrCreateAccountByName({
+          accounts: accountsQ.data ?? [],
+          accountType: "expense",
+          selectedId: "",
+          customName: d.destination_name || recTitle,
+          createAccount: (p) => api.createAccount(p),
+        });
+        resolvedDestId = cp.id ?? "";
       }
-      await api.createRecurrence({
-        type: d.type,
-        title: d.description.trim() || "Recurring Payment",
-        description: d.description.trim() || "Recurring Payment",
-        first_date: d.date || isoDate(),
-        apply_rules: true,
-        active: true,
-        repetitions: [{ type: repType, moment: repType === "daily" ? "" : "1", skip: 0, weekend: 1 }],
-        transactions: [tx],
+
+      const catRes = await resolveOrCreateCategoryId({
+        categories: categoriesQ.data ?? [],
+        categoryName: d.category_name || "",
+        createCategory: (name) => api.createCategory(name),
       });
+
+      const repMoment =
+        repType === "daily"
+          ? ""
+          : repType === "yearly"
+            ? firstDate
+            : "1";
+
+      const recInput = {
+        title: recTitle,
+        description: "",
+        type: recType,
+        firstDate,
+        endMode: "forever" as const,
+        repeatUntil: "",
+        nrOfRepetitions: "",
+        applyRules: true,
+        active: true,
+        notes: d.notes || "",
+        repetitions: [{ type: repType, moment: repMoment, skip: 0, weekend: 1 as const }],
+        txDescription: recTitle,
+        amount: d.amount,
+        currencyCode: d.currency_code || matchedAcc.attributes.currency_code || defaultCurrency,
+        foreignCurrencyCode: "",
+        foreignAmount: "",
+        sourceId: resolvedSourceId,
+        destinationId: resolvedDestId,
+        categoryId: catRes.id ?? "",
+        budgetId: "",
+        piggyBankId: "",
+        billId: "",
+        tags: [],
+      };
+      const recErr = validateRecurrenceForm(recInput, "create", todayStr);
+      if (recErr) throw new Error(recErr);
+      await api.createRecurrence(buildRecurrencePayload(recInput, "create"));
       return;
     }
 

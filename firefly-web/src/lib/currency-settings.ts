@@ -42,6 +42,20 @@ export function sortCurrencies<T extends CurrencyLike>(list: T[], primaryCode?: 
   return [...list].sort((x, y) => rank(x) - rank(y) || x.attributes.code.localeCompare(y.attributes.code));
 }
 
+/** Returns true unless the currency is explicitly disabled (`enabled === false`). */
+export function isCurrencyEnabled(c: CurrencyLike): boolean {
+  return c.attributes.enabled !== false;
+}
+
+/** Enabled currencies only, sorted with primary currency first then A–Z. */
+export function getEnabledCurrencies<T extends CurrencyLike>(
+  list: readonly T[] | undefined,
+  primaryCode?: string | null,
+): T[] {
+  if (!list || list.length === 0) return [];
+  return sortCurrencies(list.filter(isCurrencyEnabled), primaryCode);
+}
+
 /** Instant search across code, name and symbol. */
 export function filterCurrencies<T extends CurrencyLike>(list: T[], query: string, enabledOnly: boolean): T[] {
   const q = query.trim().toLowerCase();

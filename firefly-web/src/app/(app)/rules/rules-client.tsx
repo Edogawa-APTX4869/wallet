@@ -23,17 +23,15 @@ import { api } from "@/lib/firefly/api";
 import type {
   Account,
   Bill,
-  Budget,
   Category,
   Recurrence,
   Resource,
   Rule,
   RuleGroup,
-  RuleMoment,
-  RulePayload,
   TransactionGroup,
 } from "@/lib/firefly/types";
 import Decimal from "decimal.js";
+import { getEnabledCurrencies } from "@/lib/currency-settings";
 import { ASSET_LIKE, useAccounts, useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
 import { pushRecentAccountId, resolveDefaultAccountForList } from "@/lib/recent-selections";
@@ -46,13 +44,28 @@ import {
 } from "@/lib/bill-budget-links";
 import { cn, formatDate, formatMoney, isoDate, isoDateTimeWithOffset, isoTime, monthRange, parseAmount } from "@/lib/utils";
 import {
-  buildBillRulePayload,
+  buildBillPayload,
   buildNewTransactionUrlForBill,
   buildQuickPaySplit,
   computeSubscriptionBurnSummary,
   detectUntrackedSubscriptions,
   findMatchingRuleForBill,
+  formatBillCadence,
+  type BillFormInput,
 } from "@/lib/bill-automation";
+import {
+  formatRecurrenceEndCondition,
+  formatRepetitionSummary,
+  resolveDefaultTriggerDate,
+} from "@/lib/recurrence-automation";
+import {
+  ACTION_OPTIONS,
+  buildRuleUpdateForToggle,
+  getActionLabel,
+  getTriggerLabel,
+  TRIGGER_OPTIONS,
+  validateRuleDateRange,
+} from "@/lib/rule-automation";
 import { ConfirmSheet } from "@/components/action-sheets";
 import { AccountPicker } from "@/components/account-picker";
 import { ResourceIconBadge } from "@/components/resource-icon";
@@ -65,7 +78,6 @@ import {
   Badge,
   Button,
   Card,
-  CardTitle,
   EmptyState,
   ErrorBox,
   Field,
@@ -78,61 +90,24 @@ import {
 } from "@/components/ui";
 import { useToast } from "@/components/providers";
 import { useEscapeDismiss } from "@/lib/use-escape-dismiss";
+import {
+  RecurrenceDetailModal,
+  RecurrenceFormModal,
+  TriggerRecurrenceModal,
+} from "./recurrence-modals";
+import {
+  RuleBuilderModal,
+  RuleDetailModal,
+  RuleGroupFormModal,
+  type RuleStarterTemplate,
+} from "./rule-modals";
+import {
+  BillDetailModal,
+  BillFormModal,
+  CreateBillRuleModal,
+} from "./bill-modals";
 
-// Common Firefly III rule triggers & whether they require a value
-export const TRIGGER_OPTIONS: Array<{ value: string; label: string; needsValue: boolean; hint?: string }> = [
-  { value: "description_contains", label: "Description contains", needsValue: true, hint: "e.g. Uber, Netflix, Salary" },
-  { value: "description_is", label: "Description is exactly", needsValue: true },
-  { value: "description_starts", label: "Description starts with", needsValue: true },
-  { value: "description_ends", label: "Description ends with", needsValue: true },
-  { value: "source_account_is", label: "Source account is", needsValue: true, hint: "Exact account name" },
-  { value: "source_account_contains", label: "Source account contains", needsValue: true },
-  { value: "destination_account_is", label: "Destination account is", needsValue: true, hint: "Exact account name" },
-  { value: "destination_account_contains", label: "Destination account contains", needsValue: true },
-  { value: "transaction_type", label: "Transaction type is", needsValue: true, hint: "withdrawal, deposit, or transfer" },
-  { value: "amount_exactly", label: "Amount is exactly", needsValue: true, hint: "e.g. 25.000" },
-  { value: "amount_more", label: "Amount is more than", needsValue: true },
-  { value: "amount_less", label: "Amount is less than", needsValue: true },
-  { value: "currency_is", label: "Currency code is", needsValue: true, hint: "e.g. BHD, USD" },
-  { value: "foreign_currency_is", label: "Foreign currency is", needsValue: true, hint: "e.g. USD" },
-  { value: "category_is", label: "Category is", needsValue: true },
-  { value: "budget_is", label: "Budget is", needsValue: true },
-  { value: "tag_is", label: "Has tag", needsValue: true },
-  { value: "notes_contains", label: "Notes contain", needsValue: true },
-  { value: "has_no_category", label: "Has no category", needsValue: false },
-  { value: "has_no_budget", label: "Has no budget", needsValue: false },
-  { value: "has_no_tag", label: "Has no tags", needsValue: false },
-  { value: "has_any_category", label: "Has any category", needsValue: false },
-  { value: "has_any_budget", label: "Has any budget", needsValue: false },
-  { value: "has_any_tag", label: "Has any tag", needsValue: false },
-];
-
-export const ACTION_OPTIONS: Array<{
-  value: string;
-  label: string;
-  needsValue: boolean;
-  datalist?: "categories" | "budgets" | "tags" | "accounts" | "bills";
-  hint?: string;
-}> = [
-  { value: "set_category", label: "Set category to", needsValue: true, datalist: "categories" },
-  { value: "clear_category", label: "Clear category", needsValue: false },
-  { value: "set_budget", label: "Set budget to", needsValue: true, datalist: "budgets" },
-  { value: "clear_budget", label: "Clear budget", needsValue: false },
-  { value: "add_tag", label: "Add tag", needsValue: true, datalist: "tags" },
-  { value: "remove_tag", label: "Remove tag", needsValue: true, datalist: "tags" },
-  { value: "remove_all_tags", label: "Remove all tags", needsValue: false },
-  { value: "set_description", label: "Set description to", needsValue: true },
-  { value: "set_source_account", label: "Set source account to", needsValue: true, datalist: "accounts" },
-  { value: "set_destination_account", label: "Set destination account to", needsValue: true, datalist: "accounts" },
-  { value: "set_notes", label: "Set notes to", needsValue: true },
-  { value: "clear_notes", label: "Clear notes", needsValue: false },
-  { value: "link_to_bill", label: "Link to bill / subscription", needsValue: true, datalist: "bills" },
-  { value: "convert_withdrawal", label: "Convert to expense (withdrawal)", needsValue: true, datalist: "accounts", hint: "Destination expense account name" },
-  { value: "convert_deposit", label: "Convert to income (deposit)", needsValue: true, datalist: "accounts", hint: "Source revenue account name" },
-  { value: "convert_transfer", label: "Convert to transfer", needsValue: true, datalist: "accounts", hint: "Opposing asset account name" },
-  { value: "switch_accounts", label: "Swap source and destination accounts", needsValue: false },
-  { value: "delete_transaction", label: "Delete transaction", needsValue: false },
-];
+export { TRIGGER_OPTIONS, ACTION_OPTIONS };
 
 type TabKey = "rules" | "recurrences" | "bills";
 
@@ -176,15 +151,6 @@ export function RulesClient() {
 // ============================================================================
 // 1. AUTOMATIC RULES & RULE GROUPS
 // ============================================================================
-
-interface RuleStarterTemplate {
-  id: string;
-  label: string;
-  title: string;
-  description: string;
-  triggers: Array<{ type: string; value: string; prohibited: boolean }>;
-  actions: Array<{ type: string; value: string }>;
-}
 
 const RULE_STARTER_TEMPLATES: RuleStarterTemplate[] = [
   {
@@ -246,46 +212,49 @@ function RulesSection() {
   });
   const tagsQ = useQuery({ queryKey: ["tags-list"], queryFn: api.tags, staleTime: 5 * 60_000 });
   const billsQ = useQuery({ queryKey: ["bills"], queryFn: () => api.bills(), staleTime: 5 * 60_000 });
+  const piggyQ = useQuery({ queryKey: ["piggy-banks"], queryFn: api.piggyBanks, staleTime: 5 * 60_000 });
+  const currenciesQ = useCurrencies();
+  const primaryQ = usePrimaryCurrency();
+  const enabledCurrencies = useMemo(
+    () => getEnabledCurrencies(currenciesQ.data, primaryQ.data?.code),
+    [currenciesQ.data, primaryQ.data?.code],
+  );
 
   const [showBuilder, setShowBuilder] = useState(false);
   const [editingRule, setEditingRule] = useState<Resource<Rule> | null>(null);
+  const [viewingRule, setViewingRule] = useState<Resource<Rule> | null>(null);
   const [templateSeed, setTemplateSeed] = useState<RuleStarterTemplate | null>(null);
-  const [newGroupTitle, setNewGroupTitle] = useState("");
-  const [showNewGroup, setShowNewGroup] = useState(false);
+  const [groupModal, setGroupModal] = useState<{ open: boolean; initial: Resource<RuleGroup> | null }>({
+    open: false,
+    initial: null,
+  });
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<Resource<RuleGroup> | null>(null);
+  const [pendingDeleteRule, setPendingDeleteRule] = useState<Resource<Rule> | null>(null);
   const [previewResult, setPreviewResult] = useState<{ title: string; matches: Resource<TransactionGroup>[] } | null>(null);
-
-  useEscapeDismiss(
-    showBuilder || editingRule !== null,
-    () => {
-      setShowBuilder(false);
-      setEditingRule(null);
-      setTemplateSeed(null);
-    },
-    "rules-builder",
-  );
-  useEscapeDismiss(showNewGroup, () => setShowNewGroup(false), "rules-new-group");
-  useEscapeDismiss(previewResult !== null, () => setPreviewResult(null), "rules-preview-result");
-
-  // Date range for testing / triggering rules on existing transactions
-  const [execStart, setExecStart] = useState(month.start);
-  const [execEnd, setExecEnd] = useState(month.end);
   const [editingTx, setEditingTx] = useState<Resource<TransactionGroup> | null>(null);
 
-  const createGroupMut = useMutation({
-    mutationFn: () => {
-      if (!newGroupTitle.trim()) throw new Error("Enter a rule group title.");
-      return api.createRuleGroup(newGroupTitle.trim());
-    },
-    onSuccess: () => {
-      toast("Rule group created");
-      setNewGroupTitle("");
-      setShowNewGroup(false);
-      qc.invalidateQueries({ queryKey: ["rule-groups"] });
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
+  useEscapeDismiss(previewResult !== null, () => setPreviewResult(null), "rules-preview-result");
 
-  const [pendingDeleteRule, setPendingDeleteRule] = useState<Resource<Rule> | null>(null);
+  // Date range & optional account filter for testing / triggering rules
+  const [execStart, setExecStart] = useState(month.start);
+  const [execEnd, setExecEnd] = useState(month.end);
+  const [filterAccountId, setFilterAccountId] = useState("");
+
+  const assetAccounts = useMemo(
+    () => (accountsQ.data ?? []).filter((a) => ASSET_LIKE.has(a.attributes.type) && a.attributes.active !== false),
+    [accountsQ.data],
+  );
+
+  const ensureValidDateRange = () => {
+    const err = validateRuleDateRange(execStart, execEnd);
+    if (err) throw new Error(err);
+    return {
+      start: execStart,
+      end: execEnd,
+      ...(filterAccountId ? { accounts: filterAccountId } : {}),
+    };
+  };
+
   const delRuleMut = useMutation({
     mutationFn: (id: string) => api.deleteRule(id),
     onSuccess: () => {
@@ -295,29 +264,18 @@ function RulesSection() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
+  const delGroupMut = useMutation({
+    mutationFn: (id: string) => api.deleteRuleGroup(id),
+    onSuccess: () => {
+      toast("Rule group deleted", "info");
+      qc.invalidateQueries({ queryKey: ["rule-groups"] });
+      qc.invalidateQueries({ queryKey: ["rules"] });
+    },
+    onError: (e) => toast((e as Error).message, "error"),
+  });
+
   const toggleRuleMut = useMutation({
-    mutationFn: (r: Resource<Rule>) =>
-      api.updateRule(r.id, {
-        title: r.attributes.title,
-        rule_group_id: r.attributes.rule_group_id,
-        trigger: r.attributes.trigger,
-        strict: r.attributes.strict,
-        stop_processing: r.attributes.stop_processing,
-        active: !r.attributes.active,
-        triggers: r.attributes.triggers.map((t) => ({
-          type: t.type,
-          value: t.value,
-          prohibited: t.prohibited,
-          active: t.active ?? true,
-          stop_processing: t.stop_processing ?? false,
-        })),
-        actions: r.attributes.actions.map((a) => ({
-          type: a.type,
-          value: a.value,
-          active: a.active ?? true,
-          stop_processing: a.stop_processing ?? false,
-        })),
-      }),
+    mutationFn: (r: Resource<Rule>) => api.updateRule(r.id, buildRuleUpdateForToggle(r)),
     onSuccess: () => {
       toast("Rule updated");
       qc.invalidateQueries({ queryKey: ["rules"] });
@@ -327,7 +285,8 @@ function RulesSection() {
 
   const testRuleMut = useMutation({
     mutationFn: async (r: Resource<Rule>) => {
-      const res = await api.testRule(r.id, { start: execStart, end: execEnd });
+      const params = ensureValidDateRange();
+      const res = await api.testRule(r.id, params);
       return { title: r.attributes.title, matches: res.data ?? [] };
     },
     onSuccess: (data) => setPreviewResult(data),
@@ -335,7 +294,10 @@ function RulesSection() {
   });
 
   const triggerRuleMut = useMutation({
-    mutationFn: (id: string) => api.triggerRule(id, { start: execStart, end: execEnd }),
+    mutationFn: async (id: string) => {
+      const params = ensureValidDateRange();
+      return api.triggerRule(id, params);
+    },
     onSuccess: () => {
       toast("Rule executed on transactions in range!");
       qc.invalidateQueries({ queryKey: ["transactions"] });
@@ -345,8 +307,21 @@ function RulesSection() {
     onError: (e) => toast((e as Error).message, "error"),
   });
 
+  const testGroupMut = useMutation({
+    mutationFn: async (g: Resource<RuleGroup>) => {
+      const params = ensureValidDateRange();
+      const res = await api.testRuleGroup(String(g.id), params);
+      return { title: `Group: ${g.attributes.title}`, matches: res.data ?? [] };
+    },
+    onSuccess: (data) => setPreviewResult(data),
+    onError: (e) => toast((e as Error).message, "error"),
+  });
+
   const triggerGroupMut = useMutation({
-    mutationFn: (id: string) => api.triggerRuleGroup(id, { start: execStart, end: execEnd }),
+    mutationFn: async (id: string) => {
+      const params = ensureValidDateRange();
+      return api.triggerRuleGroup(id, params);
+    },
     onSuccess: () => {
       toast("Rule group executed on transactions in range!");
       qc.invalidateQueries({ queryKey: ["transactions"] });
@@ -359,7 +334,6 @@ function RulesSection() {
   const groups = groupsQ.data ?? [];
   const rules = rulesQ.data ?? [];
 
-  // Group rules by rule_group_id
   const rulesByGroup = (() => {
     const map = new Map<string, { group: Resource<RuleGroup> | null; title: string; items: Resource<Rule>[] }>();
     for (const g of groups) {
@@ -380,17 +354,52 @@ function RulesSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Sleek Compact Toolbar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3 text-xs shadow-2xs sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
+      {/* Compact Toolbar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3 text-xs shadow-2xs lg:flex-row lg:items-end lg:justify-between">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:items-end">
           <div className="min-w-0">
             <Field label="Test / Run From">
-              {(id) => <Input id={id} type="date" value={execStart} onChange={(e) => setExecStart(e.target.value)} className="h-9 text-base md:text-xs" />}
+              {(id) => (
+                <Input
+                  id={id}
+                  type="date"
+                  value={execStart}
+                  onChange={(e) => setExecStart(e.target.value)}
+                  className="h-9 text-base md:text-xs"
+                />
+              )}
             </Field>
           </div>
           <div className="min-w-0">
             <Field label="To">
-              {(id) => <Input id={id} type="date" value={execEnd} onChange={(e) => setExecEnd(e.target.value)} className="h-9 text-base md:text-xs" />}
+              {(id) => (
+                <Input
+                  id={id}
+                  type="date"
+                  value={execEnd}
+                  onChange={(e) => setExecEnd(e.target.value)}
+                  className="h-9 text-base md:text-xs"
+                />
+              )}
+            </Field>
+          </div>
+          <div className="col-span-2 min-w-0 sm:col-span-1">
+            <Field label="Account filter">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={filterAccountId}
+                  onChange={(e) => setFilterAccountId(e.target.value)}
+                  className="h-9 text-base md:text-xs"
+                >
+                  <option value="">All accounts</option>
+                  {assetAccounts.map((acc) => (
+                    <option key={acc.id} value={String(acc.id)}>
+                      {acc.attributes.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
             </Field>
           </div>
         </div>
@@ -400,7 +409,7 @@ function RulesSection() {
             size="sm"
             data-compact-control="true"
             className="w-full sm:w-auto"
-            onClick={() => setShowNewGroup((s) => !s)}
+            onClick={() => setGroupModal({ open: true, initial: null })}
           >
             <FolderPlus className="size-4 shrink-0" aria-hidden />
             <span className="truncate">New Group</span>
@@ -445,58 +454,6 @@ function RulesSection() {
         ))}
       </div>
 
-      {showNewGroup && (
-        <Card>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              createGroupMut.mutate();
-            }}
-            className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
-          >
-            <Field label="New rule group title" className="min-w-0 flex-1 sm:min-w-56">
-              {(id) => (
-                <Input
-                  id={id}
-                  value={newGroupTitle}
-                  onChange={(e) => setNewGroupTitle(e.target.value)}
-                  placeholder="e.g. Categorization, Auto-Budget, Subscriptions"
-                  autoFocus
-                  required
-                />
-              )}
-            </Field>
-            <div className="flex items-center gap-2">
-              <Button type="submit" size="sm" className="flex-1 sm:flex-none" loading={createGroupMut.isPending}>
-                Create group
-              </Button>
-              <Button type="button" variant="secondary" size="sm" className="flex-1 sm:flex-none" onClick={() => setShowNewGroup(false)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </Card>
-      )}
-
-      {(showBuilder || editingRule) && (
-        <RuleBuilderCard
-          key={editingRule?.id ?? templateSeed?.id ?? "new-rule"}
-          groups={groups}
-          initial={editingRule}
-          template={editingRule ? null : templateSeed}
-          accounts={(accountsQ.data ?? []).map((a) => a.attributes.name)}
-          categories={categoriesQ.data ?? []}
-          budgets={(budgetsQ.data ?? []).map((b) => b.attributes.name)}
-          tags={(tagsQ.data ?? []).map((t) => t.attributes.tag)}
-          bills={(billsQ.data ?? []).map((b) => b.attributes.name)}
-          onClose={() => {
-            setShowBuilder(false);
-            setEditingRule(null);
-            setTemplateSeed(null);
-          }}
-        />
-      )}
-
       {previewResult && (
         <Card className="border-primary">
           <div className="mb-3 flex items-center justify-between gap-2">
@@ -504,9 +461,16 @@ function RulesSection() {
               <h3 className="truncate font-semibold">Test Matches for &ldquo;{previewResult.title}&rdquo;</h3>
               <p className="text-xs text-muted">
                 {previewResult.matches.length} transaction(s) matched between {execStart} and {execEnd}
+                {filterAccountId ? " (filtered by account)" : ""}
               </p>
             </div>
-            <Button variant="ghost" size="icon" data-compact-control="true" onClick={() => setPreviewResult(null)} aria-label="Close test results">
+            <Button
+              variant="ghost"
+              size="icon"
+              data-compact-control="true"
+              onClick={() => setPreviewResult(null)}
+              aria-label="Close test results"
+            >
               <X className="size-4" />
             </Button>
           </div>
@@ -520,24 +484,6 @@ function RulesSection() {
             </ul>
           )}
         </Card>
-      )}
-
-      {editingTx && (
-        <EditTransactionModal
-          key={editingTx.id}
-          group={editingTx}
-          onSaved={(updated) => {
-            setPreviewResult((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    matches: prev.matches.map((m) => (m.id === updated.id ? updated : m)),
-                  }
-                : null,
-            );
-          }}
-          onClose={() => setEditingTx(null)}
-        />
       )}
 
       <ErrorBox error={rulesQ.error || groupsQ.error} />
@@ -554,22 +500,66 @@ function RulesSection() {
       ) : (
         rulesByGroup.map(({ group, title, items }) => (
           <Card key={group?.id ?? title} className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <h2 className="truncate font-semibold">{title}</h2>
-                <Badge tone="neutral" className="shrink-0">{items.length} rules</Badge>
+            <div className="flex flex-col gap-2 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="truncate font-semibold">{title}</h2>
+                  <Badge tone="neutral" className="shrink-0">
+                    {items.length} rule{items.length === 1 ? "" : "s"}
+                  </Badge>
+                  {group && group.attributes.active === false && (
+                    <Badge tone="neutral">Paused</Badge>
+                  )}
+                </div>
+                {group?.attributes.description && (
+                  <p className="mt-0.5 text-xs text-muted">{group.attributes.description}</p>
+                )}
               </div>
-              {group && items.length > 0 && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-compact-control="true"
-                  loading={triggerGroupMut.isPending}
-                  onClick={() => triggerGroupMut.mutate(String(group.id))}
-                >
-                  <Play className="size-3.5 shrink-0" aria-hidden />
-                  <span>Run group</span>
-                </Button>
+              {group && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {items.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        disabled={testGroupMut.isPending && testGroupMut.variables?.id === group.id}
+                        onClick={() => testGroupMut.mutate(group)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-surface px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-50"
+                      >
+                        <Eye className="size-3.5 shrink-0" aria-hidden />
+                        <span>Test group</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        disabled={triggerGroupMut.isPending && triggerGroupMut.variables === String(group.id)}
+                        onClick={() => triggerGroupMut.mutate(String(group.id))}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/70 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-50"
+                      >
+                        <Play className="size-3.5 shrink-0" aria-hidden />
+                        <span>Run group</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => setGroupModal({ open: true, initial: group })}
+                    aria-label={`Edit group ${title}`}
+                    className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    data-compact-control="true"
+                    onClick={() => setPendingDeleteGroup(group)}
+                    aria-label={`Delete group ${title}`}
+                    className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden />
+                  </button>
+                </div>
               )}
             </div>
 
@@ -604,14 +594,15 @@ function RulesSection() {
                               {a.triggers.map((t, idx) => (
                                 <li key={t.id ?? idx} className="truncate">
                                   {t.prohibited && <span className="font-semibold text-danger">NOT </span>}
-                                  <span className="font-medium">
-                                    {TRIGGER_OPTIONS.find((o) => o.value === t.type)?.label ?? t.type}
-                                  </span>
+                                  <span className="font-medium">{getTriggerLabel(t.type)}</span>
                                   {t.value && t.value !== "true" && (
                                     <>
                                       {": "}
                                       <code className="rounded bg-surface px-1 py-0.5">{t.value}</code>
                                     </>
+                                  )}
+                                  {t.active === false && (
+                                    <span className="ml-1 text-[10px] text-muted">(paused)</span>
                                   )}
                                 </li>
                               ))}
@@ -623,14 +614,15 @@ function RulesSection() {
                             <ul className="flex flex-col gap-1">
                               {a.actions.map((act, idx) => (
                                 <li key={act.id ?? idx} className="truncate">
-                                  <span className="font-medium">
-                                    {ACTION_OPTIONS.find((o) => o.value === act.type)?.label ?? act.type}
-                                  </span>
+                                  <span className="font-medium">{getActionLabel(act.type)}</span>
                                   {act.value && (
                                     <>
                                       {": "}
                                       <code className="rounded bg-surface px-1 py-0.5">{act.value}</code>
                                     </>
+                                  )}
+                                  {act.active === false && (
+                                    <span className="ml-1 text-[10px] text-muted">(paused)</span>
                                   )}
                                 </li>
                               ))}
@@ -643,12 +635,21 @@ function RulesSection() {
                         <button
                           type="button"
                           data-compact-control="true"
+                          onClick={() => setViewingRule(r)}
+                          aria-label={`View ${a.title}`}
+                          title="View rule details"
+                          className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                        >
+                          <Eye className="size-3.5" aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          data-compact-control="true"
                           disabled={testRuleMut.isPending && testRuleMut.variables?.id === r.id}
                           onClick={() => testRuleMut.mutate(r)}
                           title="Preview transactions that match this rule"
                           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-surface px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-50"
                         >
-                          <Eye className="size-3.5" aria-hidden />
                           <span>Test</span>
                         </button>
                         <button
@@ -703,6 +704,76 @@ function RulesSection() {
         ))
       )}
 
+      {(showBuilder || editingRule) && (
+        <RuleBuilderModal
+          key={editingRule?.id ?? templateSeed?.id ?? "new-rule"}
+          groups={groups}
+          initial={editingRule}
+          template={editingRule ? null : templateSeed}
+          accounts={(accountsQ.data ?? []).map((a) => a.attributes.name)}
+          categories={categoriesQ.data ?? []}
+          budgets={(budgetsQ.data ?? []).map((b) => b.attributes.name)}
+          tags={(tagsQ.data ?? []).map((t) => t.attributes.tag)}
+          bills={(billsQ.data ?? []).map((b) => b.attributes.name)}
+          piggyBanks={piggyQ.data ?? []}
+          currencies={enabledCurrencies}
+          onClose={() => {
+            setShowBuilder(false);
+            setEditingRule(null);
+            setTemplateSeed(null);
+          }}
+        />
+      )}
+
+      {viewingRule && (
+        <RuleDetailModal
+          rule={viewingRule}
+          onClose={() => setViewingRule(null)}
+          onTest={() => {
+            const target = viewingRule;
+            setViewingRule(null);
+            testRuleMut.mutate(target);
+          }}
+          onRun={() => {
+            const target = viewingRule;
+            setViewingRule(null);
+            triggerRuleMut.mutate(target.id);
+          }}
+          onEdit={() => {
+            const target = viewingRule;
+            setViewingRule(null);
+            setEditingRule(target);
+            setShowBuilder(true);
+          }}
+        />
+      )}
+
+      {groupModal.open && (
+        <RuleGroupFormModal
+          key={groupModal.initial?.id ?? "new-group"}
+          initial={groupModal.initial}
+          onClose={() => setGroupModal({ open: false, initial: null })}
+        />
+      )}
+
+      {editingTx && (
+        <EditTransactionModal
+          key={editingTx.id}
+          group={editingTx}
+          onSaved={(updated) => {
+            setPreviewResult((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    matches: prev.matches.map((m) => (m.id === updated.id ? updated : m)),
+                  }
+                : null,
+            );
+          }}
+          onClose={() => setEditingTx(null)}
+        />
+      )}
+
       <ConfirmSheet
         open={Boolean(pendingDeleteRule)}
         onClose={() => setPendingDeleteRule(null)}
@@ -722,395 +793,27 @@ function RulesSection() {
           });
         }}
       />
-    </div>
-  );
-}
 
-function RuleBuilderCard({
-  groups,
-  initial,
-  template,
-  accounts,
-  categories,
-  budgets,
-  tags,
-  bills,
-  onClose,
-}: {
-  groups: Resource<RuleGroup>[];
-  initial: Resource<Rule> | null;
-  template?: RuleStarterTemplate | null;
-  accounts: string[];
-  categories: Array<Resource<Category>>;
-  budgets: string[];
-  tags: string[];
-  bills: string[];
-  onClose: () => void;
-}) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const initAttr = initial?.attributes;
-
-  const [title, setTitle] = useState(initAttr?.title ?? template?.title ?? "");
-  const [description, setDescription] = useState(initAttr?.description ?? template?.description ?? "");
-  const [groupId, setGroupId] = useState(initAttr?.rule_group_id ?? String(groups[0]?.id ?? ""));
-  const [groupTitle, setGroupTitle] = useState(groups.length === 0 ? "Default rules" : "");
-  const [moment, setMoment] = useState<RuleMoment>(initAttr?.trigger ?? "store-journal");
-  const [strict, setStrict] = useState(initAttr?.strict ?? true);
-  const [stopProcessing, setStopProcessing] = useState(initAttr?.stop_processing ?? false);
-  const [active, setActive] = useState(initAttr?.active ?? true);
-
-  const [triggers, setTriggers] = useState<Array<{ type: string; value: string; prohibited: boolean }>>(
-    initAttr?.triggers.length
-      ? initAttr.triggers.map((t) => ({ type: t.type, value: t.value, prohibited: !!t.prohibited }))
-      : template?.triggers.length
-        ? template.triggers.map((t) => ({ ...t }))
-        : [{ type: "description_contains", value: "", prohibited: false }],
-  );
-
-  const [actions, setActions] = useState<Array<{ type: string; value: string }>>(
-    initAttr?.actions.length
-      ? initAttr.actions.map((a) => ({ type: a.type, value: a.value ?? "" }))
-      : template?.actions.length
-        ? template.actions.map((a) => ({ ...a }))
-        : [{ type: "set_category", value: "" }],
-  );
-
-  const saveMut = useMutation({
-    mutationFn: async () => {
-      if (!title.trim()) throw new Error("Enter a rule title.");
-      let targetGroupId = groupId;
-      if (!targetGroupId && groupTitle.trim()) {
-        const created = await api.createRuleGroup(groupTitle.trim());
-        targetGroupId = String(created.data.id);
-      }
-      if (!targetGroupId) throw new Error("Select or create a rule group.");
-
-      const payload: RulePayload = {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        rule_group_id: targetGroupId,
-        trigger: moment,
-        strict,
-        stop_processing: stopProcessing,
-        active,
-        triggers: triggers.map((t) => {
-          const meta = TRIGGER_OPTIONS.find((o) => o.value === t.type);
-          return {
-            type: t.type,
-            value: meta && !meta.needsValue ? "true" : t.value.trim(),
-            prohibited: t.prohibited,
-            active: true,
-            stop_processing: false,
-          };
-        }),
-        actions: actions.map((a) => {
-          const meta = ACTION_OPTIONS.find((o) => o.value === a.type);
-          return {
-            type: a.type,
-            value: meta && !meta.needsValue ? null : a.value.trim(),
-            active: true,
-            stop_processing: false,
-          };
-        }),
-      };
-
-      if (initial) return api.updateRule(initial.id, payload);
-      return api.createRule(payload);
-    },
-    onSuccess: () => {
-      toast(initial ? "Rule updated" : "Rule created");
-      qc.invalidateQueries({ queryKey: ["rules"] });
-      qc.invalidateQueries({ queryKey: ["rule-groups"] });
-      onClose();
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
-
-  return (
-    <Card className="border-primary flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-base font-bold">{initial ? `Edit Rule: ${initAttr?.title}` : "Create Automatic Rule"}</h3>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close builder">
-          <X className="size-4" />
-        </Button>
-      </div>
-
-      {/* Shared datalists for action values */}
-      <datalist id="dl-categories">{categories.map((c) => <option key={c.id} value={c.attributes.name} />)}</datalist>
-      <datalist id="dl-budgets">{budgets.map((n) => <option key={n} value={n} />)}</datalist>
-      <datalist id="dl-tags">{tags.map((n) => <option key={n} value={n} />)}</datalist>
-      <datalist id="dl-accounts">{accounts.map((n) => <option key={n} value={n} />)}</datalist>
-      <datalist id="dl-bills">{bills.map((n) => <option key={n} value={n} />)}</datalist>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          saveMut.mutate();
+      <ConfirmSheet
+        open={Boolean(pendingDeleteGroup)}
+        onClose={() => setPendingDeleteGroup(null)}
+        title="Delete rule group?"
+        description={
+          pendingDeleteGroup
+            ? `Delete rule group "${pendingDeleteGroup.attributes.title}" and all rules inside it? Existing transactions will not be modified.`
+            : undefined
+        }
+        confirmLabel="Delete group"
+        confirmVariant="danger"
+        loading={delGroupMut.isPending}
+        onConfirm={() => {
+          if (!pendingDeleteGroup) return;
+          delGroupMut.mutate(pendingDeleteGroup.id, {
+            onSettled: () => setPendingDeleteGroup(null),
+          });
         }}
-        className="flex flex-col gap-4"
-      >
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Rule title" className="sm:col-span-2">
-            {(id) => (
-              <Input
-                id={id}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Auto-categorize Talabat & Uber Eats"
-                required
-              />
-            )}
-          </Field>
-
-          {groups.length > 0 ? (
-            <Field label="Rule group">
-              {(id) => (
-                <Select id={id} value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.attributes.title}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-          ) : (
-            <Field label="New rule group title">
-              {(id) => <Input id={id} value={groupTitle} onChange={(e) => setGroupTitle(e.target.value)} required />}
-            </Field>
-          )}
-
-          <Field label="When to trigger">
-            {(id) => (
-              <Select id={id} value={moment} onChange={(e) => setMoment(e.target.value as RuleMoment)}>
-                <option value="store-journal">When transaction is created</option>
-                <option value="update-journal">When transaction is updated</option>
-                <option value="manual-activation">Only when triggered manually</option>
-              </Select>
-            )}
-          </Field>
-
-          <Field label="Trigger matching mode">
-            {(id) => (
-              <Select id={id} value={strict ? "strict" : "any"} onChange={(e) => setStrict(e.target.value === "strict")}>
-                <option value="strict">ALL triggers must match (AND)</option>
-                <option value="any">ANY trigger can match (OR)</option>
-              </Select>
-            )}
-          </Field>
-
-          <Field label="Description (optional)">
-            {(id) => <Input id={id} value={description} onChange={(e) => setDescription(e.target.value)} />}
-          </Field>
-        </div>
-
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="size-4" />
-            Rule is active
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={stopProcessing}
-              onChange={(e) => setStopProcessing(e.target.checked)}
-              className="size-4"
-            />
-            Stop processing other rules in group after this rule matches
-          </label>
-        </div>
-
-        {/* Triggers */}
-        <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle>Triggers (IF)</CardTitle>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              data-compact-control="true"
-              onClick={() => setTriggers((t) => [...t, { type: "description_contains", value: "", prohibited: false }])}
-            >
-              <Plus className="size-3.5" aria-hidden /> Add condition
-            </Button>
-          </div>
-          {triggers.map((t, i) => {
-            const meta = TRIGGER_OPTIONS.find((o) => o.value === t.type);
-            const needsValue = meta ? meta.needsValue : true;
-            return (
-              <div
-                key={i}
-                className="flex flex-col gap-2 rounded-xl border border-border/60 bg-surface p-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:border-0 sm:bg-transparent sm:p-0"
-              >
-                <div className="flex items-center gap-2 sm:contents">
-                  <label className="flex shrink-0 items-center gap-1 text-xs font-medium">
-                    <input
-                      type="checkbox"
-                      checked={t.prohibited}
-                      onChange={(e) =>
-                        setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, prohibited: e.target.checked } : x)))
-                      }
-                      className="size-3.5"
-                    />
-                    NOT
-                  </label>
-                  <Select
-                    value={t.type}
-                    onChange={(e) =>
-                      setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, type: e.target.value } : x)))
-                    }
-                    className="min-w-0 flex-1 sm:w-60 sm:flex-none"
-                    aria-label="Trigger type"
-                  >
-                    {TRIGGER_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </Select>
-                  {triggers.length > 1 && (
-                    <button
-                      type="button"
-                      data-compact-control="true"
-                      onClick={() => setTriggers((list) => list.filter((_, idx) => idx !== i))}
-                      aria-label="Remove trigger"
-                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30 sm:order-last"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden />
-                    </button>
-                  )}
-                </div>
-                {needsValue &&
-                  (t.type === "category_is" ? (
-                    <div className="min-w-0 flex-1">
-                      <CategoryCascadeSelect
-                        compact
-                        categories={categories}
-                        value={t.value}
-                        onChange={(val) =>
-                          setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, value: val } : x)))
-                        }
-                      />
-                    </div>
-                  ) : (() => {
-                    const isAmountTrigger =
-                      t.type === "amount_exactly" ||
-                      t.type === "amount_more" ||
-                      t.type === "amount_less";
-                    const isCodeTrigger =
-                      t.type === "currency_is" || t.type === "foreign_currency_is";
-                    return (
-                      <Input
-                        value={t.value}
-                        inputMode={isAmountTrigger ? "decimal" : undefined}
-                        autoCorrect={isAmountTrigger || isCodeTrigger ? "off" : "on"}
-                        autoCapitalize={
-                          isCodeTrigger ? "characters" : isAmountTrigger ? "none" : undefined
-                        }
-                        spellCheck={!(isAmountTrigger || isCodeTrigger)}
-                        onChange={(e) =>
-                          setTriggers((list) => list.map((x, idx) => (idx === i ? { ...x, value: e.target.value } : x)))
-                        }
-                        placeholder={meta?.hint ?? "Match value…"}
-                        className="min-w-0 flex-1 sm:min-w-48"
-                        required
-                      />
-                    );
-                  })())}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Actions */}
-        <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle>Actions (THEN)</CardTitle>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              data-compact-control="true"
-              onClick={() => setActions((a) => [...a, { type: "set_category", value: "" }])}
-            >
-              <Plus className="size-3.5" aria-hidden /> Add action
-            </Button>
-          </div>
-          {actions.map((a, i) => {
-            const meta = ACTION_OPTIONS.find((o) => o.value === a.type);
-            const needsValue = meta ? meta.needsValue : true;
-            return (
-              <div
-                key={i}
-                className="flex flex-col gap-2 rounded-xl border border-border/60 bg-surface p-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:border-0 sm:bg-transparent sm:p-0"
-              >
-                <div className="flex items-center gap-2 sm:contents">
-                  <Select
-                    value={a.type}
-                    onChange={(e) =>
-                      setActions((list) => list.map((x, idx) => (idx === i ? { ...x, type: e.target.value } : x)))
-                    }
-                    className="min-w-0 flex-1 sm:w-64 sm:flex-none"
-                    aria-label="Action type"
-                  >
-                    {ACTION_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </Select>
-                  {actions.length > 1 && (
-                    <button
-                      type="button"
-                      data-compact-control="true"
-                      onClick={() => setActions((list) => list.filter((_, idx) => idx !== i))}
-                      aria-label="Remove action"
-                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-danger transition-colors hover:border-danger/40 hover:bg-danger-soft/30 sm:order-last"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden />
-                    </button>
-                  )}
-                </div>
-                {needsValue &&
-                  (a.type === "set_category" ? (
-                    <div className="min-w-0 flex-1">
-                      <CategoryCascadeSelect
-                        compact
-                        categories={categories}
-                        value={a.value}
-                        onChange={(val) =>
-                          setActions((list) => list.map((x, idx) => (idx === i ? { ...x, value: val } : x)))
-                        }
-                      />
-                    </div>
-                  ) : (
-                    <Input
-                      value={a.value}
-                      list={meta?.datalist ? `dl-${meta.datalist}` : undefined}
-                      onChange={(e) =>
-                        setActions((list) => list.map((x, idx) => (idx === i ? { ...x, value: e.target.value } : x)))
-                      }
-                      placeholder={meta?.hint ?? "Action value…"}
-                      className="min-w-0 flex-1 sm:min-w-48"
-                      required
-                    />
-                  ))}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={saveMut.isPending}>
-            {initial ? "Save changes" : "Create rule"}
-          </Button>
-        </div>
-      </form>
-    </Card>
+      />
+    </div>
   );
 }
 
@@ -1122,100 +825,51 @@ function RecurrencesSection() {
   const qc = useQueryClient();
   const toast = useToast();
   const filterCtx = useOptionalUniversalFilter();
+  const month = useMemo(() => monthRange(0), []);
+
   const recQ = useQuery({ queryKey: ["recurrences"], queryFn: api.recurrences });
   const accountsQ = useAccounts("all");
   const categoriesQ = useQuery({ queryKey: ["categories-list"], queryFn: () => api.categories(), staleTime: 5 * 60_000 });
-
-  const [showNew, setShowNew] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
-  useEscapeDismiss(showNew, () => setShowNew(false), "recurrences-new-form");
-  const [title, setTitle] = useState("");
-  const [txType, setTxType] = useState<"withdrawal" | "deposit" | "transfer">("withdrawal");
-  const [freq, setFreq] = useState<"daily" | "weekly" | "monthly" | "yearly">("monthly");
-  const [moment, setMoment] = useState("1"); // day of month (1..31), day of week (1..7), or YYYY-MM-DD
-  const [firstDate, setFirstDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return isoDate(d);
+  const budgetsQ = useQuery({
+    queryKey: ["budgets-list"],
+    queryFn: () => api.budgets(month.start, month.end),
+    staleTime: 5 * 60_000,
   });
-  const [amount, setAmount] = useState("");
-  const [sourceId, setSourceId] = useState("");
-  const [destId, setDestId] = useState("");
-  const [counterparty, setCounterparty] = useState("");
-  const [category, setCategory] = useState("");
+  const tagsQ = useQuery({ queryKey: ["tags-list"], queryFn: api.tags, staleTime: 5 * 60_000 });
+  const billsQ = useQuery({ queryKey: ["bills"], queryFn: () => api.bills(), staleTime: 5 * 60_000 });
+  const piggyQ = useQuery({ queryKey: ["piggy-banks"], queryFn: api.piggyBanks, staleTime: 5 * 60_000 });
+  const currenciesQ = useCurrencies();
+  const primaryQ = usePrimaryCurrency();
 
+  const [formState, setFormState] = useState<{ open: boolean; initial: Resource<Recurrence> | null }>({
+    open: false,
+    initial: null,
+  });
+  const [viewingRec, setViewingRec] = useState<Resource<Recurrence> | null>(null);
+  const [triggeringRec, setTriggeringRec] = useState<{ rec: Resource<Recurrence>; date?: string } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+
+  const enabledCurrencies = useMemo(
+    () => getEnabledCurrencies(currenciesQ.data, primaryQ.data?.code),
+    [currenciesQ.data, primaryQ.data?.code],
+  );
+  const primaryCode = primaryQ.data?.code || enabledCurrencies[0]?.attributes.code || "BHD";
   const assetAccounts = useMemo(
     () => (accountsQ.data ?? []).filter((a) => ASSET_LIKE.has(a.attributes.type) && a.attributes.active !== false),
     [accountsQ.data],
   );
-  const defaultSourceId =
-    sourceId ||
+  const defaultAssetId =
     resolveDefaultAccountForList(assetAccounts, { filterSelectedIds: filterCtx?.selectedAccountIds }) ||
-    "";
-  const defaultDestId =
-    destId ||
-    assetAccounts.find((a) => a.id !== defaultSourceId)?.id ||
     assetAccounts[0]?.id ||
     "";
 
-  const createMut = useMutation({
-    mutationFn: async () => {
-      const parsedAmt = parseAmount(amount);
-      if (!title.trim() || !parsedAmt) throw new Error("Enter a title and valid amount.");
-      const srcAcc = assetAccounts.find((a) => a.id === defaultSourceId);
-      if (!srcAcc) throw new Error("Choose an account.");
-
-      const tx: Record<string, unknown> = {
-        description: title.trim(),
-        amount: parsedAmt,
-        currency_code: srcAcc.attributes.currency_code,
-        category_name: category.trim() || undefined,
-      };
-      if (txType === "withdrawal") {
-        tx.source_id = srcAcc.id;
-        tx.destination_name = counterparty.trim() || title.trim();
-      } else if (txType === "deposit") {
-        tx.destination_id = srcAcc.id;
-        tx.source_name = counterparty.trim() || title.trim();
-      } else {
-        tx.source_id = srcAcc.id;
-        tx.destination_id = defaultDestId;
-      }
-
-      return api.createRecurrence({
-        type: txType,
-        title: title.trim(),
-        description: title.trim(),
-        first_date: firstDate,
-        apply_rules: true,
-        active: true,
-        repetitions: [
-          {
-            type: freq,
-            moment: freq === "daily" ? "" : moment,
-            skip: 0,
-            weekend: 1,
-          },
-        ],
-        transactions: [tx],
-      });
-    },
-    onSuccess: () => {
-      toast("Recurring transaction created");
-      setShowNew(false);
-      setTitle("");
-      setAmount("");
+  const toggleRecMut = useMutation({
+    mutationFn: (r: Resource<Recurrence>) =>
+      api.updateRecurrence(r.id, { active: !r.attributes.active }),
+    onSuccess: (_, r) => {
+      toast(r.attributes.active ? "Recurring transaction paused" : "Recurring transaction resumed");
       qc.invalidateQueries({ queryKey: ["recurrences"] });
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
-
-  const triggerMut = useMutation({
-    mutationFn: (id: string) => api.triggerRecurrence(id),
-    onSuccess: () => {
-      toast("Recurring transaction triggered!");
-      qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["accounts"] });
+      qc.invalidateQueries({ queryKey: ["reports", "outlook-recurrences"] });
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
@@ -1225,6 +879,7 @@ function RecurrencesSection() {
     onSuccess: () => {
       toast("Recurring transaction deleted", "info");
       qc.invalidateQueries({ queryKey: ["recurrences"] });
+      qc.invalidateQueries({ queryKey: ["reports", "outlook-recurrences"] });
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
@@ -1234,125 +889,14 @@ function RecurrencesSection() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Button size="sm" data-compact-control="true" onClick={() => setShowNew((s) => !s)}>
+        <Button
+          size="sm"
+          data-compact-control="true"
+          onClick={() => setFormState({ open: true, initial: null })}
+        >
           <Plus className="size-4" aria-hidden /> New Recurring Transaction
         </Button>
       </div>
-
-      {showNew && (
-        <Card>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              createMut.mutate();
-            }}
-            className="grid gap-3 sm:grid-cols-3"
-          >
-            <Field label="Title / Description">
-              {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Monthly Rent" required />}
-            </Field>
-            <Field label="Type">
-              {(id) => (
-                <Select id={id} value={txType} onChange={(e) => setTxType(e.target.value as typeof txType)}>
-                  <option value="withdrawal">Expense</option>
-                  <option value="deposit">Income</option>
-                  <option value="transfer">Transfer</option>
-                </Select>
-              )}
-            </Field>
-            <Field label="Amount">
-              {(id) => <Input id={id} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.000" required />}
-            </Field>
-
-            <AccountPicker
-              label={txType === "deposit" ? "Destination account" : "Source account"}
-              accounts={assetAccounts}
-              value={defaultSourceId || null}
-              onChange={(id) => {
-                setSourceId(id);
-                if (id) pushRecentAccountId(id);
-              }}
-            />
-
-            {txType === "transfer" ? (
-              <AccountPicker
-                label="Destination account"
-                accounts={assetAccounts}
-                value={defaultDestId || null}
-                excludeId={defaultSourceId || null}
-                onChange={(id) => {
-                  setDestId(id);
-                  if (id) pushRecentAccountId(id);
-                }}
-              />
-            ) : (
-              <Field label={txType === "withdrawal" ? "Merchant / Payee" : "Payer"}>
-                {(id) => <Input id={id} value={counterparty} onChange={(e) => setCounterparty(e.target.value)} placeholder="Optional" />}
-              </Field>
-            )}
-
-            <div className="sm:col-span-2">
-              <CategoryCascadeSelect
-                categories={categoriesQ.data}
-                value={category}
-                onChange={setCategory}
-              />
-            </div>
-
-            <Field label="Frequency">
-              {(id) => (
-                <Select
-                  id={id}
-                  value={freq}
-                  onChange={(e) => {
-                    const next = e.target.value as typeof freq;
-                    setFreq(next);
-                    if (next === "monthly") setMoment("1");
-                    if (next === "weekly") setMoment("1");
-                    if (next === "yearly") setMoment(firstDate);
-                  }}
-                >
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                  <option value="yearly">Yearly</option>
-                </Select>
-              )}
-            </Field>
-
-            {freq !== "daily" && (
-              <Field label={freq === "monthly" ? "Day of month (1-31)" : freq === "weekly" ? "Day of week (1=Mon..7=Sun)" : "Date (YYYY-MM-DD)"}>
-                {(id) => (
-                  <Input
-                    id={id}
-                    type={freq === "yearly" ? "date" : "text"}
-                    inputMode={freq === "monthly" || freq === "weekly" ? "numeric" : undefined}
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={moment}
-                    onChange={(e) => setMoment(e.target.value)}
-                    required
-                  />
-                )}
-              </Field>
-            )}
-
-            <Field label="First occurrence (must be in future)">
-              {(id) => <Input id={id} type="date" value={firstDate} onChange={(e) => setFirstDate(e.target.value)} required />}
-            </Field>
-
-            <div className="flex items-end justify-end gap-2 sm:col-span-3">
-              <Button type="button" variant="secondary" onClick={() => setShowNew(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" loading={createMut.isPending}>
-                Create schedule
-              </Button>
-            </div>
-          </form>
-        </Card>
-      )}
 
       <ErrorBox error={recQ.error} />
 
@@ -1363,49 +907,111 @@ function RecurrencesSection() {
             <Skeleton className="h-14" />
           </div>
         ) : items.length === 0 ? (
-          <EmptyState title="No recurring transactions yet" />
+          <EmptyState title="No recurring transactions yet">
+            Create a schedule to automatically generate income, expenses, or transfers.
+          </EmptyState>
         ) : (
           <ul className="divide-y divide-border">
             {items.map((r: Resource<Recurrence>) => {
               const a = r.attributes;
               const tx = a.transactions?.[0];
               const rep = a.repetitions?.[0];
+              const nextDate = resolveDefaultTriggerDate(a);
+              const endSummary = formatRecurrenceEndCondition(a);
+              const hasLimitedEnd = endSummary !== "Repeats forever";
+
               return (
-                <li key={r.id} className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <li
+                  key={r.id}
+                  className={cn(
+                    "flex flex-col gap-2.5 py-3.5 sm:flex-row sm:items-center sm:justify-between",
+                    !a.active && "opacity-75",
+                  )}
+                >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate font-semibold">{a.title}</span>
-                      <Badge tone={a.active ? "success" : "neutral"}>{a.active ? "Active" : "Inactive"}</Badge>
+                      <Badge tone={a.active ? "success" : "neutral"}>{a.active ? "Active" : "Paused"}</Badge>
                       <Badge tone="primary">{a.type}</Badge>
+                      {hasLimitedEnd && <Badge tone="warning">{endSummary}</Badge>}
+                      {tx?.category_name && <Badge tone="neutral">{tx.category_name}</Badge>}
+                      {tx?.budget_name && <Badge tone="neutral">{tx.budget_name}</Badge>}
                     </div>
+                    <p className="mt-1 text-xs text-muted">
+                      {formatRepetitionSummary(rep)}
+                      {(a.repetitions?.length ?? 0) > 1 ? ` (+${a.repetitions.length - 1} more)` : ""}
+                      {tx && ` · ${tx.source_name ?? "Cash"} → ${tx.destination_name ?? "Cash"}`}
+                    </p>
                     <p className="mt-0.5 text-xs text-muted">
-                      {rep?.description || `${rep?.type ?? ""} (${rep?.moment ?? ""})`}
-                      {tx && ` · ${tx.source_name ?? ""} → ${tx.destination_name ?? ""}`}
-                      {a.first_date && ` · Starts ${formatDate(a.first_date)}`}
+                      {nextDate ? `Next: ${formatDate(nextDate)}` : a.first_date ? `Starts ${formatDate(a.first_date)}` : ""}
+                      {a.latest_date ? ` · Last run: ${formatDate(a.latest_date)}` : ""}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
+
+                  <div className="flex flex-col gap-2 border-t border-border/50 pt-2 sm:shrink-0 sm:flex-row sm:items-center sm:justify-end sm:gap-3 sm:border-t-0 sm:pt-0">
                     {tx && (
-                      <span className="font-mono text-sm font-semibold tabular">
-                        <Money
-                          amount={tx.amount}
-                          code={tx.currency_code}
-                          decimals={tx.currency_decimal_places}
-                          symbol={tx.currency_symbol}
-                        />
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 sm:flex-col sm:items-end sm:gap-0.5">
+                        <span className="font-mono text-sm font-semibold tabular">
+                          <Money
+                            amount={tx.amount}
+                            code={tx.currency_code}
+                            decimals={tx.currency_decimal_places}
+                            symbol={tx.currency_symbol}
+                          />
+                        </span>
+                        {tx.foreign_amount && tx.foreign_currency_code && (
+                          <span className="font-mono text-[11px] text-muted tabular">
+                            <Money
+                              amount={tx.foreign_amount}
+                              code={tx.foreign_currency_code}
+                              decimals={tx.foreign_currency_decimal_places ?? 2}
+                              symbol={tx.foreign_currency_symbol ?? undefined}
+                            />
+                          </span>
+                        )}
+                      </div>
                     )}
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         data-compact-control="true"
-                        disabled={triggerMut.isPending && triggerMut.variables === r.id}
-                        onClick={() => triggerMut.mutate(r.id)}
-                        title="Create transaction now"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/70 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-50"
+                        onClick={() => setViewingRec(r)}
+                        aria-label={`View ${a.title}`}
+                        title="View details & history"
+                        className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                      >
+                        <Eye className="size-3.5" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() => setTriggeringRec({ rec: r })}
+                        title="Trigger an upcoming occurrence now"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/70 px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
                       >
                         <Play className="size-3.5" aria-hidden />
                         <span>Trigger now</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        disabled={toggleRecMut.isPending && toggleRecMut.variables?.id === r.id}
+                        onClick={() => toggleRecMut.mutate(r)}
+                        aria-label={a.active ? `Pause ${a.title}` : `Resume ${a.title}`}
+                        title={a.active ? "Pause schedule" : "Resume schedule"}
+                        className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface transition-colors hover:bg-surface-2 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className={cn("size-4", a.active ? "text-success" : "text-muted")} aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() => setFormState({ open: true, initial: r })}
+                        aria-label={`Edit ${a.title}`}
+                        title="Edit schedule"
+                        className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                      >
+                        <Pencil className="size-3.5" aria-hidden />
                       </button>
                       <button
                         type="button"
@@ -1424,6 +1030,50 @@ function RecurrencesSection() {
           </ul>
         )}
       </Card>
+
+      {formState.open && (
+        <RecurrenceFormModal
+          key={formState.initial?.id ?? "new-recurrence"}
+          initial={formState.initial}
+          accounts={accountsQ.data ?? []}
+          categories={categoriesQ.data ?? []}
+          budgets={budgetsQ.data ?? []}
+          tags={tagsQ.data ?? []}
+          bills={billsQ.data ?? []}
+          piggyBanks={piggyQ.data ?? []}
+          currencies={enabledCurrencies}
+          primaryCode={primaryCode}
+          defaultAssetId={defaultAssetId}
+          onClose={() => setFormState({ open: false, initial: null })}
+        />
+      )}
+
+      {viewingRec && (
+        <RecurrenceDetailModal
+          recurrence={viewingRec}
+          onClose={() => setViewingRec(null)}
+          onEdit={() => {
+            const target = viewingRec;
+            setViewingRec(null);
+            setFormState({ open: true, initial: target });
+          }}
+          onTrigger={(date) => {
+            const target = viewingRec;
+            setViewingRec(null);
+            setTriggeringRec({ rec: target, date });
+          }}
+        />
+      )}
+
+      {triggeringRec && (
+        <TriggerRecurrenceModal
+          key={`${triggeringRec.rec.id}-${triggeringRec.date ?? "default"}`}
+          recurrence={triggeringRec.rec}
+          initialDate={triggeringRec.date}
+          onClose={() => setTriggeringRec(null)}
+        />
+      )}
+
       <ConfirmSheet
         open={pendingDelete !== null}
         onClose={() => setPendingDelete(null)}
@@ -1446,11 +1096,15 @@ function RecurrencesSection() {
 
 function QuickPayModal({
   bill,
+  initialCategory,
+  initialBudgetId,
   onClose,
   accounts,
   categories,
 }: {
   bill: Resource<Bill>;
+  initialCategory?: string;
+  initialBudgetId?: string;
   onClose: () => void;
   accounts: Resource<Account>[];
   categories: Resource<Category>[];
@@ -1479,7 +1133,7 @@ function QuickPayModal({
   );
   const [date, setDate] = useState(isoDate());
   const [time, setTime] = useState(() => isoTime());
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(initialCategory ?? "");
   const [notes, setNotes] = useState("");
 
   const payMut = useMutation({
@@ -1488,7 +1142,7 @@ function QuickPayModal({
       if (!cleanAmt) throw new Error("Please enter a valid amount.");
       if (!sourceId) throw new Error("Please select an asset account to pay from.");
 
-      const split = buildQuickPaySplit({
+      const baseSplit = buildQuickPaySplit({
         billId: bill.id,
         billName: bill.attributes.name,
         amount: cleanAmt,
@@ -1499,11 +1153,17 @@ function QuickPayModal({
         notes: notes || undefined,
       });
 
-      return api.createTransaction([split]);
+      return api.createTransaction([
+        {
+          ...baseSplit,
+          ...(initialBudgetId ? { budget_id: initialBudgetId } : {}),
+        },
+      ]);
     },
     onSuccess: () => {
       toast(`Payment of ${amount} ${bill.attributes.currency_code ?? ""} recorded!`);
       qc.invalidateQueries({ queryKey: ["bills"] });
+      qc.invalidateQueries({ queryKey: ["bill-transactions", bill.id] });
       qc.invalidateQueries({ queryKey: ["transactions"] });
       qc.invalidateQueries({ queryKey: ["accounts"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
@@ -1546,7 +1206,7 @@ function QuickPayModal({
           <span>Quick Pay · {bill.attributes.name}</span>
         </div>
       }
-      subtitle={`Record payment for ${bill.attributes.name} (${bill.attributes.repeat_freq})`}
+      subtitle={`Record payment for ${bill.attributes.name} (${formatBillCadence(bill.attributes.repeat_freq, bill.attributes.skip ?? 0)})`}
     >
       <form
         onSubmit={(e) => {
@@ -1694,235 +1354,9 @@ function QuickPayModal({
   );
 }
 
-function CreateBillRuleModal({
-  bill,
-  existingRule,
-  ruleGroups,
-  categories,
-  budgets,
-  onClose,
-}: {
-  bill: Resource<Bill>;
-  existingRule?: Resource<Rule>;
-  ruleGroups: Resource<RuleGroup>[];
-  categories: Resource<Category>[];
-  budgets: Resource<Budget>[];
-  onClose: () => void;
-}) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [open, setOpen] = useState(true);
-  const handleClose = () => {
-    setOpen(false);
-    setTimeout(onClose, 240);
-  };
-
-  const b = bill.attributes;
-  const [title, setTitle] = useState(existingRule?.attributes.title || `Auto-match bill: ${b.name}`);
-  const [keyword, setKeyword] = useState(existingRule?.attributes.triggers?.[0]?.value || b.name);
-  const [matchType, setMatchType] = useState<"description_contains" | "description_is" | "description_starts">(
-    (existingRule?.attributes.triggers?.[0]?.type as "description_contains" | "description_is" | "description_starts") || "description_contains"
-  );
-  const [ruleGroupId, setRuleGroupId] = useState(
-    existingRule?.attributes.rule_group_id ||
-      ruleGroups.find((g) => /bill|subscription/i.test(g.attributes.title))?.id ||
-      ruleGroups[0]?.id ||
-      ""
-  );
-  const [category, setCategory] = useState(
-    existingRule?.attributes.actions?.find((a) => a.type === "set_category")?.value || ""
-  );
-  const [budgetId, setBudgetId] = useState(
-    existingRule?.attributes.actions?.find((a) => a.type === "set_budget")?.value || ""
-  );
-  const [tag, setTag] = useState(
-    existingRule?.attributes.actions?.find((a) => a.type === "add_tag")?.value || ""
-  );
-
-  const saveMut = useMutation({
-    mutationFn: async () => {
-      if (!keyword.trim()) throw new Error("Please enter a match keyword.");
-
-      let targetGroupId = ruleGroupId;
-      if (!targetGroupId) {
-        // Find or create "Bills & Subscriptions" group
-        const existingBillsGroup = ruleGroups.find((g) => /bill|subscription/i.test(g.attributes.title));
-        if (existingBillsGroup) {
-          targetGroupId = existingBillsGroup.id;
-        } else {
-          const newGroup = await api.createRuleGroup("Bills & Subscriptions");
-          targetGroupId = String(newGroup.data.id);
-        }
-      }
-
-      const payload = buildBillRulePayload({
-        billName: bill.attributes.name,
-        ruleGroupId: targetGroupId,
-        title: title.trim() || `Auto-match bill: ${bill.attributes.name}`,
-        keyword: keyword.trim(),
-        matchType,
-        category: category || undefined,
-        budgetId: budgetId || undefined,
-        tag: tag || undefined,
-      });
-
-      if (existingRule) {
-        return api.updateRule(existingRule.id, payload);
-      } else {
-        return api.createRule(payload);
-      }
-    },
-    onSuccess: () => {
-      toast(existingRule ? `Automated rule for ${bill.attributes.name} updated!` : `Automated rule for ${bill.attributes.name} created!`);
-      qc.invalidateQueries({ queryKey: ["rules"] });
-      qc.invalidateQueries({ queryKey: ["rule-groups"] });
-      handleClose();
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
-
-  return (
-    <ModalSheet
-      open={open}
-      onClose={handleClose}
-      title={
-        <div className="flex items-center gap-2">
-          <Wand2 className="size-5 text-primary" />
-          <span>{existingRule ? "Edit Automated Rule" : "Create Automated Rule"} · {bill.attributes.name}</span>
-        </div>
-      }
-      subtitle="Automatically link matching bank transactions to this subscription"
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          saveMut.mutate();
-        }}
-        className="flex flex-col gap-4"
-      >
-        <div className="rounded-xl bg-surface-2 p-3 text-xs text-muted flex flex-col gap-1.5">
-          <span className="font-semibold text-foreground">How this works:</span>
-          <span>When any incoming bank sync or recorded transaction matches the rule, Firefly III will automatically attach it to <strong>{bill.attributes.name}</strong> and mark this bill period as paid.</span>
-        </div>
-
-        <Field label="Rule Title">
-          {(id) => (
-            <Input
-              id={id}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={`Auto-match bill: ${bill.attributes.name}`}
-              required
-            />
-          )}
-        </Field>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Match Keyword">
-            {(id) => (
-              <Input
-                id={id}
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="e.g. Netflix, AWS, Batelco"
-                required
-              />
-            )}
-          </Field>
-          <Field label="Condition">
-            {(id) => (
-              <Select
-                id={id}
-                value={matchType}
-                onChange={(e) => setMatchType(e.target.value as "description_contains" | "description_is" | "description_starts")}
-              >
-                <option value="description_contains">Description contains</option>
-                <option value="description_is">Description is exactly</option>
-                <option value="description_starts">Description starts with</option>
-              </Select>
-            )}
-          </Field>
-        </div>
-
-        <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-primary">
-            <CheckCircle2 className="size-4 shrink-0" />
-            <span>Automatic Action: Link transaction to <strong>{bill.attributes.name}</strong></span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Set Category (optional)">
-            {(id) => (
-              <Select id={id} value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option value="">No category action</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.attributes.name}>
-                    {c.attributes.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Set Budget (optional)">
-            {(id) => (
-              <Select id={id} value={budgetId} onChange={(e) => setBudgetId(e.target.value)}>
-                <option value="">No budget action</option>
-                {budgets.map((b) => (
-                  <option key={b.id} value={b.attributes.name}>
-                    {b.attributes.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Add Tag (optional)">
-            {(id) => (
-              <Input
-                id={id}
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
-                placeholder="e.g. Subscription, Recurring"
-              />
-            )}
-          </Field>
-          <Field label="Rule Group">
-            {(id) => (
-              <Select id={id} value={ruleGroupId} onChange={(e) => setRuleGroupId(e.target.value)}>
-                {ruleGroups.length === 0 ? (
-                  <option value="">(Auto-create Bills & Subscriptions group)</option>
-                ) : (
-                  ruleGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.attributes.title}
-                    </option>
-                  ))
-                )}
-              </Select>
-            )}
-          </Field>
-        </div>
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="secondary" onClick={handleClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={saveMut.isPending} className="gap-1.5">
-            <Wand2 className="size-4" /> {existingRule ? "Update Rule" : "Create Auto-Rule"}
-          </Button>
-        </div>
-      </form>
-    </ModalSheet>
-  );
-}
-
 function BillsSection() {
   const qc = useQueryClient();
   const toast = useToast();
-  const router = useRouter();
   const month = useMemo(() => monthRange(0), []);
   const { todayIso, ninetyDaysAgoIso } = useMemo(() => {
     const now = new Date();
@@ -1994,25 +1428,18 @@ function BillsSection() {
   });
 
   const [payingBill, setPayingBill] = useState<Resource<Bill> | null>(null);
+  const [viewingBill, setViewingBill] = useState<Resource<Bill> | null>(null);
   const [rulingBill, setRulingBill] = useState<Resource<Bill> | null>(null);
-  const [editingBill, setEditingBill] = useState<Resource<Bill> | null>(null);
+  const [billFormState, setBillFormState] = useState<{
+    open: boolean;
+    initial: Resource<Bill> | null;
+    prefill?: Partial<BillFormInput> & { matchKeyword?: string };
+  }>({ open: false, initial: null });
   const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
-  const [showNew, setShowNew] = useState(false);
-  useEscapeDismiss(showNew, () => setShowNew(false), "bills-new-form");
-  const [name, setName] = useState("");
-  const [minAmt, setMinAmt] = useState("");
-  const [maxAmt, setMaxAmt] = useState("");
-  const [code, setCode] = useState("");
-  const [freq, setFreq] = useState<Bill["repeat_freq"]>("monthly");
-  const [date, setDate] = useState(isoDate());
-  const [createMatchingRule, setCreateMatchingRule] = useState(true);
-  const [matchKeyword, setMatchKeyword] = useState("");
-
-  const enabledCurrencies = (currenciesQ.data ?? []).filter((c) => c.attributes.enabled !== false);
+  const enabledCurrencies = getEnabledCurrencies(currenciesQ.data, primaryQ.data?.code);
   const primaryCode = primaryQ.data?.code || enabledCurrencies[0]?.attributes.code || "BHD";
   const primaryDecimals = primaryQ.data?.decimal_places ?? 2;
-  const selectedCode = code || primaryCode;
 
   const billCurrencyCodes = useMemo(
     () => (billsQ.data ?? []).map((b) => b.attributes.currency_code).filter((c): c is string => Boolean(c)),
@@ -2045,49 +1472,32 @@ function BillsSection() {
     });
   }, [recentWithdrawalsQ.data, billsQ.data, allAccountsQ.data]);
 
-  const createMut = useMutation({
-    mutationFn: async () => {
-      const min = parseAmount(minAmt);
-      const max = parseAmount(maxAmt || minAmt);
-      if (!name.trim() || !min || !max) throw new Error("Enter bill name and expected amount.");
-      const billRes = await api.createBill({
-        name: name.trim(),
-        amount_min: min,
-        amount_max: max,
-        currency_code: selectedCode,
-        date,
-        repeat_freq: freq,
-        skip: 0,
-        active: true,
-      });
-
-      // Optionally create an automatic rule that links matching transactions to this bill
-      if (createMatchingRule) {
-        const groups = await api.ruleGroups();
-        let groupId = groups[0]?.id;
-        if (!groupId) {
-          const g = await api.createRuleGroup("Bills & Subscriptions");
-          groupId = g.data.id;
-        }
-        await api.createRule(
-          buildBillRulePayload({
-            billName: name.trim(),
-            ruleGroupId: String(groupId),
-            keyword: matchKeyword.trim() || name.trim(),
-          })
-        );
-      }
-      return billRes;
+  const toggleBillMut = useMutation({
+    mutationFn: (b: Resource<Bill>) => {
+      const a = b.attributes;
+      return api.updateBill(
+        b.id,
+        buildBillPayload(
+          {
+            name: a.name,
+            amountMin: a.amount_min,
+            amountMax: a.amount_max,
+            currencyCode: a.currency_code || primaryCode,
+            date: (a.date || isoDate()).slice(0, 10),
+            endDate: (a.end_date || "").slice(0, 10),
+            extensionDate: (a.extension_date || "").slice(0, 10),
+            repeatFreq: a.repeat_freq,
+            skip: String(a.skip ?? 0),
+            active: a.active === false,
+            notes: a.notes || "",
+          },
+          "edit",
+        ),
+      );
     },
-    onSuccess: () => {
-      toast(createMatchingRule ? "Bill + automatic matching rule created!" : "Bill created");
-      setShowNew(false);
-      setName("");
-      setMinAmt("");
-      setMaxAmt("");
-      setMatchKeyword("");
+    onSuccess: (_, b) => {
+      toast(b.attributes.active === false ? "Bill resumed" : "Bill paused");
       qc.invalidateQueries({ queryKey: ["bills"] });
-      qc.invalidateQueries({ queryKey: ["rules"] });
     },
     onError: (e) => toast((e as Error).message, "error"),
   });
@@ -2108,6 +1518,10 @@ function BillsSection() {
   const budgetsList = budgetsQ.data ?? [];
   const groupsList = ruleGroupsQ.data ?? [];
 
+  const handleLinkBudget = (billId: string, billName: string, budgetId: string) => {
+    linkBillBudgetMut.mutate({ billId, billName, budgetId });
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2117,7 +1531,7 @@ function BillsSection() {
             Manage recurring commitments, quick-pay upcoming bills, and configure auto-matching rules
           </p>
         </div>
-        <Button size="sm" onClick={() => setShowNew((s) => !s)}>
+        <Button size="sm" onClick={() => setBillFormState({ open: true, initial: null })}>
           <Plus className="size-4" aria-hidden /> New Bill / Subscription
         </Button>
       </div>
@@ -2157,81 +1571,6 @@ function BillsSection() {
             <p className="text-[11px] text-muted">{burnSummary.unpaidCount} upcoming</p>
           </div>
         </div>
-      )}
-
-      {showNew && (
-        <Card>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              createMut.mutate();
-            }}
-            className="grid gap-3 sm:grid-cols-3"
-          >
-            <Field label="Bill name">
-              {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Electricity, Internet, Netflix" required />}
-            </Field>
-            <Field label="Min expected amount">
-              {(id) => <Input id={id} inputMode="decimal" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} placeholder="10.000" required />}
-            </Field>
-            <Field label="Max expected amount" hint="Leave blank if fixed amount">
-              {(id) => <Input id={id} inputMode="decimal" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} placeholder={minAmt || "15.000"} />}
-            </Field>
-            <Field label="Currency">
-              {(id) => (
-                <Select id={id} value={selectedCode} onChange={(e) => setCode(e.target.value)}>
-                  {enabledCurrencies.map((c) => (
-                    <option key={c.id} value={c.attributes.code}>
-                      {c.attributes.code} · {c.attributes.name}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-            <Field label="Repeat frequency">
-              {(id) => (
-                <Select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Bill["repeat_freq"])}>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                  <option value="quarterly">Quarterly</option>
-                  <option value="half-year">Every 6 months</option>
-                  <option value="yearly">Yearly</option>
-                </Select>
-              )}
-            </Field>
-            <Field label="Bill date">
-              {(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />}
-            </Field>
-
-            <div className="flex flex-col gap-2 rounded-xl bg-surface-2 p-3 sm:col-span-3">
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={createMatchingRule}
-                  onChange={(e) => setCreateMatchingRule(e.target.checked)}
-                  className="size-4"
-                />
-                Automatically create a Rule to link transactions matching this keyword
-              </label>
-              {createMatchingRule && (
-                <Input
-                  value={matchKeyword}
-                  onChange={(e) => setMatchKeyword(e.target.value)}
-                  placeholder={`Description contains (defaults to "${name || "bill name"}")`}
-                />
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 sm:col-span-3">
-              <Button type="button" variant="secondary" onClick={() => setShowNew(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" loading={createMut.isPending}>
-                Save bill
-              </Button>
-            </div>
-          </form>
-        </Card>
       )}
 
       {/* Untracked Recurring Charges Discovery */}
@@ -2275,14 +1614,20 @@ function BillsSection() {
                   data-compact-control="true"
                   className="h-9 min-h-0 w-full shrink-0 sm:w-auto"
                   onClick={() => {
-                    setName(cand.payee);
-                    setMinAmt(cand.minAmount.toFixed(cand.decimals));
-                    setMaxAmt(cand.maxAmount.toFixed(cand.decimals));
-                    setCode(cand.currencyCode);
-                    setFreq(cand.inferredFreq);
-                    setDate(cand.lastDate || isoDate());
-                    setMatchKeyword(cand.payee);
-                    setShowNew(true);
+                    setBillFormState({
+                      open: true,
+                      initial: null,
+                      prefill: {
+                        name: cand.payee,
+                        amountMin: cand.minAmount.toFixed(cand.decimals),
+                        amountMax: cand.maxAmount.toFixed(cand.decimals),
+                        currencyCode: cand.currencyCode,
+                        repeatFreq: cand.inferredFreq,
+                        skip: String(cand.inferredSkip ?? 0),
+                        date: cand.lastDate || isoDate(),
+                        matchKeyword: cand.payee,
+                      },
+                    });
                   }}
                 >
                   <Plus className="size-3.5" aria-hidden /> Track as Bill
@@ -2308,17 +1653,26 @@ function BillsSection() {
               <Button
                 size="sm"
                 onClick={() => {
-                  setName("Internet & Mobile");
-                  setMinAmt("25");
-                  setMaxAmt("35");
-                  setFreq("monthly");
-                  setMatchKeyword("Internet");
-                  setShowNew(true);
+                  setBillFormState({
+                    open: true,
+                    initial: null,
+                    prefill: {
+                      name: "Internet & Mobile",
+                      amountMin: "25",
+                      amountMax: "35",
+                      repeatFreq: "monthly",
+                      matchKeyword: "Internet",
+                    },
+                  });
                 }}
               >
                 <Sparkles className="size-4" aria-hidden /> Add starter bill
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => setShowNew(true)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setBillFormState({ open: true, initial: null })}
+              >
                 <Plus className="size-4" aria-hidden /> Custom bill
               </Button>
             </div>
@@ -2351,7 +1705,7 @@ function BillsSection() {
                             {paidThisPeriod ? "Paid" : "Upcoming"}
                           </Badge>
                         )}
-                        <Badge tone="neutral">{a.repeat_freq}</Badge>
+                        <Badge tone="neutral">{formatBillCadence(a.repeat_freq, a.skip ?? 0)}</Badge>
                         {matchingRule ? (
                           <span
                             className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
@@ -2367,6 +1721,8 @@ function BillsSection() {
                       </div>
                       <p className="text-xs text-muted">
                         {a.next_expected_match ? `Next expected: ${formatDate(a.next_expected_match)}` : `Started ${formatDate(a.date)}`}
+                        {a.extension_date ? ` · Renews ${formatDate(a.extension_date)}` : ""}
+                        {a.end_date ? ` · Ends ${formatDate(a.end_date)}` : ""}
                       </p>
                     </div>
                   </div>
@@ -2387,13 +1743,7 @@ function BillsSection() {
                           aria-label={`Linked budget for ${a.name}`}
                           title="Link this subscription to a budget for smart forecasting"
                           value={billBudgetMap[String(b.id)] ?? ""}
-                          onChange={(e) =>
-                            linkBillBudgetMut.mutate({
-                              billId: String(b.id),
-                              billName: a.name,
-                              budgetId: e.target.value,
-                            })
-                          }
+                          onChange={(e) => handleLinkBudget(String(b.id), a.name, e.target.value)}
                           className="h-8 w-auto max-w-[150px] py-0 text-base md:text-xs"
                         >
                           <option value="">No budget</option>
@@ -2406,23 +1756,22 @@ function BillsSection() {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         data-compact-control="true"
-                        onClick={() => {
-                          const ruleCategory = matchingRule?.attributes.actions?.find(
-                            (act) => act.type === "set_category",
-                          )?.value;
-                          const url = buildNewTransactionUrlForBill({
-                            billId: b.id,
-                            billName: a.name,
-                            amount: a.amount_min || a.amount_max || "0",
-                            currencyCode: a.currency_code,
-                            category: ruleCategory || undefined,
-                          });
-                          router.push(url);
-                        }}
+                        onClick={() => setViewingBill(b)}
+                        aria-label={`View ${a.name}`}
+                        title="View details & history"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                      >
+                        <Eye className="size-3.5" aria-hidden />
+                      </button>
+
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() => setPayingBill(b)}
                         className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-fg shadow-xs transition-colors hover:bg-primary/90 sm:flex-none"
                       >
                         <CreditCard className="size-3.5 shrink-0" aria-hidden />
@@ -2447,7 +1796,19 @@ function BillsSection() {
                       <button
                         type="button"
                         data-compact-control="true"
-                        onClick={() => setEditingBill(b)}
+                        disabled={toggleBillMut.isPending && toggleBillMut.variables?.id === b.id}
+                        onClick={() => toggleBillMut.mutate(b)}
+                        aria-label={isPaused ? `Resume ${a.name}` : `Pause ${a.name}`}
+                        title={isPaused ? "Resume tracking" : "Pause tracking"}
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface transition-colors hover:bg-surface-2 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className={cn("size-4", !isPaused ? "text-success" : "text-muted")} aria-hidden />
+                      </button>
+
+                      <button
+                        type="button"
+                        data-compact-control="true"
+                        onClick={() => setBillFormState({ open: true, initial: b })}
                         aria-label={`Edit ${a.name}`}
                         className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted transition-colors hover:bg-surface-2 hover:text-fg"
                       >
@@ -2477,9 +1838,42 @@ function BillsSection() {
         <QuickPayModal
           key={payingBill.id}
           bill={payingBill}
+          initialCategory={
+            findMatchingRuleForBill(rulesList, payingBill.attributes.name)?.attributes.actions?.find(
+              (act) => act.type === "set_category",
+            )?.value ?? undefined
+          }
+          initialBudgetId={billBudgetMap[String(payingBill.id)] || undefined}
           onClose={() => setPayingBill(null)}
           accounts={assetAccounts}
           categories={categoriesList}
+        />
+      )}
+
+      {/* Bill Detail View Modal */}
+      {viewingBill && (
+        <BillDetailModal
+          bill={viewingBill}
+          matchingRule={findMatchingRuleForBill(rulesList, viewingBill.attributes.name)}
+          activeBudgets={activeBudgets}
+          linkedBudgetId={billBudgetMap[String(viewingBill.id)] ?? ""}
+          onLinkBudget={handleLinkBudget}
+          onClose={() => setViewingBill(null)}
+          onQuickPay={() => {
+            const target = viewingBill;
+            setViewingBill(null);
+            setPayingBill(target);
+          }}
+          onEdit={() => {
+            const target = viewingBill;
+            setViewingBill(null);
+            setBillFormState({ open: true, initial: target });
+          }}
+          onManageRule={() => {
+            const target = viewingBill;
+            setViewingBill(null);
+            setRulingBill(target);
+          }}
         />
       )}
 
@@ -2496,13 +1890,20 @@ function BillsSection() {
         />
       )}
 
-      {/* Edit / Pause Bill Modal */}
-      {editingBill && (
-        <EditBillModal
-          key={editingBill.id}
-          bill={editingBill}
+      {/* Add / Edit Bill Modal */}
+      {billFormState.open && (
+        <BillFormModal
+          key={billFormState.initial?.id ?? billFormState.prefill?.name ?? "new-bill"}
+          initial={billFormState.initial}
+          prefill={billFormState.prefill}
           currencies={enabledCurrencies}
-          onClose={() => setEditingBill(null)}
+          primaryCode={primaryCode}
+          activeBudgets={activeBudgets}
+          initialBudgetId={
+            billFormState.initial ? billBudgetMap[String(billFormState.initial.id)] ?? "" : ""
+          }
+          onLinkBudget={handleLinkBudget}
+          onClose={() => setBillFormState({ open: false, initial: null })}
         />
       )}
 
@@ -2519,154 +1920,5 @@ function BillsSection() {
         loading={delMut.isPending}
       />
     </div>
-  );
-}
-
-function EditBillModal({
-  bill,
-  currencies,
-  onClose,
-}: {
-  bill: Resource<Bill>;
-  currencies: NonNullable<ReturnType<typeof useCurrencies>["data"]>;
-  onClose: () => void;
-}) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const a = bill.attributes;
-
-  const [name, setName] = useState(a.name ?? "");
-  const [minAmt, setMinAmt] = useState(a.amount_min ?? "");
-  const [maxAmt, setMaxAmt] = useState(a.amount_max ?? a.amount_min ?? "");
-  const [code, setCode] = useState(a.currency_code ?? currencies[0]?.attributes.code ?? "BHD");
-  const [freq, setFreq] = useState<Bill["repeat_freq"]>(a.repeat_freq ?? "monthly");
-  const [skip, setSkip] = useState(String(a.skip ?? 0));
-  const [date, setDate] = useState((a.date ?? isoDate()).slice(0, 10));
-  const [active, setActive] = useState(a.active !== false);
-  const [notes, setNotes] = useState(a.notes ?? "");
-
-  const saveMut = useMutation({
-    mutationFn: async () => {
-      const min = parseAmount(minAmt);
-      const max = parseAmount(maxAmt || minAmt);
-      if (!name.trim() || !min || !max) throw new Error("Enter bill name and expected amount.");
-      return api.updateBill(bill.id, {
-        name: name.trim(),
-        amount_min: min,
-        amount_max: max,
-        currency_code: code,
-        date,
-        repeat_freq: freq,
-        skip: Math.max(0, Number.parseInt(skip, 10) || 0),
-        active,
-        notes: notes.trim() || null,
-      });
-    },
-    onSuccess: () => {
-      toast("Bill updated", "success");
-      qc.invalidateQueries({ queryKey: ["bills"] });
-      onClose();
-    },
-    onError: (e) => toast((e as Error).message, "error"),
-  });
-
-  return (
-    <ModalSheet
-      open
-      onClose={onClose}
-      title={`Edit “${a.name}”`}
-      subtitle="Update expected amount, cadence, or pause tracking without deleting history."
-      maxWidth="max-w-lg"
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          saveMut.mutate();
-        }}
-        className="flex flex-col gap-3"
-      >
-        <Field label="Bill name">
-          {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} required />}
-        </Field>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="min-w-0">
-            <Field label="Min amount">
-              {(id) => <Input id={id} inputMode="decimal" value={minAmt} onChange={(e) => setMinAmt(e.target.value)} required />}
-            </Field>
-          </div>
-          <div className="min-w-0">
-            <Field label="Max amount">
-              {(id) => <Input id={id} inputMode="decimal" value={maxAmt} onChange={(e) => setMaxAmt(e.target.value)} />}
-            </Field>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="min-w-0">
-            <Field label="Currency">
-              {(id) => (
-                <Select id={id} value={code} onChange={(e) => setCode(e.target.value)}>
-                  {currencies.map((c) => (
-                    <option key={c.id} value={c.attributes.code}>
-                      {c.attributes.code} · {c.attributes.name}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-          </div>
-          <div className="min-w-0">
-            <Field label="Repeat frequency">
-              {(id) => (
-                <Select id={id} value={freq} onChange={(e) => setFreq(e.target.value as Bill["repeat_freq"])}>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                  <option value="quarterly">Quarterly</option>
-                  <option value="half-year">Every 6 months</option>
-                  <option value="yearly">Yearly</option>
-                </Select>
-              )}
-            </Field>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="min-w-0">
-            <Field label="Bill date">
-              {(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />}
-            </Field>
-          </div>
-          <div className="min-w-0">
-            <Field label="Skip periods" hint="0 = every period">
-              {(id) => <Input id={id} type="number" inputMode="numeric" min={0} max={12} value={skip} onChange={(e) => setSkip(e.target.value)} />}
-            </Field>
-          </div>
-        </div>
-
-        <Field label="Notes (optional)">
-          {(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Account number, renewal details..." />}
-        </Field>
-
-        <label className="flex items-center gap-2 rounded-xl border border-border/80 bg-surface-2/50 px-3 py-2.5 text-sm font-medium">
-          <input
-            type="checkbox"
-            checked={active}
-            onChange={(e) => setActive(e.target.checked)}
-            className="size-4"
-          />
-          Active (uncheck to pause tracking &amp; exclude from monthly burn)
-        </label>
-
-        <div className="mt-1 flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={saveMut.isPending}>
-            Save changes
-          </Button>
-        </div>
-      </form>
-    </ModalSheet>
   );
 }

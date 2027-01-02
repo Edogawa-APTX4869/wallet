@@ -23,6 +23,7 @@ import {
   analyzeUnbudgetedSpending,
   buildTargetedBudgetAssignmentPatch,
 } from "@/lib/budget-analytics";
+import { getEnabledCurrencies } from "@/lib/currency-settings";
 import { useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
 import { cn, monthRange, parseAmount } from "@/lib/utils";
 import { Button, Field, Input, ModalSheet, Select } from "@/components/ui";
@@ -177,7 +178,7 @@ function BudgetConfigModalContent({
   const toast = useToast();
   const primaryQ = usePrimaryCurrency();
   const currenciesQ = useCurrencies();
-  const currencies = (currenciesQ.data ?? []).filter((c) => c.attributes.enabled !== false);
+  const currencies = getEnabledCurrencies(currenciesQ.data, primaryQ.data?.code);
   const primaryCode = primaryQ.data?.code ?? currencies[0]?.attributes.code ?? "USD";
 
   const isEdit = Boolean(budget);
@@ -510,11 +511,17 @@ function BudgetConfigModalContent({
                     onChange={(e) => setSelectedCurrency(e.target.value)}
                   >
                     {currencies.length > 0 ? (
-                      currencies.map((c) => (
-                        <option key={c.id} value={c.attributes.code}>
-                          {c.attributes.name} ({c.attributes.code})
-                        </option>
-                      ))
+                      <>
+                        {currencyCode &&
+                          !currencies.some((c) => c.attributes.code === currencyCode) && (
+                            <option value={currencyCode}>{currencyCode} (current)</option>
+                          )}
+                        {currencies.map((c) => (
+                          <option key={c.id} value={c.attributes.code}>
+                            {c.attributes.name} ({c.attributes.code})
+                          </option>
+                        ))}
+                      </>
                     ) : (
                       <option value={currencyCode}>{currencyCode}</option>
                     )}

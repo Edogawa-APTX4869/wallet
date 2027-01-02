@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { extractAmountAndCurrency } from "@/lib/ai-ramble-parser";
 import {
   filterCurrencies,
+  getEnabledCurrencies,
   invertRate,
   latestRateToPrimary,
   planAddCurrency,
@@ -34,6 +35,11 @@ describe("currency settings", () => {
   it("sorts primary, enabled, disabled", () => {
     const out = sortCurrencies([cur("ZAR", false), cur("USD"), cur("BHD"), cur("AED")], "BHD").map((c) => c.attributes.code);
     expect(out).toEqual(["BHD", "AED", "USD", "ZAR"]);
+  });
+  it("returns only enabled currencies sorted primary-first then A-Z", () => {
+    const out = getEnabledCurrencies([cur("ZAR", false), cur("USD"), cur("GEL", false), cur("BHD"), cur("AED")], "BHD").map((c) => c.attributes.code);
+    expect(out).toEqual(["BHD", "AED", "USD"]);
+    expect(getEnabledCurrencies(undefined, "BHD")).toEqual([]);
   });
   it("filters enabled by default but searches everything", () => {
     const list = [cur("ZAR", false), cur("USD")];

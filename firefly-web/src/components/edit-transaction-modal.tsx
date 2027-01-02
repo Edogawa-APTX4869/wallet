@@ -29,6 +29,7 @@ import { applyDenominationChip, evaluateCalcExpression } from "@/lib/math-expr";
 import { resolveAmountKeyAction } from "@/lib/keyboard";
 import { convert, convertBack, formatRate, impliedRate, resolveRate } from "@/lib/fx/resolve";
 import type { Account, NewSplit, Resource, TransactionGroup, TransactionSplit } from "@/lib/firefly/types";
+import { getEnabledCurrencies } from "@/lib/currency-settings";
 import { ASSET_LIKE, useAccounts, useCurrencies, usePrimaryCurrency } from "@/lib/hooks";
 import { isLiabilityAccount, resolveLiabilityCategory } from "@/lib/liability-actions";
 import {
@@ -942,12 +943,17 @@ export function EditTransactionModal({
                               ? `${primaryCurrencyCode} (account currency)`
                               : "Account currency"}
                           </option>
-                          {currenciesQ.data
-                            ?.filter(
-                              (c) =>
-                                c.attributes.enabled !== false &&
-                                c.attributes.code !== primaryCurrencyCode,
-                            )
+                          {draft.foreignCurrencyCode &&
+                            draft.foreignCurrencyCode !== primaryCurrencyCode &&
+                            !getEnabledCurrencies(currenciesQ.data, primaryCurrencyCode).some(
+                              (c) => c.attributes.code === draft.foreignCurrencyCode,
+                            ) && (
+                              <option value={draft.foreignCurrencyCode}>
+                                {draft.foreignCurrencyCode} (current)
+                              </option>
+                            )}
+                          {getEnabledCurrencies(currenciesQ.data, primaryCurrencyCode)
+                            .filter((c) => c.attributes.code !== primaryCurrencyCode)
                             .map((c) => (
                               <option key={c.id} value={c.attributes.code}>
                                 {c.attributes.code} · {c.attributes.name}

@@ -67,6 +67,7 @@ import {
 import { formatRate } from "@/lib/fx/resolve";
 import {
   filterCurrencies,
+  getEnabledCurrencies,
   latestRateToPrimary,
   planAddCurrency,
   rateFrom,
@@ -318,7 +319,7 @@ export function SettingsClient() {
   const [rateInput, setRateInput] = useState("");
   const [rateDate, setRateDate] = useState(isoDate());
 
-  const enabledCurrencies = (currenciesQ.data ?? []).filter((c) => c.attributes.enabled !== false);
+  const enabledCurrencies = getEnabledCurrencies(currenciesQ.data, primaryQ.data?.code);
   const fromCode = selectedFromCode || primaryQ.data?.code || enabledCurrencies[0]?.attributes.code || "";
   const toCode =
     selectedToCode ||
