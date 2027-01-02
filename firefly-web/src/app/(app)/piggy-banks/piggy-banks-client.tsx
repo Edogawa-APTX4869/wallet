@@ -17,6 +17,7 @@ import {
 import { adjustPiggyAccountsAmount, api } from "@/lib/firefly/api";
 import type { PiggyBank, Resource } from "@/lib/firefly/types";
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+import { convertAmountToPrimary } from "@/lib/fx/resolve";
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
 import { pushRecentAccountId, resolveDefaultAccountForList } from "@/lib/recent-selections";
 import {
@@ -90,13 +91,8 @@ export function PiggyBanksClient() {
 
   const ratesQ = useRatesToPrimary(currencyCodes, todayIso);
   const toPrimary = useMemo(
-    () => (amt: string | number | Decimal, code?: string | null): Decimal => {
-      const d = new Decimal(amt || 0);
-      const clean = (code || "").trim().toUpperCase();
-      if (!clean || clean === primaryCode.toUpperCase()) return d;
-      const r = ratesQ.data?.[clean];
-      return r ? d.mul(r.rate) : d;
-    },
+    () => (amt: string | number | Decimal, code?: string | null): Decimal =>
+      convertAmountToPrimary(amt, code, primaryCode, ratesQ.data).value,
     [primaryCode, ratesQ.data],
   );
 

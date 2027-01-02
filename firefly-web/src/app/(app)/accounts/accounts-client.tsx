@@ -41,6 +41,7 @@ import {
 } from "@/lib/liability-actions";
 import { companionFetch } from "@/lib/offline-sync";
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+import { convertAmountToPrimary, lookupResolvedRate } from "@/lib/fx/resolve";
 import { cn, formatDate, isoDate } from "@/lib/utils";
 import { inferAccountDefaultStyle, ResourceIconBadge } from "@/components/resource-icon";
 import { CreateAccountModal } from "@/components/create-account-modal";
@@ -182,12 +183,13 @@ export function AccountsClient() {
     return applyAccountDisplayOptions(filtered, {
       hideZeroBalance,
       sortBy,
-      toPrimaryBalance: (acc) => {
-        const bal = new Decimal(acc.attributes.current_balance ?? 0);
-        const code = acc.attributes.currency_code || primaryCode;
-        const rate = code !== primaryCode ? ratesQ.data?.[code]?.rate : undefined;
-        return rate ? bal.mul(rate) : bal;
-      },
+      toPrimaryBalance: (acc) =>
+        convertAmountToPrimary(
+          acc.attributes.current_balance ?? 0,
+          acc.attributes.currency_code || primaryCode,
+          primaryCode,
+          ratesQ.data,
+        ).value,
     });
   }, [filtered, hideZeroBalance, sortBy, primary?.code, ratesQ.data]);
 
@@ -222,14 +224,16 @@ export function AccountsClient() {
       isArchived?: boolean;
       items: Resource<Account>[];
       totalPrimary: Decimal;
+      marketCodes: Set<string>;
+      missingCodes: Set<string>;
     }> = [
-      { key: "cash", label: "Cash", defaultRole: "cashWalletAsset", items: [], totalPrimary: new Decimal(0) },
-      { key: "checking", label: "Checking account", defaultRole: "defaultAsset", items: [], totalPrimary: new Decimal(0) },
-      { key: "cc", label: "Credit card", defaultRole: "ccAsset", items: [], totalPrimary: new Decimal(0) },
-      { key: "savings", label: "Savings account", defaultRole: "savingAsset", items: [], totalPrimary: new Decimal(0) },
-      { key: "investments", label: "Investments", defaultRole: "savingAsset", items: [], totalPrimary: new Decimal(0) },
-      { key: "general", label: "General", defaultRole: "defaultAsset", items: [], totalPrimary: new Decimal(0) },
-      { key: "archived", label: "Archived", isArchived: true, items: [], totalPrimary: new Decimal(0) },
+      { key: "cash", label: "Cash", defaultRole: "cashWalletAsset", items: [], totalPrimary: new Decimal(0), marketCodes: new Set(), missingCodes: new Set() },
+      { key: "checking", label: "Checking account", defaultRole: "defaultAsset", items: [], totalPrimary: new Decimal(0), marketCodes: new Set(), missingCodes: new Set() },
+      { key: "cc", label: "Credit card", defaultRole: "ccAsset", items: [], totalPrimary: new Decimal(0), marketCodes: new Set(), missingCodes: new Set() },
+      { key: "savings", label: "Savings account", defaultRole: "savingAsset", items: [], totalPrimary: new Decimal(0), marketCodes: new Set(), missingCodes: new Set() },
+      { key: "investments", label: "Investments", defaultRole: "savingAsset", items: [], totalPrimary: new Decimal(0), marketCodes: new Set(), missingCodes: new Set() },
+      { key: "general", label: "General", defaultRole: "defaultAsset", items: [], totalPrimary: new Decimal(0), marketCodes: new Set(), missingCodes: new Set() },
+      { key: "archived", label: "Archived", isArchived: true, items: [], totalPrimary: new Decimal(0), marketCodes: new Set(), missingCodes: new Set() },
     ];
 
     const byKey = new Map(groupsDef.map((g) => [g.key, g]));
@@ -239,10 +243,11 @@ export function AccountsClient() {
       const role = a.account_role || "";
       const nameLower = (a.name || "").toLowerCase();
       const notesLower = (a.notes || "").toLowerCase();
-      const bal = new Decimal(a.current_balance ?? 0);
       const code = a.currency_code || primaryCode;
-      const rate = code !== primaryCode ? ratesQ.data?.[code]?.rate : undefined;
-      const balPrimary = rate ? bal.mul(rate) : bal;
+      const codeUpper = code.trim().toUpperCase();
+      const conv = convertAmountToPrimary(a.current_balance ?? 0, code, primaryCode, ratesQ.data);
+      const balPrimary = conv.value;
+      const isNonZero = !new Decimal(a.current_balance ?? 0).isZero();
 
       let targetKey = "general";
       if (a.active === false || a.include_net_worth === false) {
@@ -278,10 +283,19 @@ export function AccountsClient() {
       const grp = byKey.get(targetKey) ?? byKey.get("general")!;
       grp.items.push(acc);
       grp.totalPrimary = grp.totalPrimary.plus(balPrimary);
+      if (isNonZero && codeUpper) {
+        if (conv.source === "market") {
+          grp.marketCodes.add(codeUpper);
+        } else if (conv.source === "missing" && !ratesQ.isLoading) {
+          grp.missingCodes.add(codeUpper);
+        } else if (lookupResolvedRate(ratesQ.data, codeUpper)?.source === "market") {
+          grp.marketCodes.add(codeUpper);
+        }
+      }
     }
 
     return groupsDef.filter((g) => g.items.length > 0);
-  }, [tab, displayAccounts, primary?.code, ratesQ.data]);
+  }, [tab, displayAccounts, primary?.code, ratesQ.data, ratesQ.isLoading]);
 
   return (
     <div className="flex flex-col gap-3 sm:gap-5">
@@ -540,13 +554,25 @@ export function AccountsClient() {
                       {cat.items.length} {cat.items.length === 1 ? "account" : "accounts"}
                     </span>
                     {!cat.isArchived && primary?.code && (
-                      <span className="inline font-mono font-semibold text-fg">
-                        ·{" "}
-                        <Money
-                          amount={cat.totalPrimary.toFixed(primary.decimal_places ?? 2)}
-                          code={primary.code}
-                          decimals={primary.decimal_places ?? 2}
-                        />
+                      <span className="inline-flex flex-wrap items-center justify-end gap-1.5 font-mono font-semibold text-fg">
+                        <span>
+                          ·{" "}
+                          <Money
+                            amount={cat.totalPrimary.toFixed(primary.decimal_places ?? 2)}
+                            code={primary.code}
+                            decimals={primary.decimal_places ?? 2}
+                          />
+                        </span>
+                        {cat.marketCodes.size > 0 && (
+                          <span className="font-sans text-[10px] font-medium text-muted">
+                            ≈ live
+                          </span>
+                        )}
+                        {cat.missingCodes.size > 0 && (
+                          <span className="rounded-full border border-warning/40 bg-warning-soft/60 px-1.5 py-0.5 font-sans text-[10px] font-medium text-warning">
+                            excl. {[...cat.missingCodes].sort().join(", ")}
+                          </span>
+                        )}
                       </span>
                     )}
                     {isCollapsed ? (

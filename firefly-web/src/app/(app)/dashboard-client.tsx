@@ -63,6 +63,7 @@ import { triggerNativeHaptic } from "@/components/capacitor-bridge";
 import { ImpactStyle } from "@capacitor/haptics";
 import { ExtraCard, formatCompactAxisTick, inPeriod, isSystemContraAccount, type ExtraCardContext } from "./dashboard-extra-cards";
 import { useAccounts, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+import { convertAmountToPrimary, lookupResolvedRate } from "@/lib/fx/resolve";
 import { mergePendingTransactionsIntoGroups } from "@/lib/offline-store";
 import { companionFetch, useOfflineSync } from "@/lib/offline-sync";
 import { accountHref, budgetHref, syncNativeWidgetSnapshot } from "@/lib/native-wallet";
@@ -1093,6 +1094,9 @@ export function DashboardClient() {
         if (se.currency_code) set.add(se.currency_code);
       }
     }
+    for (const b of billsQ.data ?? []) {
+      if (b.attributes.currency_code) set.add(b.attributes.currency_code);
+    }
     for (const g of recentTxQ.data?.data ?? []) {
       for (const s of g.attributes.transactions) {
         if (s.currency_code) set.add(s.currency_code);
@@ -1100,20 +1104,16 @@ export function DashboardClient() {
       }
     }
     return [...set];
-  }, [walletAccounts, budgetsQ.data, recentTxQ.data?.data]);
+  }, [walletAccounts, budgetsQ.data, billsQ.data, recentTxQ.data?.data]);
   const ratesToPrimaryQ = useRatesToPrimary(allCurrencyCodes, today);
   const primary = primaryQ.data;
   const primaryCode = primary?.code || balancesByCurrency[0]?.code || "BHD";
   const primaryDecimals = primary?.decimal_places ?? 3;
 
-  // Convert any amount in `code` to `primaryCode`
+  // Convert any amount in `code` to `primaryCode` (never silently falls back to 1:1)
   const toPrimary = useMemo(() => {
-    return (amount: string | number | Decimal, code?: string | null): Decimal => {
-      const d = new Decimal(amount || 0);
-      if (!code || code === primaryCode) return d;
-      const r = ratesToPrimaryQ.data?.[code];
-      return r ? d.mul(r.rate) : d;
-    };
+    return (amount: string | number | Decimal, code?: string | null): Decimal =>
+      convertAmountToPrimary(amount, code, primaryCode, ratesToPrimaryQ.data).value;
   }, [primaryCode, ratesToPrimaryQ.data]);
 
   // Converted net worth of selected accounts in primary currency
@@ -1124,6 +1124,30 @@ export function DashboardClient() {
     }
     return total;
   }, [balancesByCurrency, toPrimary]);
+
+  const netWorthFxMeta = useMemo(() => {
+    const primaryUpper = primaryCode.trim().toUpperCase();
+    const marketCodes: string[] = [];
+    const missingEntries: Array<{ code: string; total: Decimal; decimals: number; symbol?: string | null }> = [];
+    let hasForeign = false;
+    for (const b of balancesByCurrency) {
+      const codeUpper = (b.code || "").trim().toUpperCase();
+      if (!codeUpper || codeUpper === primaryUpper) continue;
+      hasForeign = true;
+      if (b.total.isZero()) continue;
+      const rate = lookupResolvedRate(ratesToPrimaryQ.data, codeUpper);
+      if (rate?.source === "market") {
+        marketCodes.push(codeUpper);
+      } else if (!rate && !ratesToPrimaryQ.isLoading) {
+        missingEntries.push(b);
+      }
+    }
+    return {
+      isConvertingForeign: hasForeign && ratesToPrimaryQ.isLoading,
+      marketCodes,
+      missingEntries,
+    };
+  }, [balancesByCurrency, primaryCode, ratesToPrimaryQ.data, ratesToPrimaryQ.isLoading]);
 
   // Filter recent transactions by selected accounts (including pending offline queue)
   const filteredTransactions = useMemo(() => {
@@ -1473,7 +1497,7 @@ export function DashboardClient() {
     <div className="flex flex-col gap-4">
       {/* Header: title + net worth of the selected accounts + segmented switch */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-medium text-muted">Net worth</p>
           <p className="tabular text-3xl font-semibold tracking-tight">
             <Money
@@ -1484,6 +1508,39 @@ export function DashboardClient() {
               animated
             />
           </p>
+          {netWorthFxMeta.isConvertingForeign && (
+            <p className="mt-1 text-[11px] font-medium text-muted">Converting…</p>
+          )}
+          {!netWorthFxMeta.isConvertingForeign &&
+            (netWorthFxMeta.marketCodes.length > 0 || netWorthFxMeta.missingEntries.length > 0) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {netWorthFxMeta.marketCodes.length > 0 && (
+                  <Link
+                    href={`/exchange?from=${encodeURIComponent(netWorthFxMeta.marketCodes[0])}&to=${encodeURIComponent(primaryCode)}`}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-border/80 bg-surface-2/80 px-2 py-0.5 text-[11px] font-medium text-muted transition-colors hover:border-border hover:text-fg"
+                  >
+                    <span className="truncate">
+                      ≈ Live rate ({netWorthFxMeta.marketCodes.join(", ")}) · Save
+                    </span>
+                  </Link>
+                )}
+                {netWorthFxMeta.missingEntries.length > 0 && (
+                  <Link
+                    href={`/exchange?from=${encodeURIComponent(netWorthFxMeta.missingEntries[0].code)}&to=${encodeURIComponent(primaryCode)}`}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-warning/40 bg-warning-soft/60 px-2 py-0.5 text-[11px] font-medium text-warning transition-colors hover:bg-warning-soft"
+                  >
+                    <AlertTriangle className="size-3 shrink-0" aria-hidden />
+                    <span className="truncate">
+                      Excl.{" "}
+                      {netWorthFxMeta.missingEntries
+                        .map((m) => formatMoney(m.total.toFixed(m.decimals), m.code, m.decimals, m.symbol))
+                        .join(", ")}{" "}
+                      · no rate
+                    </span>
+                  </Link>
+                )}
+              </div>
+            )}
         </div>
         <DashboardSegmentedTabs
           activeTab={topTab}

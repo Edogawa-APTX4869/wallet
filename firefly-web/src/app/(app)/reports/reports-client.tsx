@@ -16,6 +16,7 @@ import Decimal from "decimal.js";
 import { api } from "@/lib/firefly/api";
 import { useUniversalFilter } from "@/lib/filter-context";
 import { useAccounts, useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+import { convertAmountToPrimary } from "@/lib/fx/resolve";
 import { isLoanPrincipalOrForgivenessSplit, rollupCategoriesHierarchy, sortAndFilterBudgetRows } from "@/lib/budget-analytics";
 import { convertCurrencyAmount, convertSplitAmountToCurrency, paddedBudgetLimitRange, resolveBudgetPeriodRow } from "@/lib/budget-periods";
 import { getLiabilityRemainingAmount, isLiabilityAccount } from "@/lib/liability-actions";
@@ -118,19 +119,10 @@ export function ReportsClient() {
   const primaryCode = primary?.code || "USD";
   const primaryDecimals = primary?.decimal_places ?? 2;
 
-  // Currency converter to primary currency
+  // Currency converter to primary currency (never silently falls back to 1:1)
   const toPrimary = useCallback(
-    (amount: string | number | Decimal, code?: string | null): Decimal => {
-      const d = new Decimal(amount || 0);
-      const clean = (code || "").trim().toUpperCase();
-      if (!clean || clean === primaryCode.toUpperCase()) return d;
-      const map = ratesToPrimaryQ.data;
-      const r =
-        map?.[clean] ??
-        map?.[code!] ??
-        Object.entries(map ?? {}).find(([k]) => k.trim().toUpperCase() === clean)?.[1];
-      return r ? d.mul(r.rate) : d;
-    },
+    (amount: string | number | Decimal, code?: string | null): Decimal =>
+      convertAmountToPrimary(amount, code, primaryCode, ratesToPrimaryQ.data).value,
     [primaryCode, ratesToPrimaryQ.data],
   );
 

@@ -414,11 +414,15 @@ function convertSplitToSummaryCurrency(
     }
   }
 
-  if (ratesToPrimary && primaryCode && targetUpper === primaryCode.toUpperCase()) {
-    const resolved = ratesToPrimary[split.currency_code || ""] ?? ratesToPrimary[splitCode];
-    if (resolved?.rate) {
+  if (primaryCode && targetUpper === primaryCode.toUpperCase()) {
+    const resolved =
+      ratesToPrimary?.[split.currency_code || ""] ??
+      ratesToPrimary?.[splitCode] ??
+      Object.entries(ratesToPrimary ?? {}).find(([k]) => k.trim().toUpperCase() === splitCode)?.[1];
+    if (resolved?.rate && resolved.rate.gt(0)) {
       return rawAmt.mul(resolved.rate);
     }
+    return new Decimal(0);
   }
 
   return rawAmt;

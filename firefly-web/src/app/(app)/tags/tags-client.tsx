@@ -156,11 +156,14 @@ function convertSplitAmountToPrimary(
     }
   }
 
-  const rateObj = ratesToPrimary?.[split.currency_code || ""] ?? ratesToPrimary?.[code];
-  if (rateObj?.rate) {
+  const rateObj =
+    ratesToPrimary?.[split.currency_code || ""] ??
+    ratesToPrimary?.[code] ??
+    Object.entries(ratesToPrimary ?? {}).find(([k]) => k.trim().toUpperCase() === code)?.[1];
+  if (rateObj?.rate && rateObj.rate.gt(0)) {
     return raw.mul(rateObj.rate);
   }
-  return raw;
+  return new Decimal(0);
 }
 
 export interface TagBreakdownItem {

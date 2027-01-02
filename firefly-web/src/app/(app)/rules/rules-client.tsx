@@ -30,9 +30,9 @@ import type {
   RuleGroup,
   TransactionGroup,
 } from "@/lib/firefly/types";
-import Decimal from "decimal.js";
 import { getEnabledCurrencies } from "@/lib/currency-settings";
 import { ASSET_LIKE, useAccounts, useCurrencies, usePrimaryCurrency, useRatesToPrimary } from "@/lib/hooks";
+import { convertAmountToPrimary } from "@/lib/fx/resolve";
 import { useOptionalUniversalFilter } from "@/lib/filter-context";
 import { pushRecentAccountId, resolveDefaultAccountForList } from "@/lib/recent-selections";
 import { isLiabilityAccount } from "@/lib/liability-actions";
@@ -1448,15 +1448,11 @@ function BillsSection() {
   const ratesQ = useRatesToPrimary(billCurrencyCodes, todayIso);
 
   const burnSummary = useMemo(() => {
-    const rates = ratesQ.data ?? {};
+    const rates = ratesQ.data;
     return computeSubscriptionBurnSummary({
       bills: billsQ.data ?? [],
-      toPrimary: (amount, curCode) => {
-        const val = new Decimal(amount || 0);
-        if (!curCode || curCode === primaryCode) return val;
-        const r = rates[curCode];
-        return r ? val.mul(r.rate) : val;
-      },
+      toPrimary: (amount, curCode) =>
+        convertAmountToPrimary(amount, curCode, primaryCode, rates).value,
     });
   }, [billsQ.data, ratesQ.data, primaryCode]);
 

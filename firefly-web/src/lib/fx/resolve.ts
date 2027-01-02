@@ -8,7 +8,7 @@ export interface StoredRate {
   date: string;
 }
 
-export type RateSource = "identity" | "direct" | "inverse" | "triangulated" | "manual";
+export type RateSource = "identity" | "direct" | "inverse" | "triangulated" | "market" | "manual";
 
 export interface ResolvedRate {
   /** 1 unit of `from` equals `rate` units of `to`. */
@@ -22,6 +22,13 @@ export interface ResolvedRate {
   approximate: boolean;
   /** Human readable path, e.g. "USD → EUR → GBP". */
   path: string[];
+}
+
+/** Minimal shape for cached live reference rates (`1 base = rates[code] quote`). */
+export interface MarketRatesLike {
+  base: string;
+  rates: Record<string, number>;
+  providerDate?: string;
 }
 
 /** Loads stored rates for a currency pair (note: Firefly's endpoint may return both directions). */
@@ -116,7 +123,7 @@ async function directOrInverse(
 
 /**
  * Resolves the exchange rate `from → to` for `date` using Firefly III's stored rates.
- * Order: identity → direct / inverse → triangulated via the primary currency.
+ * Order: identity → direct / inverse → triangulated via primary and optional bridge currencies (e.g. USD, EUR).
  */
 export async function resolveRate(
   from: string,
@@ -124,6 +131,7 @@ export async function resolveRate(
   date: string,
   load: RateLoader,
   primary?: string,
+  bridges?: string[],
 ): Promise<ResolvedRate | null> {
   if (from === to) {
     return { rate: new Decimal(1), from, to, source: "identity", approximate: false, path: [from] };
@@ -131,23 +139,110 @@ export async function resolveRate(
   const simple = await directOrInverse(from, to, date, load);
   if (simple && !simple.approximate) return simple;
 
-  if (primary && primary !== from && primary !== to) {
-    const leg1 = await directOrInverse(from, primary, date, load);
-    const leg2 = leg1 ? await directOrInverse(primary, to, date, load) : null;
-    if (leg1 && leg2) {
-      const tri: ResolvedRate = {
-        rate: leg1.rate.mul(leg2.rate),
-        from,
-        to,
-        source: "triangulated",
-        date: [leg1.date ?? "", leg2.date ?? ""].sort()[0] || undefined,
-        approximate: leg1.approximate || leg2.approximate,
-        path: [from, primary, to],
-      };
-      if (!simple || (simple.approximate && !tri.approximate)) return tri;
-    }
+  const bridgeCandidates: string[] = [];
+  const seen = new Set<string>([from, to]);
+  for (const raw of [primary, ...(bridges ?? [])]) {
+    const b = (raw ?? "").trim().toUpperCase();
+    if (!b || seen.has(b)) continue;
+    seen.add(b);
+    bridgeCandidates.push(b);
   }
-  return simple;
+
+  let bestTri: ResolvedRate | null = null;
+  for (const bridge of bridgeCandidates) {
+    const leg1 = await directOrInverse(from, bridge, date, load);
+    if (!leg1) continue;
+    const leg2 = await directOrInverse(bridge, to, date, load);
+    if (!leg2) continue;
+    const tri: ResolvedRate = {
+      rate: leg1.rate.mul(leg2.rate),
+      from,
+      to,
+      source: "triangulated",
+      date: [leg1.date ?? "", leg2.date ?? ""].sort()[0] || undefined,
+      approximate: leg1.approximate || leg2.approximate,
+      path: [from, bridge, to],
+    };
+    if (!tri.approximate) return tri;
+    if (!bestTri) bestTri = tri;
+  }
+  if (simple && !bestTri) return simple;
+  return simple ?? bestTri;
+}
+
+/**
+ * Derives `1 code = rate primary` from a cached market snapshot where `1 snapshot.base = snapshot.rates[x] x`.
+ */
+export function resolveMarketRateToPrimary(
+  code: string,
+  primary: string,
+  snapshot: MarketRatesLike | null | undefined,
+): ResolvedRate | null {
+  const from = code.trim().toUpperCase();
+  const to = primary.trim().toUpperCase();
+  if (!from || !to || !snapshot?.rates) return null;
+  if (from === to) {
+    return { rate: new Decimal(1), from, to, source: "identity", approximate: false, path: [from] };
+  }
+  const base = snapshot.base.trim().toUpperCase();
+  const readNum = (c: string): Decimal | null => {
+    if (c === base) return new Decimal(1);
+    const v = snapshot.rates[c];
+    if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return null;
+    return new Decimal(v);
+  };
+  const fromPerBase = readNum(from);
+  const toPerBase = readNum(to);
+  if (!fromPerBase || !toPerBase) return null;
+  return {
+    rate: toPerBase.div(fromPerBase),
+    from,
+    to,
+    source: "market",
+    date: snapshot.providerDate ? normDate(snapshot.providerDate) : undefined,
+    approximate: true,
+    path: [from, to],
+  };
+}
+
+/**
+ * Looks up a resolved rate for `code` in a rate map (case-insensitive).
+ */
+export function lookupResolvedRate(
+  rates: Record<string, ResolvedRate | null> | undefined,
+  code?: string | null,
+): ResolvedRate | null {
+  if (!rates || !code) return null;
+  const clean = code.trim().toUpperCase();
+  return (
+    rates[code] ??
+    rates[clean] ??
+    Object.entries(rates).find(([k]) => k.trim().toUpperCase() === clean)?.[1] ??
+    null
+  );
+}
+
+/**
+ * Converts `amount` from `code` to `primaryCode` using `rates`.
+ * NEVER silently falls back to 1:1 when a foreign currency has no rate — returns `converted: false` and `value: 0`.
+ */
+export function convertAmountToPrimary(
+  amount: Decimal.Value,
+  code: string | null | undefined,
+  primaryCode: string,
+  rates: Record<string, ResolvedRate | null> | undefined,
+): { value: Decimal; converted: boolean; source: RateSource | "missing" } {
+  const d = new Decimal(amount || 0);
+  const clean = (code || "").trim().toUpperCase();
+  const primary = (primaryCode || "").trim().toUpperCase();
+  if (!clean || !primary || clean === primary) {
+    return { value: d, converted: true, source: "identity" };
+  }
+  const r = lookupResolvedRate(rates, clean);
+  if (!r || !r.rate || r.rate.lte(0)) {
+    return { value: new Decimal(0), converted: false, source: "missing" };
+  }
+  return { value: d.mul(r.rate), converted: true, source: r.source };
 }
 
 /** Converts `amount` using `rate`, rounded to `decimals` places (banker-safe half-up). */

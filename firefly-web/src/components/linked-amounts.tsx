@@ -115,7 +115,8 @@ const SOURCE_LABEL: Record<RateSource, string> = {
   identity: "Same currency",
   direct: "Stored rate",
   inverse: "Stored rate (inverse)",
-  triangulated: "Via primary currency",
+  triangulated: "Cross rate",
+  market: "Live market rate",
   manual: "Manual rate",
 };
 

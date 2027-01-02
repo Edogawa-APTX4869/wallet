@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchMarketReferenceRates } from "@/lib/exchange";
 import { api } from "@/lib/firefly/api";
-import { resolveRate, type ResolvedRate } from "@/lib/fx/resolve";
+import { resolveMarketRateToPrimary, resolveRate, type ResolvedRate } from "@/lib/fx/resolve";
 import type { Account, Resource } from "@/lib/firefly/types";
 
 export const qk = {
@@ -45,6 +46,7 @@ export function useExchangeRate(from?: string | null, to?: string | null, date?:
         (f, t) =>
           qc.fetchQuery({ queryKey: qk.rates(f, t), queryFn: () => api.exchangeRatesFor(f, t), staleTime: 60_000 }),
         primaryCode,
+        ["USD", "EUR"],
       ),
   });
 }
@@ -67,30 +69,55 @@ export function accountCurrency(a?: Resource<Account> | null) {
   };
 }
 
-/** Rates (code → primary) for a set of currency codes, using stored Firefly rates. */
+/**
+ * Rates (code → primary) for a set of currency codes using the smart fallback chain:
+ * 1. Saved Firefly III rate (direct / inverse)
+ * 2. Saved Firefly III triangulated rate (via primary, USD, or EUR)
+ * 3. Cached live market reference rate (`source: "market"`)
+ * 4. `null` when unavailable (callers must never assume 1:1)
+ */
 export function useRatesToPrimary(codes: string[], date: string) {
   const qc = useQueryClient();
   const primary = usePrimaryCurrency();
-  const p = primary.data?.code;
-  const unique = [...new Set(codes.filter(Boolean))].sort();
+  const p = primary.data?.code?.trim().toUpperCase();
+  const unique = [...new Set(codes.map((c) => c.trim().toUpperCase()).filter(Boolean))].sort();
   return useQuery({
     queryKey: ["rates-to-primary", p, unique.join(","), date],
     enabled: !!p && unique.length > 0,
     staleTime: 60_000,
     queryFn: async () => {
       const out: Record<string, ResolvedRate | null> = {};
+      const loadPair = (f: string, t: string) =>
+        qc.fetchQuery({
+          queryKey: qk.rates(f, t),
+          queryFn: () => api.exchangeRatesFor(f, t),
+          staleTime: 60_000,
+        });
+
       await Promise.all(
         unique.map(async (code) => {
-          out[code] = await resolveRate(
-            code,
-            p!,
-            date,
-            (f, t) =>
-              qc.fetchQuery({ queryKey: qk.rates(f, t), queryFn: () => api.exchangeRatesFor(f, t), staleTime: 60_000 }),
-            p,
-          );
+          out[code] = await resolveRate(code, p!, date, loadPair, p, ["USD", "EUR"]);
         }),
       );
+
+      const missing = unique.filter((code) => code !== p && !out[code]);
+      if (missing.length > 0) {
+        try {
+          const snapshot = await qc.fetchQuery({
+            queryKey: ["market-fx-rates", p],
+            queryFn: () => fetchMarketReferenceRates(p!),
+            staleTime: 30 * 60_000,
+            retry: false,
+          });
+          for (const code of missing) {
+            const market = resolveMarketRateToPrimary(code, p!, snapshot);
+            if (market) out[code] = market;
+          }
+        } catch {
+          // Offline or provider unavailable — leave missing entries null (never 1:1)
+        }
+      }
+
       return out;
     },
   });
